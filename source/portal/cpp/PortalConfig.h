@@ -1,0 +1,30 @@
+// Copyright (C) <2026> OWT C++20 Refactor
+//
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef OWT_PORTAL_CONFIG_H_
+#define OWT_PORTAL_CONFIG_H_
+
+#include <cstdint>
+#include <string>
+
+namespace owt_portal {
+
+struct PortalConfig {
+    std::string wsIp = "127.0.0.1";
+    uint16_t wsPort = 8080;
+    std::string advertiseIp;
+    std::string workerId = "portal-1";
+    std::string clusterManagerAddress;
+    std::string conferenceAddress;
+    std::string managementApiAddress;
+    std::string tokenSigningKey = "owt-cpp20-token-signing-key";
+    std::string reconnectionTicketKey = "owt-cpp20-reconnect-key";
+    int reconnectionTicketLifetimeSec = 60;
+
+    static PortalConfig loadFromToml(const std::string& path);
+};
+
+} // namespace owt_portal
+
+#endif // OWT_PORTAL_CONFIG_H_

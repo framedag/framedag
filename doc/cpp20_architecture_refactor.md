@@ -140,4 +140,9 @@ flowchart TB
   - 在 `source/agent/conference/cpp/` 实现纯 C++20 `conference_agent`：房间/参与者/流/订阅/混流视图状态机、OAM gRPC 接口、基于 `MediaAgentBridge` 的 `ClusterManager`/`WebRtcAgent`/`AudioAgent`/`VideoAgent` 实时编排与 `onTransportProgress`/SDP/布局/VAD 通知中继，以及独立可执行文件 `owt_conference_agent`。
   - 在 `source/management_api/cpp/` 实现纯 C++20 `management_api`：Boost.Beast HTTP/1.1 REST 服务、OpenSSL 3 HMAC-SHA256 `MAuth` 认证、SQLite 3 持久化（services/rooms/一次性签名 token）、通过 gRPC 代理至 `ConferenceAgent` 的房间实时 OAM 接口，以及独立可执行文件 `owt_management_api`。
   - 通过 `tests/control/` 3 个测试套验证集群调度与心跳驱逐、五服务（ClusterManager + WebRTC + Audio + Video + Conference）全链路编排、MAuth/SQLite 与 HTTP REST → gRPC OAM 代理（全部 17/17 测试通过）。
-- **Phase 5（信令网关与清理）**：实现 `portal`（WebSocket + OWT JSON 协议）、端到端 SFU+MCU 浏览器集成测试、容器化/systemd 打包，并清理全部遗留 JS、`node-gyp` 与旧版补丁。
+- **Phase 5（信令网关、打包与清理 — 当前已落地）**：
+  - 在 `source/portal/cpp/` 实现纯 C++20 `portal`：Boost.Beast RFC 6455 WebSocket + `strand` 串行发送队列、同端口 HTTP `GET /health`、通过 `ManagementApiServer` 校验一次性签名 Token（支持离线 HMAC 回退）、`ClusterManager` 调度与注册、完整 OWT JSON 信令事件（`login`/`logout`/`refreshReconnectionTicket`/`text`/`publish`/`unpublish`/`subscribe`/`unsubscribe`/`soac`/`stream-control`/`subscription-control`）及 `ConferenceAgent` 通知推送，产出独立二进制 `owt_portal`（默认 `8080`）。
+  - 在 `tests/portal/test_portal_e2e.cpp` 完成七服务（ClusterManager + WebRtcAgent + AudioAgent + VideoAgent + ConferenceAgent + ManagementApi + Portal）全链路端到端集成测试（HTTP MAuth 建房/签发 Token → Token 防重放 → WebSocket 登录/聊天/发布/真实 SDP Answer 中继/订阅 SFU 与 MCU 混流/流控/登出）。
+  - 提供多阶段 `docker/Dockerfile`、`scripts/start_owt_cpp.sh`、`deploy/systemd/owt-server.service` 与更新后的 `README.md`。
+  - 彻底清理全部遗留 Node.js（`.js`、`package.json`、`binding*.gyp`）、被剔除边缘模块（`sip`/`quic`/`recording`/`streaming`/`analytics` 等）与 M59/MSDK/VCM/Licode/补丁文件，仓库内 `.js`/`binding*.gyp`/`package.json` 数量清零。
+  - 清理 `build/` 后从零全量构建，18/18 CTest 测试通过，7 个独立二进制与 `libowt_rtc_adapter.so` ABI 隔离边界全部验证通过。

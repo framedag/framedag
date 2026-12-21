@@ -1,0 +1,86 @@
+// Copyright (C) <2026> OWT C++20 Refactor
+//
+// SPDX-License-Identifier: Apache-2.0
+
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <iostream>
+#include <string>
+#include <thread>
+
+#include "PortalConfig.h"
+#include "PortalServer.h"
+
+namespace {
+
+std::atomic<bool> g_stopRequested{false};
+
+void handleSignal(int /*sig*/)
+{
+    g_stopRequested.store(true, std::memory_order_release);
+}
+
+void printUsage(const char* prog)
+{
+    std::cout << "Usage: " << prog << " [options]\n"
+              << "  --config <path>           Path to portal.toml\n"
+              << "  --ip <ip>                 WebSocket listen IP (default: 127.0.0.1)\n"
+              << "  --port <port>             WebSocket listen port (default: 8080)\n"
+              << "  --cluster <addr>          ClusterManager gRPC address (ip:port)\n"
+              << "  --conference <addr>       Direct ConferenceAgent gRPC address (ip:port)\n"
+              << "  --management-api <addr>   Management API HTTP address (ip:port)\n"
+              << "  --help                    Show this help message\n";
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    owt_portal::PortalConfig cfg;
+
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--help" || arg == "-h") {
+            printUsage(argv[0]);
+            return 0;
+        } else if (arg == "--config" && i + 1 < argc) {
+            cfg = owt_portal::PortalConfig::loadFromToml(argv[++i]);
+        } else if (arg == "--ip" && i + 1 < argc) {
+            cfg.wsIp = argv[++i];
+        } else if (arg == "--port" && i + 1 < argc) {
+            cfg.wsPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+        } else if (arg == "--cluster" && i + 1 < argc) {
+            cfg.clusterManagerAddress = argv[++i];
+        } else if (arg == "--conference" && i + 1 < argc) {
+            cfg.conferenceAddress = argv[++i];
+        } else if (arg == "--management-api" && i + 1 < argc) {
+            cfg.managementApiAddress = argv[++i];
+        } else {
+            std::cerr << "Unknown option: " << arg << "\n";
+            printUsage(argv[0]);
+            return 1;
+        }
+    }
+
+    std::signal(SIGINT, handleSignal);
+    std::signal(SIGTERM, handleSignal);
+
+    owt_portal::PortalServer server(cfg);
+    if (!server.start()) {
+        std::cerr << "Failed to start owt_portal\n";
+        return 1;
+    }
+
+    std::string err;
+    server.registerWithCluster(err);
+
+    std::cout << "owt_portal listening on ws://"
+              << cfg.wsIp << ":" << server.listeningPort() << std::endl;
+    while (!g_stopRequested.load(std::memory_order_acquire)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+
+    server.stop();
+    return 0;
+}

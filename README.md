@@ -1,77 +1,45 @@
-# Notice: DISCONTINUATION OF PROJECT
+# OWT-Server (Pure C++20 & WebRTC M161)
 
-**This project will no longer be maintained by Intel.** 
+纯 **C++20** 重构版本的 Open WebRTC Toolkit Server（彻底移除 Node.js、`node-gyp`、RabbitMQ 与 legacy WebRTC M59/M88，统一升级至 **Shiguredo WebRTC M161** 并通过 ABI 隔离动态库 `libowt_rtc_adapter.so` 集成）。
 
-**This project has been identified as having known security escapes.** 
+详细架构设计与五阶段重构记录请参阅 [`doc/cpp20_architecture_refactor.md`](doc/cpp20_architecture_refactor.md)。
 
-**Intel has ceased development and contributions including, but not limited to, maintenance, bug fixes, new releases, or updates, to this project.**  
+## 核心服务（7 个独立 C++20 二进制）
 
-**Intel no longer accepts patches to this project.**
-#  
+| 服务 | 默认端口 | 协议 | 目录 |
+| --- | --- | --- | --- |
+| `owt_cluster_manager` | `10080` | gRPC | `source/cluster_manager/cpp/` |
+| `owt_webrtc_agent` | `50051` | gRPC + ICE/DTLS/SRTP | `source/agent/webrtc/cpp/` |
+| `owt_audio_agent` | `50052` | gRPC + Internal TCP | `source/agent/audio/cpp/` |
+| `owt_video_agent` | `50053` | gRPC + Internal TCP | `source/agent/video/cpp/` |
+| `owt_conference_agent` | `50054` | gRPC | `source/agent/conference/cpp/` |
+| `owt_management_api` | `3000` | HTTP/1.1 REST (MAuth + SQLite 3) | `source/management_api/cpp/` |
+| `owt_portal` | `8080` | RFC 6455 WebSocket (JSON) | `source/portal/cpp/` |
 
+## 构建与测试（Ubuntu 24.04）
 
-## Open WebRTC Toolkit Media Server
+```bash
+# 1. 拉取 WebRTC M161 及匹配的 Clang / libc++
+./scripts/fetch_webrtc.sh
 
-The media server for OWT provides an efficient video conference and streaming service that is based on WebRTC. It scales a single WebRTC stream out to many endpoints. At the same time, it enables media analytics capabilities for media streams. It features:
+# 2. CMake + Ninja 构建
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j"$(nproc)"
 
-- Distributed, scalable, and reliable SFU + MCU server
-- High performance VP8, VP9, H.264, and HEVC real-time transcoding on Intel® Core™ and Intel® Xeon® processors
-- Wide streaming protocols support including WebRTC, RTSP, RTMP, HLS, MPEG-DASH
-- Efficient mixing of HD video streams to save bandwidth and power on mobile devices
-- Intelligent Quality of Service (QoS) control mechanisms that adapt to different network environments
-- Customer defined media analytics plugins to perform analytics on streams from MCU
-- The usage scenarios for real-time media stream analytics including but not limited to movement/object detection
-
-## How to install development dependencies
-
-In the repository root, use one of following commands to install the dependencies.
-- Interactive mode: `scripts/installDeps.sh`
-- Non-interactive mode: `scripts/installDepsUnattended.sh`
-In interactive mode, you need type "yes" to continue installation several times and in non-interactive, the installation continues automatically.
-
-Run above commands with `--help` option to see more usages.
-
-## How to build release package
-
-### Requirements
-The media server can be built on the following platforms:
-1. Ubuntu 18.04
-2. CentOS 7.6
-
-### Instructions
-In the root of the repository:
-1. Build native components: `scripts/build.js -t all --check`.
-2. Pack built components and js files: `scripts/pack.js -t all --install-module --app-path ${webrtc-javascript-sdk-sample-conference-dist}`.
-
-The ${webrtc-javascript-sdk-sample-conference-dist} is built from owt-javascript-sdk, e.g. `~/owt-client-javascript/dist/samples/conference`, see https://github.com/open-webrtc-toolkit/owt-client-javascript for details.
-
-If "--archive ${name}" option is appended to the pack command, a "Release-${name}.tgz" file will be generated in root folder. For other options, run the scripts with "--help" option.
-
-## Quick Start
-In dist folder, run the following commands to start the media server on a single machine:
-1. `./bin/init-all.sh --deps`
-2. `./bin/start-all.sh`
-3. Open https://localhost:3004 to visit the web sample page. Due to the test certificate, you may need confirm this unsafe access.
-
-## Where to find API documents
-See [doc/servermd/Server.md](doc/servermd/Server.md) and [doc/servermd/RESTAPI.md](doc/servermd/RESTAPI.md).
-
-## Build a Docker image with your app
-Run the build_server.sh script located in docker/conference. It has one required flag, -p, which should contain the filepath of your app. Optional flags are -i for the final Docker image name, and -n
-which will make the Docker build run with --no-cache. An example usecase:
-```
-./docker/conference/build_server.sh -p ~/my_app -i myapp_img
+# 3. 运行全部 18 套单元测试与端到端集成测试
+ctest --test-dir build --output-on-failure --verbose
 ```
 
-## How to contribute
-We warmly welcome community contributions to Open WebRTC Toolkit Media Server repository. If you are willing to contribute your features and ideas to OWT, follow the process below:
-- Make sure your patch will not break anything, including all the build and tests
-- Submit a pull request onto https://github.com/open-webrtc-toolkit/owt-server/pulls
-- Watch your patch for review comments, if any, until it is accepted and merged. The OWT project is licensed under Apache License, Version 2.0. By contributing to the project, you agree to the license and copyright terms therein and release your contributions under these terms.
+## 运行
 
-## How to report issues
-Use the "Issues" tab on Github.
+```bash
+./scripts/start_owt_cpp.sh start
+./scripts/start_owt_cpp.sh status
+./scripts/start_owt_cpp.sh stop
+```
 
-## See Also
-http://webrtc.intel.com
+Docker 多阶段构建与 systemd 单元分别位于 `docker/Dockerfile` 与 `deploy/systemd/owt-server.service`。
 
+## 许可证
+
+Apache-2.0（见 [`LICENSE`](LICENSE)）。
