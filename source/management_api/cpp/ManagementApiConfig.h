@@ -21,6 +21,9 @@ struct ManagementApiConfig {
     std::string tokenSigningKey = "owt-cpp20-token-signing-key";
     std::string defaultServiceId = "superService";
     std::string defaultServiceKey = "superServiceKey";
+    std::string tlsCertFile;
+    std::string tlsKeyFile;
+    std::string demoDir;
 
     static ManagementApiConfig loadFromToml(const std::string& path);
 };

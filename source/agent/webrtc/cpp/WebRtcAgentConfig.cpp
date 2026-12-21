@@ -42,6 +42,21 @@ WebRtcAgentConfig WebRtcAgentConfig::loadFromToml(const std::string& path)
         if (auto stunP = (*webrtc)["stunport"].value<int64_t>()) {
             cfg.stunPort = static_cast<uint16_t>(*stunP);
         }
+        if (auto turn = (*webrtc)["turnserver"].value<std::string>()) {
+            cfg.turnServer = *turn;
+        }
+        if (auto turnP = (*webrtc)["turnport"].value<int64_t>()) {
+            cfg.turnPort = static_cast<uint16_t>(*turnP);
+        }
+        if (auto turnU = (*webrtc)["turnusername"].value<std::string>()) {
+            cfg.turnUsername = *turnU;
+        }
+        if (auto turnPass = (*webrtc)["turnpassword"].value<std::string>()) {
+            cfg.turnPassword = *turnPass;
+        }
+        if (auto turnTr = (*webrtc)["turntransport"].value<std::string>(); turnTr && !turnTr->empty()) {
+            cfg.turnTransport = *turnTr;
+        }
         if (auto lb = (*webrtc)["include_loopback"].value<bool>()) {
             cfg.includeLoopback = *lb;
         }

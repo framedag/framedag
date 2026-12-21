@@ -28,4 +28,4 @@ target_link_libraries(owt_audio_agent_lib
 )
 
 add_executable(owt_audio_agent main.cpp)
-target_link_libraries(owt_audio_agent PRIVATE owt_audio_agent_lib)
+target_link_libraries(owt_audio_agent PRIVATE owt_audio_agent_lib owt_cluster_client)

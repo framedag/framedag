@@ -13,6 +13,9 @@
 
 #include <grpcpp/grpcpp.h>
 
+#include <ClusterWorkerClient.h>
+#include <Metrics.h>
+
 #include "WebRtcAgentConfig.h"
 #include "WebRtcAgentService.h"
 
@@ -28,13 +31,23 @@ void handleSignal(int /*sig*/)
 void printUsage(const char* prog)
 {
     std::cout << "Usage: " << prog << " [options]\n"
-              << "  --config <path>      Path to agent.toml configuration file\n"
-              << "  --ip <ip>            gRPC listen IP (default: 127.0.0.1)\n"
-              << "  --grpc-port <port>   gRPC listen port (default: 50051)\n"
-              << "  --min-port <port>    WebRTC ICE min port (default: 0)\n"
-              << "  --max-port <port>    WebRTC ICE max port (default: 0)\n"
-              << "  --loopback           Include 127.0.0.1 loopback ICE candidate\n"
-              << "  --help               Show this help message\n";
+              << "  --config <path>          Path to agent.toml configuration file\n"
+              << "  --ip <ip>                gRPC listen IP (default: 127.0.0.1)\n"
+              << "  --grpc-port <port>       gRPC listen port (default: 50051)\n"
+              << "  --cluster <addr>         ClusterManager gRPC address (ip:port)\n"
+              << "  --worker-id <id>         Worker ID for cluster registration\n"
+              << "  --metrics-port <port>    Optional Prometheus HTTP metrics port (default: 0)\n"
+              << "  --min-port <port>        WebRTC ICE min port (default: 0)\n"
+              << "  --max-port <port>        WebRTC ICE max port (default: 0)\n"
+              << "  --stun-server <host>     STUN server hostname/IP\n"
+              << "  --stun-port <port>       STUN server port\n"
+              << "  --turn-server <host>     TURN server hostname/IP\n"
+              << "  --turn-port <port>       TURN server port\n"
+              << "  --turn-user <username>   TURN username\n"
+              << "  --turn-pass <password>   TURN password\n"
+              << "  --turn-transport <proto> TURN transport: udp|tcp|tls (default: udp)\n"
+              << "  --loopback               Include 127.0.0.1 loopback ICE candidate\n"
+              << "  --help                   Show this help message\n";
 }
 
 } // namespace
@@ -42,6 +55,9 @@ void printUsage(const char* prog)
 int main(int argc, char** argv)
 {
     owt_webrtc::WebRtcAgentConfig cfg;
+    std::string clusterAddr;
+    std::string workerId = "webrtc-1";
+    uint16_t metricsPort = 0;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -54,10 +70,30 @@ int main(int argc, char** argv)
             cfg.listenIp = argv[++i];
         } else if (arg == "--grpc-port" && i + 1 < argc) {
             cfg.grpcPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+        } else if (arg == "--cluster" && i + 1 < argc) {
+            clusterAddr = argv[++i];
+        } else if (arg == "--worker-id" && i + 1 < argc) {
+            workerId = argv[++i];
+        } else if (arg == "--metrics-port" && i + 1 < argc) {
+            metricsPort = static_cast<uint16_t>(std::stoi(argv[++i]));
         } else if (arg == "--min-port" && i + 1 < argc) {
             cfg.webrtcMinPort = static_cast<uint16_t>(std::stoi(argv[++i]));
         } else if (arg == "--max-port" && i + 1 < argc) {
             cfg.webrtcMaxPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+        } else if (arg == "--stun-server" && i + 1 < argc) {
+            cfg.stunServer = argv[++i];
+        } else if (arg == "--stun-port" && i + 1 < argc) {
+            cfg.stunPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+        } else if (arg == "--turn-server" && i + 1 < argc) {
+            cfg.turnServer = argv[++i];
+        } else if (arg == "--turn-port" && i + 1 < argc) {
+            cfg.turnPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+        } else if (arg == "--turn-user" && i + 1 < argc) {
+            cfg.turnUsername = argv[++i];
+        } else if (arg == "--turn-pass" && i + 1 < argc) {
+            cfg.turnPassword = argv[++i];
+        } else if (arg == "--turn-transport" && i + 1 < argc) {
+            cfg.turnTransport = argv[++i];
         } else if (arg == "--loopback") {
             cfg.includeLoopback = true;
         } else {
@@ -83,11 +119,31 @@ int main(int argc, char** argv)
         return 1;
     }
 
+    std::unique_ptr<owt_base::MetricsHttpServer> metricsServer;
+    if (metricsPort > 0) {
+        metricsServer = std::make_unique<owt_base::MetricsHttpServer>(cfg.listenIp, metricsPort);
+        metricsServer->start();
+    }
+
+    std::unique_ptr<owt_cluster::ClusterWorkerClient> workerClient;
+    if (!clusterAddr.empty()) {
+        owt_cluster::ClusterWorkerClient::Config wc;
+        wc.clusterManagerAddress = clusterAddr;
+        wc.workerId = workerId;
+        wc.purpose = "webrtc";
+        wc.ip = cfg.listenIp;
+        wc.grpcPort = cfg.grpcPort;
+        workerClient = std::make_unique<owt_cluster::ClusterWorkerClient>(std::move(wc));
+        workerClient->start();
+    }
+
     std::cout << "owt_webrtc_agent listening on " << serverAddress << std::endl;
     while (!g_stopRequested.load(std::memory_order_acquire)) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 
+    if (workerClient) workerClient->stop();
+    if (metricsServer) metricsServer->stop();
     service.shutdown();
     server->Shutdown();
     return 0;

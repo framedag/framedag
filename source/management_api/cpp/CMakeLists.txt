@@ -24,6 +24,7 @@ target_link_libraries(owt_management_api_lib
     owt_common
     owt_protos
     SQLite::SQLite3
+    OpenSSL::SSL
     OpenSSL::Crypto
     nlohmann_json::nlohmann_json
     Boost::system

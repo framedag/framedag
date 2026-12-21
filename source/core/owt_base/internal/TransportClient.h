@@ -12,6 +12,8 @@
 #include <string>
 
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ssl/context.hpp>
+#include <boost/asio/ssl/stream.hpp>
 
 #include <logger.h>
 
@@ -36,6 +38,7 @@ public:
     ~TransportClient() override;
 
     void enableSecure();
+    bool enableSecure(const std::string& caFile, bool verifyPeer = false);
     void createConnection(const std::string& ip, unsigned int port);
     void sendData(const uint8_t* data, uint32_t len);
     void close();
@@ -46,6 +49,7 @@ public:
 
 private:
     std::shared_ptr<IOService> m_service;
+    std::unique_ptr<boost::asio::ssl::context> m_sslContext;
     std::shared_ptr<tcp::resolver> m_resolver;
     std::shared_ptr<TransportSession> m_session;
     std::mutex m_sessionMutex;

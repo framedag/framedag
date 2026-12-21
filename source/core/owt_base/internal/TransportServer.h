@@ -38,6 +38,7 @@ public:
     ~TransportServer() override;
 
     void enableSecure();
+    bool enableSecure(const std::string& certFile, const std::string& keyFile);
     unsigned int getListeningPort() const;
     void listenTo(unsigned int minPort, unsigned int maxPort);
     void sendSessionData(int id, const uint8_t* data, uint32_t len);

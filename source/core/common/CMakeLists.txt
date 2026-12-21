@@ -6,6 +6,7 @@ pkg_check_modules(SPDLOG REQUIRED IMPORTED_TARGET spdlog)
 add_library(owt_common STATIC
   IOService.cpp
   JobTimer.cpp
+  Metrics.cpp
 )
 
 target_include_directories(owt_common

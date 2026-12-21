@@ -31,6 +31,9 @@ void printUsage(const char* prog)
               << "  --cluster <addr>     ClusterManager gRPC address (ip:port)\n"
               << "  --conference <addr>  Direct ConferenceAgent gRPC address (ip:port)\n"
               << "  --portal <host>      Default Portal host:port (default: 127.0.0.1:8080)\n"
+              << "  --tls-cert <path>    PEM TLS certificate chain for HTTPS\n"
+              << "  --tls-key <path>     PEM TLS private key for HTTPS\n"
+              << "  --demo-dir <path>    Directory containing demo index.html to serve on /\n"
               << "  --help               Show this help message\n";
 }
 
@@ -59,6 +62,12 @@ int main(int argc, char** argv)
             cfg.conferenceAddress = argv[++i];
         } else if (arg == "--portal" && i + 1 < argc) {
             cfg.portalHost = argv[++i];
+        } else if (arg == "--tls-cert" && i + 1 < argc) {
+            cfg.tlsCertFile = argv[++i];
+        } else if (arg == "--tls-key" && i + 1 < argc) {
+            cfg.tlsKeyFile = argv[++i];
+        } else if (arg == "--demo-dir" && i + 1 < argc) {
+            cfg.demoDir = argv[++i];
         } else {
             std::cerr << "Unknown option: " << arg << "\n";
             printUsage(argv[0]);
@@ -75,7 +84,8 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    std::cout << "owt_management_api listening on http://"
+    std::cout << "owt_management_api listening on "
+              << (server.isTlsEnabled() ? "https://" : "http://")
               << cfg.httpIp << ":" << server.listeningPort() << std::endl;
     while (!g_stopRequested.load(std::memory_order_acquire)) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));

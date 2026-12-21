@@ -28,6 +28,26 @@ void TransportServer::enableSecure()
     m_enableSecure.store(true, std::memory_order_release);
 }
 
+bool TransportServer::enableSecure(const std::string& certFile, const std::string& keyFile)
+{
+    try {
+        auto ctx = std::make_unique<boost::asio::ssl::context>(
+            boost::asio::ssl::context::tls_server);
+        ctx->set_options(boost::asio::ssl::context::default_workarounds |
+                         boost::asio::ssl::context::no_sslv2 |
+                         boost::asio::ssl::context::no_sslv3 |
+                         boost::asio::ssl::context::single_dh_use);
+        ctx->use_certificate_chain_file(certFile);
+        ctx->use_private_key_file(keyFile, boost::asio::ssl::context::pem);
+        m_sslContext = std::move(ctx);
+        m_enableSecure.store(true, std::memory_order_release);
+        return true;
+    } catch (const std::exception& e) {
+        ELOG_ERROR("Failed to configure TLS on TransportServer: %s", e.what());
+        return false;
+    }
+}
+
 unsigned int TransportServer::getListeningPort() const
 {
     return m_port;
@@ -74,7 +94,8 @@ void TransportServer::listenTo(unsigned int minPort, unsigned int maxPort)
     }
 
     m_port = m_acceptor.local_endpoint(ec).port();
-    ELOG_INFO("TransportServer listening on port %u", m_port);
+    ELOG_INFO("TransportServer listening on port %u (tls=%d)",
+              m_port, m_sslContext ? 1 : 0);
     startAccept();
 }
 
@@ -90,6 +111,37 @@ void TransportServer::startAccept()
         }
         boost::system::error_code optEc;
         socket->set_option(tcp::no_delay(true), optEc);
+
+        if (m_enableSecure.load(std::memory_order_acquire) && m_sslContext) {
+            auto sslSocket = std::make_shared<TransportSession::SSLSocket>(std::move(*socket), *m_sslContext);
+            sslSocket->async_handshake(
+                boost::asio::ssl::stream_base::server,
+                [this, sslSocket](const boost::system::error_code& hsEc) {
+                    if (hsEc || m_isClosed.load(std::memory_order_acquire)) {
+                        if (hsEc) {
+                            ELOG_WARN("TransportServer TLS handshake failed: %s",
+                                      hsEc.message().c_str());
+                        }
+                        return;
+                    }
+                    const uint32_t id = m_nextSessionId.fetch_add(1, std::memory_order_relaxed);
+                    auto session = std::make_shared<TransportSession>(
+                        id, m_service, sslSocket, this);
+                    {
+                        std::lock_guard<std::mutex> lock(m_sessionMutex);
+                        m_sessions.emplace(id, session);
+                    }
+                    {
+                        std::lock_guard<std::mutex> lock(m_listenerMutex);
+                        if (m_listener) {
+                            m_listener->onSessionAdded(static_cast<int>(id));
+                        }
+                    }
+                    session->start();
+                });
+            startAccept();
+            return;
+        }
 
         const uint32_t id = m_nextSessionId.fetch_add(1, std::memory_order_relaxed);
         auto session = std::make_shared<TransportSession>(id, m_service, std::move(*socket), this);

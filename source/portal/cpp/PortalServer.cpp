@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "PortalServer.h"
+#include "WhipWhepHandler.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -13,11 +14,15 @@
 #include <boost/asio/strand.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
+#include <boost/beast/ssl.hpp>
 #include <boost/beast/websocket.hpp>
+#include <boost/beast/websocket/ssl.hpp>
 #include <nlohmann/json.hpp>
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
+
+#include <Metrics.h>
 
 namespace owt_portal {
 
@@ -27,6 +32,7 @@ namespace {
 
 namespace beast = boost::beast;
 namespace http = beast::http;
+namespace ssl = boost::asio::ssl;
 namespace websocket = beast::websocket;
 using tcp = boost::asio::ip::tcp;
 using json = nlohmann::json;
@@ -181,31 +187,55 @@ json joinReplyToJson(const owt::conference_agent::JoinReply& rep)
 
 class PortalServer::WsSession : public std::enable_shared_from_this<PortalServer::WsSession> {
 public:
+    using PlainWs = websocket::stream<beast::tcp_stream>;
+    using SslWs = websocket::stream<beast::ssl_stream<beast::tcp_stream>>;
+
     WsSession(beast::tcp_stream stream, PortalServer* owner)
-        : m_ws(std::move(stream))
+        : m_plainWs(std::make_unique<PlainWs>(std::move(stream)))
         , m_strand(boost::asio::make_strand(owner->m_ioc))
         , m_owner(owner)
     {
+        owt_base::MetricsRegistry::instance().incrementCounter(
+            "owt_portal_ws_connections_total", 1.0, "Total WebSocket connections accepted");
+        owt_base::MetricsRegistry::instance().addGauge(
+            "owt_portal_ws_connections_active", 1.0, "Currently active WebSocket connections");
+    }
+
+    WsSession(beast::ssl_stream<beast::tcp_stream> stream, PortalServer* owner)
+        : m_sslWs(std::make_unique<SslWs>(std::move(stream)))
+        , m_strand(boost::asio::make_strand(owner->m_ioc))
+        , m_owner(owner)
+    {
+        owt_base::MetricsRegistry::instance().incrementCounter(
+            "owt_portal_ws_connections_total", 1.0, "Total WebSocket connections accepted");
+        owt_base::MetricsRegistry::instance().addGauge(
+            "owt_portal_ws_connections_active", 1.0, "Currently active WebSocket connections");
     }
 
     ~WsSession()
     {
+        decrementActiveGaugeOnce();
         stopNotificationThread();
     }
 
     void accept(http::request<http::string_body> req)
     {
-        m_ws.set_option(websocket::stream_base::timeout::suggested(beast::role_type::server));
-        m_ws.text(true);
-        m_ws.async_accept(
-            req,
-            boost::asio::bind_executor(
-                m_strand,
-                [self = shared_from_this()](beast::error_code ec) {
-                    if (!ec) {
-                        self->doRead();
-                    }
-                }));
+        auto onAccepted = boost::asio::bind_executor(
+            m_strand,
+            [self = shared_from_this()](beast::error_code ec) {
+                if (!ec) {
+                    self->doRead();
+                }
+            });
+        if (m_sslWs) {
+            m_sslWs->set_option(websocket::stream_base::timeout::suggested(beast::role_type::server));
+            m_sslWs->text(true);
+            m_sslWs->async_accept(req, std::move(onAccepted));
+        } else {
+            m_plainWs->set_option(websocket::stream_base::timeout::suggested(beast::role_type::server));
+            m_plainWs->text(true);
+            m_plainWs->async_accept(req, std::move(onAccepted));
+        }
     }
 
     void sendText(std::string payload)
@@ -235,8 +265,14 @@ public:
         stopNotificationThread();
         leaveIfJoined();
         beast::error_code ec;
-        m_ws.next_layer().socket().shutdown(tcp::socket::shutdown_both, ec);
-        m_ws.next_layer().socket().close(ec);
+        if (m_sslWs) {
+            auto& sock = beast::get_lowest_layer(*m_sslWs).socket();
+            sock.shutdown(tcp::socket::shutdown_both, ec);
+            sock.close(ec);
+        } else if (m_plainWs) {
+            m_plainWs->next_layer().socket().shutdown(tcp::socket::shutdown_both, ec);
+            m_plainWs->next_layer().socket().close(ec);
+        }
     }
 
 private:
@@ -246,21 +282,24 @@ private:
             return;
         }
         m_readBuffer.consume(m_readBuffer.size());
-        m_ws.async_read(
-            m_readBuffer,
-            boost::asio::bind_executor(
-                m_strand,
-                [self = shared_from_this()](beast::error_code ec, std::size_t) {
-                    if (ec) {
-                        self->m_closed.store(true, std::memory_order_release);
-                        self->cancelNotificationContext();
-                        self->leaveIfJoined();
-                        return;
-                    }
-                    const std::string text = beast::buffers_to_string(self->m_readBuffer.data());
-                    self->handleMessage(text);
-                    self->doRead();
-                }));
+        auto onRead = boost::asio::bind_executor(
+            m_strand,
+            [self = shared_from_this()](beast::error_code ec, std::size_t) {
+                if (ec) {
+                    self->m_closed.store(true, std::memory_order_release);
+                    self->cancelNotificationContext();
+                    self->leaveIfJoined();
+                    return;
+                }
+                const std::string text = beast::buffers_to_string(self->m_readBuffer.data());
+                self->handleMessage(text);
+                self->doRead();
+            });
+        if (m_sslWs) {
+            m_sslWs->async_read(m_readBuffer, std::move(onRead));
+        } else {
+            m_plainWs->async_read(m_readBuffer, std::move(onRead));
+        }
     }
 
     void doWrite()
@@ -270,20 +309,23 @@ private:
             return;
         }
         m_writing = true;
-        m_ws.async_write(
-            boost::asio::buffer(m_writeQueue.front()),
-            boost::asio::bind_executor(
-                m_strand,
-                [self = shared_from_this()](beast::error_code ec, std::size_t) {
-                    if (!self->m_writeQueue.empty()) {
-                        self->m_writeQueue.pop_front();
-                    }
-                    if (ec || self->m_closed.load(std::memory_order_acquire)) {
-                        self->m_writing = false;
-                        return;
-                    }
-                    self->doWrite();
-                }));
+        auto onWrite = boost::asio::bind_executor(
+            m_strand,
+            [self = shared_from_this()](beast::error_code ec, std::size_t) {
+                if (!self->m_writeQueue.empty()) {
+                    self->m_writeQueue.pop_front();
+                }
+                if (ec || self->m_closed.load(std::memory_order_acquire)) {
+                    self->m_writing = false;
+                    return;
+                }
+                self->doWrite();
+            });
+        if (m_sslWs) {
+            m_sslWs->async_write(boost::asio::buffer(m_writeQueue.front()), std::move(onWrite));
+        } else {
+            m_plainWs->async_write(boost::asio::buffer(m_writeQueue.front()), std::move(onWrite));
+        }
     }
 
     void sendReply(const json& reqId, const json& data)
@@ -368,6 +410,14 @@ private:
         m_notifyCtx.reset();
     }
 
+    void decrementActiveGaugeOnce()
+    {
+        if (!m_activeGaugeDecremented.exchange(true, std::memory_order_acq_rel)) {
+            owt_base::MetricsRegistry::instance().addGauge(
+                "owt_portal_ws_connections_active", -1.0, "Currently active WebSocket connections");
+        }
+    }
+
     void leaveIfJoined()
     {
         std::string confEp;
@@ -381,6 +431,8 @@ private:
             confEp = std::move(m_confEndpoint);
             pid = std::move(m_participantId);
         }
+        owt_base::MetricsRegistry::instance().addGauge(
+            "owt_portal_logged_in_participants", -1.0, "Currently logged in participants");
         if (!confEp.empty() && !pid.empty()) {
             auto stub = m_owner->conferenceStub(confEp);
             grpc::ClientContext ctx;
@@ -393,6 +445,8 @@ private:
 
     void handleMessage(const std::string& raw)
     {
+        owt_base::MetricsRegistry::instance().incrementCounter(
+            "owt_portal_ws_messages_total", 1.0, "Total WebSocket JSON messages received");
         auto msg = json::parse(raw, nullptr, false);
         if (msg.is_discarded() || !msg.is_object()) {
             sendError(nullptr, "invalid JSON message");
@@ -404,12 +458,14 @@ private:
 
         if (event == "login") {
             handleLogin(reqId, data);
+        } else if (event == "relogin") {
+            handleRelogin(reqId, data);
         } else if (event == "logout") {
             stopNotificationThread();
             leaveIfJoined();
             sendReply(reqId, json::object());
         } else if (event == "refreshReconnectionTicket") {
-            std::string pid;
+            std::string pid, roomId, user, role, confEp;
             {
                 std::lock_guard<std::mutex> lock(m_stateMutex);
                 if (!m_loggedIn) {
@@ -417,7 +473,12 @@ private:
                     return;
                 }
                 pid = m_participantId;
+                roomId = m_roomId;
+                user = m_user;
+                role = m_role;
+                confEp = m_confEndpoint;
             }
+            m_owner->saveTicketSession(pid, roomId, user, role, confEp);
             sendReply(reqId, m_owner->makeReconnectionTicket(pid));
         } else if (event == "text") {
             handleText(reqId, data);
@@ -490,13 +551,91 @@ private:
             m_loggedIn = true;
             m_participantId = pid;
             m_roomId = roomId;
+            m_user = user;
+            m_role = role;
             m_confEndpoint = confEp;
         }
+        m_owner->saveTicketSession(pid, roomId, user, role, confEp);
+        owt_base::MetricsRegistry::instance().addGauge(
+            "owt_portal_logged_in_participants", 1.0, "Currently logged in participants");
 
         json out = joinReplyToJson(jrep);
         out["id"] = pid;
         out["user"] = user;
         out["role"] = role;
+        out["reconnectionTicket"] = m_owner->makeReconnectionTicket(pid);
+        sendReply(reqId, out);
+    }
+
+    void handleRelogin(const json& reqId, const json& data)
+    {
+        {
+            std::lock_guard<std::mutex> lock(m_stateMutex);
+            if (m_loggedIn) {
+                sendError(reqId, "already logged in");
+                return;
+            }
+        }
+        std::string ticket;
+        if (data.is_string()) {
+            ticket = data.get<std::string>();
+        } else if (data.is_object() && data.contains("ticket") && data["ticket"].is_string()) {
+            ticket = data["ticket"].get<std::string>();
+        }
+        if (ticket.empty()) {
+            sendError(reqId, "missing reconnection ticket");
+            return;
+        }
+        std::string pid, err;
+        if (!m_owner->verifyReconnectionTicket(ticket, pid, err)) {
+            sendError(reqId, err);
+            return;
+        }
+        auto rec = m_owner->lookupTicketSession(pid);
+        if (!rec) {
+            sendError(reqId, "reconnection session expired or not found");
+            return;
+        }
+
+        startNotificationThread(rec->confEndpoint, pid);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+        auto stub = m_owner->conferenceStub(rec->confEndpoint);
+        grpc::ClientContext ctx;
+        owt::conference_agent::JoinRequest jreq;
+        jreq.set_roomid(rec->roomId);
+        auto* part = jreq.mutable_participant();
+        part->set_id(pid);
+        part->set_user(rec->user);
+        part->set_role(rec->role);
+        part->set_portal(m_owner->m_config.workerId);
+        owt::conference_agent::JoinReply jrep;
+        auto st = stub->Join(&ctx, jreq, &jrep);
+        if (!st.ok()) {
+            stopNotificationThread();
+            sendError(reqId, st.error_message());
+            return;
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(m_stateMutex);
+            m_loggedIn = true;
+            m_participantId = pid;
+            m_roomId = rec->roomId;
+            m_user = rec->user;
+            m_role = rec->role;
+            m_confEndpoint = rec->confEndpoint;
+        }
+        m_owner->saveTicketSession(pid, rec->roomId, rec->user, rec->role, rec->confEndpoint);
+        owt_base::MetricsRegistry::instance().incrementCounter(
+            "owt_portal_relogins_total", 1.0, "Total successful WebSocket session relogins");
+        owt_base::MetricsRegistry::instance().addGauge(
+            "owt_portal_logged_in_participants", 1.0, "Currently logged in participants");
+
+        json out = joinReplyToJson(jrep);
+        out["id"] = pid;
+        out["user"] = rec->user;
+        out["role"] = rec->role;
         out["reconnectionTicket"] = m_owner->makeReconnectionTicket(pid);
         sendReply(reqId, out);
     }
@@ -774,17 +913,21 @@ private:
         sendReply(reqId, json::object());
     }
 
-    websocket::stream<beast::tcp_stream> m_ws;
+    std::unique_ptr<PlainWs> m_plainWs;
+    std::unique_ptr<SslWs> m_sslWs;
     boost::asio::strand<boost::asio::io_context::executor_type> m_strand;
     beast::flat_buffer m_readBuffer;
     std::deque<std::string> m_writeQueue;
     bool m_writing = false;
     std::atomic<bool> m_closed{false};
+    std::atomic<bool> m_activeGaugeDecremented{false};
 
     std::mutex m_stateMutex;
     bool m_loggedIn = false;
     std::string m_participantId;
     std::string m_roomId;
+    std::string m_user;
+    std::string m_role;
     std::string m_confEndpoint;
     std::unique_ptr<grpc::ClientContext> m_notifyCtx;
     std::thread m_notifyThread;
@@ -818,14 +961,54 @@ public:
                     wsSession->accept(std::move(self->m_req));
                     return;
                 }
-                auto res = std::make_shared<http::response<http::string_body>>(
-                    self->m_req.target() == "/health" ? http::status::ok
-                                                      : http::status::upgrade_required,
-                    self->m_req.version());
-                res->set(http::field::content_type, "application/json");
-                res->body() = self->m_req.target() == "/health"
-                                  ? R"({"status":"ok"})"
-                                  : R"({"error":"WebSocket upgrade required"})";
+                const std::string target(self->m_req.target());
+                if (WhipWhepHandler::isWhipWhepTarget(target)) {
+                    if (self->m_req.method() == http::verb::options) {
+                        auto res = std::make_shared<http::response<http::string_body>>(
+                            WhipWhepHandler::optionsResponse(self->m_req.version()));
+                        res->keep_alive(false);
+                        http::async_write(
+                            self->m_stream, *res,
+                            [self, res](beast::error_code, std::size_t) {
+                                beast::error_code sec;
+                                self->m_stream.socket().shutdown(tcp::socket::shutdown_send, sec);
+                            });
+                        return;
+                    }
+                    auto reqCopy = self->m_req;
+                    std::thread([self, reqCopy = std::move(reqCopy)]() mutable {
+                        auto res = std::make_shared<http::response<http::string_body>>(
+                            self->m_owner->m_whipWhep->handleRequest(reqCopy));
+                        res->keep_alive(false);
+                        boost::asio::post(
+                            self->m_owner->m_ioc,
+                            [self, res] {
+                                http::async_write(
+                                    self->m_stream, *res,
+                                    [self, res](beast::error_code, std::size_t) {
+                                        beast::error_code sec;
+                                        self->m_stream.socket().shutdown(tcp::socket::shutdown_send, sec);
+                                    });
+                            });
+                    }).detach();
+                    return;
+                }
+                auto res = std::make_shared<http::response<http::string_body>>();
+                res->version(self->m_req.version());
+                if (self->m_req.target() == "/metrics") {
+                    res->result(http::status::ok);
+                    res->set(http::field::content_type,
+                             "text/plain; version=0.0.4; charset=utf-8");
+                    res->body() = owt_base::MetricsRegistry::instance().renderPrometheus();
+                } else if (self->m_req.target() == "/health") {
+                    res->result(http::status::ok);
+                    res->set(http::field::content_type, "application/json");
+                    res->body() = R"({"status":"ok"})";
+                } else {
+                    res->result(http::status::upgrade_required);
+                    res->set(http::field::content_type, "application/json");
+                    res->body() = R"({"error":"WebSocket upgrade required"})";
+                }
                 res->prepare_payload();
                 res->keep_alive(false);
                 http::async_write(
@@ -844,10 +1027,112 @@ private:
     PortalServer* m_owner;
 };
 
+// ---------- SslHttpUpgradeSession ----------
+
+class PortalServer::SslHttpUpgradeSession
+    : public std::enable_shared_from_this<PortalServer::SslHttpUpgradeSession> {
+public:
+    SslHttpUpgradeSession(tcp::socket socket, ssl::context& ctx, PortalServer* owner)
+        : m_stream(std::move(socket), ctx)
+        , m_owner(owner)
+    {
+    }
+
+    void run()
+    {
+        m_stream.async_handshake(
+            ssl::stream_base::server,
+            [self = shared_from_this()](beast::error_code ec) {
+                if (ec) {
+                    return;
+                }
+                self->doRead();
+            });
+    }
+
+private:
+    void doRead()
+    {
+        http::async_read(
+            m_stream, m_buffer, m_req,
+            [self = shared_from_this()](beast::error_code ec, std::size_t) {
+                if (ec) {
+                    return;
+                }
+                if (websocket::is_upgrade(self->m_req)) {
+                    auto wsSession = std::make_shared<WsSession>(
+                        std::move(self->m_stream), self->m_owner);
+                    self->m_owner->registerSession(wsSession);
+                    wsSession->accept(std::move(self->m_req));
+                    return;
+                }
+                const std::string target(self->m_req.target());
+                if (WhipWhepHandler::isWhipWhepTarget(target)) {
+                    if (self->m_req.method() == http::verb::options) {
+                        auto res = std::make_shared<http::response<http::string_body>>(
+                            WhipWhepHandler::optionsResponse(self->m_req.version()));
+                        res->keep_alive(false);
+                        http::async_write(
+                            self->m_stream, *res,
+                            [self, res](beast::error_code, std::size_t) {
+                                self->m_stream.async_shutdown([self](beast::error_code) {});
+                            });
+                        return;
+                    }
+                    auto reqCopy = self->m_req;
+                    std::thread([self, reqCopy = std::move(reqCopy)]() mutable {
+                        auto res = std::make_shared<http::response<http::string_body>>(
+                            self->m_owner->m_whipWhep->handleRequest(reqCopy));
+                        res->keep_alive(false);
+                        boost::asio::post(
+                            self->m_owner->m_ioc,
+                            [self, res] {
+                                http::async_write(
+                                    self->m_stream, *res,
+                                    [self, res](beast::error_code, std::size_t) {
+                                        self->m_stream.async_shutdown([self](beast::error_code) {});
+                                    });
+                            });
+                    }).detach();
+                    return;
+                }
+                auto res = std::make_shared<http::response<http::string_body>>();
+                res->version(self->m_req.version());
+                if (self->m_req.target() == "/metrics") {
+                    res->result(http::status::ok);
+                    res->set(http::field::content_type,
+                             "text/plain; version=0.0.4; charset=utf-8");
+                    res->body() = owt_base::MetricsRegistry::instance().renderPrometheus();
+                } else if (self->m_req.target() == "/health") {
+                    res->result(http::status::ok);
+                    res->set(http::field::content_type, "application/json");
+                    res->body() = R"({"status":"ok"})";
+                } else {
+                    res->result(http::status::upgrade_required);
+                    res->set(http::field::content_type, "application/json");
+                    res->body() = R"({"error":"WebSocket upgrade required"})";
+                }
+                res->prepare_payload();
+                res->keep_alive(false);
+                http::async_write(
+                    self->m_stream, *res,
+                    [self, res](beast::error_code, std::size_t) {
+                        self->m_stream.async_shutdown([self](beast::error_code) {});
+                    });
+            });
+    }
+
+    beast::ssl_stream<beast::tcp_stream> m_stream;
+    beast::flat_buffer m_buffer;
+    http::request<http::string_body> m_req;
+    PortalServer* m_owner;
+};
+
 // ---------- PortalServer ----------
 
 PortalServer::PortalServer(PortalConfig config)
     : m_config(std::move(config))
+    , m_whipWhep(std::make_unique<WhipWhepHandler>(this))
 {
 }
 
@@ -860,6 +1145,23 @@ bool PortalServer::start()
 {
     if (m_running.exchange(true, std::memory_order_acq_rel)) {
         return true;
+    }
+
+    if (!m_config.tlsCertFile.empty() && !m_config.tlsKeyFile.empty()) {
+        try {
+            auto ctx = std::make_unique<ssl::context>(ssl::context::tls_server);
+            ctx->set_options(ssl::context::default_workarounds |
+                             ssl::context::no_sslv2 |
+                             ssl::context::no_sslv3 |
+                             ssl::context::single_dh_use);
+            ctx->use_certificate_chain_file(m_config.tlsCertFile);
+            ctx->use_private_key_file(m_config.tlsKeyFile, ssl::context::pem);
+            m_sslCtx = std::move(ctx);
+        } catch (const std::exception& ex) {
+            ELOG_ERROR("Failed to configure WSS TLS context: %s", ex.what());
+            m_running.store(false, std::memory_order_release);
+            return false;
+        }
     }
 
     try {
@@ -875,13 +1177,15 @@ bool PortalServer::start()
         ELOG_ERROR("Failed to bind Portal WebSocket server %s:%u: %s",
                    m_config.wsIp.c_str(), m_config.wsPort, ex.what());
         m_acceptor.reset();
+        m_sslCtx.reset();
         m_running.store(false, std::memory_order_release);
         return false;
     }
 
     doAccept();
     m_ioThread = std::thread([this] { m_ioc.run(); });
-    ELOG_INFO("PortalServer listening on ws://%s:%u",
+    ELOG_INFO("PortalServer listening on %s://%s:%u",
+              m_sslCtx ? "wss" : "ws",
               m_config.wsIp.c_str(), listeningPort());
     return true;
 }
@@ -916,6 +1220,7 @@ void PortalServer::stop()
         m_ioThread.join();
     }
     m_acceptor.reset();
+    m_sslCtx.reset();
     unregisterFromCluster();
 }
 
@@ -927,7 +1232,11 @@ void PortalServer::doAccept()
     m_acceptor->async_accept([this](boost::system::error_code ec, tcp::socket socket) {
         if (!ec) {
             cleanupClosedSessions();
-            std::make_shared<HttpUpgradeSession>(std::move(socket), this)->run();
+            if (m_sslCtx) {
+                std::make_shared<SslHttpUpgradeSession>(std::move(socket), *m_sslCtx, this)->run();
+            } else {
+                std::make_shared<HttpUpgradeSession>(std::move(socket), this)->run();
+            }
         }
         if (m_running.load(std::memory_order_acquire)) {
             doAccept();
@@ -995,44 +1304,41 @@ std::unique_ptr<owt::conference_agent::ConferenceAgent::Stub> PortalServer::conf
 
 bool PortalServer::registerWithCluster(std::string& errorOut)
 {
-    auto* stub = clusterStub();
-    if (!stub) {
+    if (m_config.clusterManagerAddress.empty()) {
         errorOut = "cluster manager not configured";
         return false;
     }
-    grpc::ClientContext ctx;
-    owt::cluster_manager::JoinInfo req;
-    req.set_id(m_config.workerId);
-    req.set_purpose("portal");
-    auto* info = req.mutable_info();
-    info->set_ip(m_config.advertiseIp.empty() ? m_config.wsIp : m_config.advertiseIp);
-    info->set_port(static_cast<int32_t>(listeningPort()));
-    info->set_maxload(1.0);
-    info->set_load(0.0);
-    info->set_state(2);
-    info->set_ssl(false);
-    owt::cluster_manager::JoinReply rep;
-    auto st = stub->Join(&ctx, req, &rep);
-    if (!st.ok()) {
-        errorOut = st.error_message();
+    if (m_workerClient && m_workerClient->isJoined()) {
+        return true;
+    }
+    owt_cluster::ClusterWorkerClient::Config wc;
+    wc.clusterManagerAddress = m_config.clusterManagerAddress;
+    wc.workerId = m_config.workerId;
+    wc.purpose = "portal";
+    wc.ip = m_config.advertiseIp.empty() ? m_config.wsIp : m_config.advertiseIp;
+    wc.port = static_cast<int>(listeningPort());
+    wc.ssl = (m_sslCtx != nullptr);
+    wc.maxLoad = 1.0;
+    wc.loadProvider = [this]() {
+        std::lock_guard<std::mutex> lock(m_sessionMutex);
+        const double load = static_cast<double>(m_sessions.size()) / 1000.0;
+        return load > 1.0 ? 1.0 : load;
+    };
+    m_workerClient = std::make_unique<owt_cluster::ClusterWorkerClient>(std::move(wc));
+    if (!m_workerClient->start(&errorOut)) {
+        m_workerClient->stop();
+        m_workerClient.reset();
         return false;
     }
-    m_registeredInCluster = true;
     return true;
 }
 
 void PortalServer::unregisterFromCluster()
 {
-    auto* stub = clusterStub();
-    if (!stub || !m_registeredInCluster) {
-        return;
+    if (m_workerClient) {
+        m_workerClient->stop();
+        m_workerClient.reset();
     }
-    grpc::ClientContext ctx;
-    owt::cluster_manager::TaskRequest req;
-    req.set_id(m_config.workerId);
-    owt::SimpleReply rep;
-    stub->Quit(&ctx, req, &rep);
-    m_registeredInCluster = false;
 }
 
 std::string PortalServer::resolveConferenceEndpoint(const std::string& roomId,
@@ -1071,32 +1377,52 @@ bool PortalServer::verifyToken(const std::string& base64Token,
                                std::string& errorOut)
 {
     if (!m_config.managementApiAddress.empty()) {
+        std::string addr = m_config.managementApiAddress;
+        bool useTls = m_config.managementApiTls;
+        if (addr.rfind("https://", 0) == 0) {
+            useTls = true;
+            addr = addr.substr(8);
+        } else if (addr.rfind("http://", 0) == 0) {
+            addr = addr.substr(7);
+        }
         std::string host;
         uint16_t port = 0;
-        if (!splitHostPort(m_config.managementApiAddress, host, port)) {
+        if (!splitHostPort(addr, host, port)) {
             errorOut = "invalid management_api address";
             return false;
         }
         try {
             boost::asio::io_context ioc;
             tcp::resolver resolver(ioc);
-            beast::tcp_stream stream(ioc);
             auto results = resolver.resolve(host, std::to_string(port));
-            stream.connect(results);
 
             http::request<http::string_body> req{http::verb::post, "/v1/tokens/verify", 11};
-            req.set(http::field::host, m_config.managementApiAddress);
+            req.set(http::field::host, addr);
             req.set(http::field::content_type, "application/json");
             req.body() = json{{"token", base64Token}}.dump();
             req.prepare_payload();
-            http::write(stream, req);
 
             beast::flat_buffer buffer;
             http::response<http::string_body> res;
-            http::read(stream, buffer, res);
 
-            beast::error_code ec;
-            stream.socket().shutdown(tcp::socket::shutdown_both, ec);
+            if (useTls) {
+                ssl::context sslCtx(ssl::context::tls_client);
+                sslCtx.set_verify_mode(ssl::verify_none);
+                beast::ssl_stream<beast::tcp_stream> stream(ioc, sslCtx);
+                beast::get_lowest_layer(stream).connect(results);
+                stream.handshake(ssl::stream_base::client);
+                http::write(stream, req);
+                http::read(stream, buffer, res);
+                beast::error_code ec;
+                stream.shutdown(ec);
+            } else {
+                beast::tcp_stream stream(ioc);
+                stream.connect(results);
+                http::write(stream, req);
+                http::read(stream, buffer, res);
+                beast::error_code ec;
+                stream.socket().shutdown(tcp::socket::shutdown_both, ec);
+            }
 
             if (res.result() != http::status::ok) {
                 auto errJson = json::parse(res.body(), nullptr, false);
@@ -1163,6 +1489,80 @@ std::string PortalServer::makeReconnectionTicket(const std::string& participantI
         {"signature", sig},
     };
     return b64Encode(ticket.dump());
+}
+
+bool PortalServer::verifyReconnectionTicket(const std::string& base64Ticket,
+                                            std::string& participantIdOut,
+                                            std::string& errorOut)
+{
+    auto decoded = b64Decode(base64Ticket);
+    if (!decoded) {
+        errorOut = "invalid reconnection ticket encoding";
+        return false;
+    }
+    auto obj = json::parse(*decoded, nullptr, false);
+    if (obj.is_discarded() || !obj.is_object() ||
+        !obj.contains("participantId") || !obj["participantId"].is_string() ||
+        !obj.contains("notBefore") || !obj["notBefore"].is_number_integer() ||
+        !obj.contains("notAfter") || !obj["notAfter"].is_number_integer() ||
+        !obj.contains("signature") || !obj["signature"].is_string()) {
+        errorOut = "invalid reconnection ticket payload";
+        return false;
+    }
+    const std::string pid = obj["participantId"].get<std::string>();
+    const int64_t notBefore = obj["notBefore"].get<int64_t>();
+    const int64_t notAfter = obj["notAfter"].get<int64_t>();
+    const std::string providedSig = obj["signature"].get<std::string>();
+
+    const std::string toSign =
+        pid + "," + std::to_string(notBefore) + "," + std::to_string(notAfter);
+    const std::string expectedSig =
+        b64Encode(hmacSha256Hex(m_config.reconnectionTicketKey, toSign));
+    if (providedSig.size() != expectedSig.size() ||
+        CRYPTO_memcmp(providedSig.data(), expectedSig.data(), expectedSig.size()) != 0) {
+        errorOut = "invalid reconnection ticket signature";
+        return false;
+    }
+
+    const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    if (nowMs > notAfter) {
+        errorOut = "reconnection ticket expired";
+        return false;
+    }
+    participantIdOut = pid;
+    return true;
+}
+
+void PortalServer::saveTicketSession(const std::string& participantId,
+                                     const std::string& roomId,
+                                     const std::string& user,
+                                     const std::string& role,
+                                     const std::string& confEndpoint)
+{
+    const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    TicketSessionRecord rec;
+    rec.roomId = roomId;
+    rec.user = user;
+    rec.role = role;
+    rec.confEndpoint = confEndpoint;
+    rec.expiresAtMs = nowMs + static_cast<int64_t>(m_config.reconnectionTicketLifetimeSec) * 1000;
+    std::lock_guard<std::mutex> lock(m_ticketMutex);
+    m_ticketSessions[participantId] = std::move(rec);
+}
+
+std::optional<PortalServer::TicketSessionRecord> PortalServer::lookupTicketSession(
+    const std::string& participantId)
+{
+    const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    std::lock_guard<std::mutex> lock(m_ticketMutex);
+    auto it = m_ticketSessions.find(participantId);
+    if (it == m_ticketSessions.end() || nowMs > it->second.expiresAtMs) {
+        return std::nullopt;
+    }
+    return it->second;
 }
 
 } // namespace owt_portal

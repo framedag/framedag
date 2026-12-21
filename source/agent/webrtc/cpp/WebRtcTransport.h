@@ -34,6 +34,7 @@ struct TrackInfo {
     uint32_t remoteSsrc = 0;
     uint32_t localSsrc = 0;
     int negotiatedPt = -1;
+    std::vector<std::string> rids;
 };
 
 class WebRtcTransport {
@@ -46,6 +47,11 @@ public:
         uint16_t maxPort = 0;
         std::string stunServer;
         uint16_t stunPort = 0;
+        std::string turnServer;
+        uint16_t turnPort = 0;
+        std::string turnUsername;
+        std::string turnPassword;
+        std::string turnTransport = "udp";
         bool includeLoopback = false;
         std::shared_ptr<DtlsCertificate> cert;
     };
@@ -82,6 +88,8 @@ public:
     owt_base::FrameSource* getInboundTrackSource(const std::string& trackId);
     owt_base::FrameDestination* getOutboundTrackDest(const std::string& trackId);
     bool setTrackEnabled(const std::string& trackId, bool enabled);
+    bool setPreferredSimulcastRid(const std::string& trackId, const std::string& rid);
+    bool setPreferredSvcLayers(const std::string& trackId, int spatialId, int temporalId);
     std::vector<TrackInfo> getTracks() const;
 
     void close();
@@ -126,6 +134,8 @@ private:
 
     std::unordered_map<uint32_t, InboundVideoTrack*> m_videoBySsrc;
     std::unordered_map<uint32_t, InboundAudioTrack*> m_audioBySsrc;
+    std::unordered_map<int, InboundVideoTrack*> m_videoByPt;
+    std::unordered_map<int, InboundAudioTrack*> m_audioByPt;
 };
 
 } // namespace owt_webrtc

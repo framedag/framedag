@@ -32,6 +32,15 @@ ManagementApiConfig ManagementApiConfig::loadFromToml(const std::string& path)
         if (auto skey = (*api)["default_service_key"].value<std::string>(); skey && !skey->empty()) {
             cfg.defaultServiceKey = *skey;
         }
+        if (auto cert = (*api)["tls_cert"].value<std::string>()) {
+            cfg.tlsCertFile = *cert;
+        }
+        if (auto key = (*api)["tls_key"].value<std::string>()) {
+            cfg.tlsKeyFile = *key;
+        }
+        if (auto demo = (*api)["demo_dir"].value<std::string>()) {
+            cfg.demoDir = *demo;
+        }
     }
     if (auto cluster = tbl["cluster"].as_table()) {
         if (auto addr = (*cluster)["manager_address"].value<std::string>()) {

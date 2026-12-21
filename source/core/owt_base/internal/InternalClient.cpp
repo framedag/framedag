@@ -32,6 +32,21 @@ InternalClient::InternalClient(const std::string& streamId,
     m_client->createConnection(ip, port);
 }
 
+InternalClient::InternalClient(const std::string& streamId,
+                               const std::string& protocol,
+                               const std::string& ip,
+                               unsigned int port,
+                               Listener* listener,
+                               bool useTls,
+                               const std::string& tlsCaFile)
+    : InternalClient(streamId, protocol, listener)
+{
+    if (useTls) {
+        m_client->enableSecure(tlsCaFile, !tlsCaFile.empty());
+    }
+    m_client->createConnection(ip, port);
+}
+
 InternalClient::~InternalClient()
 {
     m_ready.store(false, std::memory_order_release);

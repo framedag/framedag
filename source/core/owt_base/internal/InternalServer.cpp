@@ -25,6 +25,21 @@ InternalServer::InternalServer(const std::string& /*protocol*/,
     m_server->listenTo(minPort, maxPort);
 }
 
+InternalServer::InternalServer(const std::string& /*protocol*/,
+                               unsigned int minPort,
+                               unsigned int maxPort,
+                               Listener* listener,
+                               const std::string& tlsCertFile,
+                               const std::string& tlsKeyFile)
+    : m_server(std::make_shared<TransportServer>(this))
+    , m_listener(listener)
+{
+    if (!tlsCertFile.empty() && !tlsKeyFile.empty()) {
+        m_server->enableSecure(tlsCertFile, tlsKeyFile);
+    }
+    m_server->listenTo(minPort, maxPort);
+}
+
 InternalServer::~InternalServer()
 {
     std::vector<std::pair<FrameSource*, std::shared_ptr<InternalSession>>> toDetach;

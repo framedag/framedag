@@ -61,6 +61,8 @@ struct SdpMediaSection {
     std::vector<SdpCodec> codecs;
     std::vector<SdpExtmap> extmaps;
     std::vector<SdpSsrc> ssrcs;
+    std::vector<std::string> rids; // Parsed from a=rid / a=simulcast
+    std::string simulcastDirection; // "send" or "recv"
     std::vector<std::string> candidates;
 };
 
@@ -85,6 +87,7 @@ struct LocalTrackOffer {
     uint32_t ssrc = 0;
     std::string cname = "owt-server";
     std::vector<std::string> preferredCodecs; // empty = defaults
+    std::vector<std::string> simulcastRids;   // optional a=rid send + a=simulcast:send
 };
 
 struct LocalSdpParams {
@@ -107,6 +110,9 @@ struct NegotiatedTrack {
     uint32_t localSsrc = 0;
     int transportCcExtId = 0;
     int midExtId = 0;
+    int ridExtId = 0;
+    int absSendTimeExtId = 0;
+    std::vector<std::string> rids;
 };
 
 struct NegotiatedAnswer {

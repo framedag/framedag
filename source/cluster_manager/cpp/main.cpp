@@ -12,6 +12,8 @@
 
 #include <grpcpp/grpcpp.h>
 
+#include <Metrics.h>
+
 #include "ClusterManagerConfig.h"
 #include "ClusterManagerService.h"
 
@@ -31,6 +33,7 @@ void printUsage(const char* prog)
               << "  --ip <ip>                gRPC listen IP (default: 127.0.0.1)\n"
               << "  --grpc-port <port>       gRPC listen port (default: 10080)\n"
               << "  --check-alive-ms <ms>    Heartbeat check period in ms (default: 1000)\n"
+              << "  --metrics-port <port>    Optional Prometheus HTTP metrics port (default: 0)\n"
               << "  --help                   Show this help message\n";
 }
 
@@ -39,6 +42,7 @@ void printUsage(const char* prog)
 int main(int argc, char** argv)
 {
     owt_cluster::ClusterManagerConfig cfg;
+    uint16_t metricsPort = 0;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -53,6 +57,8 @@ int main(int argc, char** argv)
             cfg.grpcPort = static_cast<uint16_t>(std::stoi(argv[++i]));
         } else if (arg == "--check-alive-ms" && i + 1 < argc) {
             cfg.checkAlivePeriodMs = std::stoi(argv[++i]);
+        } else if (arg == "--metrics-port" && i + 1 < argc) {
+            metricsPort = static_cast<uint16_t>(std::stoi(argv[++i]));
         } else {
             std::cerr << "Unknown option: " << arg << "\n";
             printUsage(argv[0]);
@@ -76,11 +82,18 @@ int main(int argc, char** argv)
         return 1;
     }
 
+    std::unique_ptr<owt_base::MetricsHttpServer> metricsServer;
+    if (metricsPort > 0) {
+        metricsServer = std::make_unique<owt_base::MetricsHttpServer>(cfg.grpcIp, metricsPort);
+        metricsServer->start();
+    }
+
     std::cout << "owt_cluster_manager listening on " << serverAddress << std::endl;
     while (!g_stopRequested.load(std::memory_order_acquire)) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 
+    if (metricsServer) metricsServer->stop();
     service.shutdown();
     server->Shutdown();
     return 0;

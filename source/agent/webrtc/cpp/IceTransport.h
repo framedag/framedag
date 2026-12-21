@@ -12,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include <nice/agent.h>
@@ -39,6 +40,11 @@ public:
         uint16_t maxPort = 0;
         std::string stunServer;
         uint16_t stunPort = 0;
+        std::string turnServer;
+        uint16_t turnPort = 0;
+        std::string turnUsername;
+        std::string turnPassword;
+        std::string turnTransport = "udp"; // "udp", "tcp", or "tls"
         bool includeLoopback = false;
         std::vector<std::string> networkInterfaces;
     };
@@ -67,11 +73,9 @@ public:
     IceState state() const { return m_state.load(std::memory_order_acquire); }
 
 private:
-    static void onCandidateGathered(NiceAgent* agent,
-                                    guint streamId,
-                                    guint componentId,
-                                    gchar* foundation,
-                                    gpointer userData);
+    static void onNewCandidateFull(NiceAgent* agent,
+                                   NiceCandidate* candidate,
+                                   gpointer userData);
     static void onGatheringDone(NiceAgent* agent,
                                 guint streamId,
                                 gpointer userData);
@@ -87,7 +91,7 @@ private:
                        gchar* buf,
                        gpointer userData);
 
-    void handleNewCandidate(guint streamId, guint componentId, const gchar* foundation);
+    void emitCandidate(const std::string& candidateSdp);
     void handleGatheringDone();
     void handleStateChanged(NiceComponentState niceState);
     void handleRecv(const uint8_t* data, size_t len);
@@ -96,10 +100,12 @@ private:
     Callbacks m_callbacks;
 
     mutable std::mutex m_mutex;
+    std::mutex m_candMutex;
     NiceAgent* m_agent = nullptr;
     guint m_streamId = 0;
     std::string m_localUfrag;
     std::string m_localPwd;
+    std::unordered_set<std::string> m_emittedCandidates;
     std::atomic<bool> m_alive{false};
     std::atomic<IceState> m_state{IceState::Disconnected};
 };

@@ -12,6 +12,8 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <string>
+#include <vector>
 
 #include <logger.h>
 
@@ -25,6 +27,13 @@ extern "C" {
 
 namespace owt_base {
 
+enum class HwAccelMode {
+    SoftwareOnly,
+    Auto,
+    Vaapi,
+    Nvenc,
+};
+
 class FFmpegFrameEncoder : public VideoFrameEncoder {
     DECLARE_LOGGER();
 
@@ -33,6 +42,11 @@ public:
     ~FFmpegFrameEncoder() override;
 
     static bool supportFormat(FrameFormat format);
+    static HwAccelMode detectHwAccelModeFromEnv();
+
+    void setHwAccelMode(HwAccelMode mode);
+    HwAccelMode hwAccelMode() const { return m_hwMode; }
+    std::string activeEncoderName(int32_t streamId);
 
     // FrameDestination
     void onFrame(const Frame& frame) override;
@@ -60,6 +74,7 @@ private:
         uint32_t bitrateKbps = 500;
         uint32_t keyFrameIntervalSeconds = 2;
         int64_t frameIndex = 0;
+        std::string encoderName;
         std::atomic<bool> forceKeyFrame{true};
         AVCodecContext* ctx = nullptr;
         AVFrame* avFrame = nullptr;
@@ -71,9 +86,11 @@ private:
     };
 
     static const AVCodec* findEncoderForFormat(FrameFormat format);
+    static std::vector<const AVCodec*> findEncoderCandidates(FrameFormat format, HwAccelMode mode);
     void encodeStream(EncoderStream& stream, const I420Buffer* src, uint32_t timestamp);
 
     FrameFormat m_format;
+    HwAccelMode m_hwMode = HwAccelMode::SoftwareOnly;
     FrameConverter m_converter;
     std::mutex m_mutex;
     int32_t m_nextStreamId = 1;

@@ -24,7 +24,31 @@ TransportClient::~TransportClient()
 
 void TransportClient::enableSecure()
 {
-    m_enableSecure.store(true, std::memory_order_release);
+    enableSecure("", false);
+}
+
+bool TransportClient::enableSecure(const std::string& caFile, bool verifyPeer)
+{
+    try {
+        auto ctx = std::make_unique<boost::asio::ssl::context>(
+            boost::asio::ssl::context::tls_client);
+        if (!caFile.empty()) {
+            ctx->load_verify_file(caFile);
+            ctx->set_verify_mode(verifyPeer
+                                     ? boost::asio::ssl::verify_peer
+                                     : boost::asio::ssl::verify_none);
+        } else {
+            ctx->set_verify_mode(verifyPeer
+                                     ? boost::asio::ssl::verify_peer
+                                     : boost::asio::ssl::verify_none);
+        }
+        m_sslContext = std::move(ctx);
+        m_enableSecure.store(true, std::memory_order_release);
+        return true;
+    } catch (const std::exception& e) {
+        ELOG_ERROR("Failed to configure TLS on TransportClient: %s", e.what());
+        return false;
+    }
 }
 
 void TransportClient::createConnection(const std::string& ip, unsigned int port)
@@ -54,6 +78,35 @@ void TransportClient::createConnection(const std::string& ip, unsigned int port)
                     }
                     boost::system::error_code optEc;
                     socket->set_option(tcp::no_delay(true), optEc);
+
+                    if (m_enableSecure.load(std::memory_order_acquire) && m_sslContext) {
+                        auto sslSocket = std::make_shared<TransportSession::SSLSocket>(
+                            std::move(*socket), *m_sslContext);
+                        sslSocket->async_handshake(
+                            boost::asio::ssl::stream_base::client,
+                            [this, sslSocket](const boost::system::error_code& hsEc) {
+                                if (hsEc || m_isClosed.load(std::memory_order_acquire)) {
+                                    if (hsEc) {
+                                        ELOG_ERROR("TransportClient TLS handshake failed: %s",
+                                                   hsEc.message().c_str());
+                                    }
+                                    return;
+                                }
+                                auto session = std::make_shared<TransportSession>(
+                                    1, m_service, sslSocket, this);
+                                {
+                                    std::lock_guard<std::mutex> lock(m_sessionMutex);
+                                    m_session = session;
+                                }
+                                session->start();
+                                std::lock_guard<std::mutex> lock(m_listenerMutex);
+                                if (m_listener) {
+                                    m_listener->onConnected();
+                                }
+                            });
+                        return;
+                    }
+
                     auto session = std::make_shared<TransportSession>(
                         1, m_service, std::move(*socket), this);
                     {

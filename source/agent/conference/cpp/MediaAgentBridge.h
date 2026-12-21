@@ -19,8 +19,13 @@
 #include <logger.h>
 
 #include "ConferenceAgentConfig.h"
+#include "analytics_agent.grpc.pb.h"
 #include "audio_agent.grpc.pb.h"
 #include "cluster_manager.grpc.pb.h"
+#include "conference_agent.grpc.pb.h"
+#include "recording_agent.grpc.pb.h"
+#include "sip_gateway.grpc.pb.h"
+#include "streaming_agent.grpc.pb.h"
 #include "video_agent.grpc.pb.h"
 #include "webrtc_agent.grpc.pb.h"
 
@@ -182,6 +187,50 @@ public:
     void startVideoListener(const std::string& endpoint,
                             const std::string& listenerId,
                             ProgressCallback cb);
+
+    // Extension agents (Recording / Streaming / Analytics / SIP / Cascading)
+    bool resolveRecordingAgent(const std::string& task, std::string& endpointOut, std::string& err);
+    bool startRecording(const std::string& endpoint,
+                        const owt::recording_agent::StartRecordingRequest& req,
+                        owt::recording_agent::RecordingInfo& repOut,
+                        std::string& err);
+    bool stopRecording(const std::string& endpoint, const std::string& recId, std::string& err);
+
+    bool resolveStreamingAgent(const std::string& task, std::string& endpointOut, std::string& err);
+    bool startStreamingOut(const std::string& endpoint,
+                           const owt::streaming_agent::StreamingOutRequest& req,
+                           owt::streaming_agent::StreamingSessionInfo& repOut,
+                           std::string& err);
+    bool stopStreamingOut(const std::string& endpoint, const std::string& id, std::string& err);
+    bool startStreamingIn(const std::string& endpoint,
+                          const owt::streaming_agent::StreamingInAgentRequest& req,
+                          owt::streaming_agent::StreamingSessionInfo& repOut,
+                          std::string& err);
+    bool stopStreamingIn(const std::string& endpoint, const std::string& id, std::string& err);
+
+    bool resolveAnalyticsAgent(const std::string& task, std::string& endpointOut, std::string& err);
+    bool startAnalysis(const std::string& endpoint,
+                       const owt::analytics_agent::StartAnalysisRequest& req,
+                       owt::analytics_agent::AnalysisSessionInfo& repOut,
+                       std::string& err);
+    bool stopAnalysis(const std::string& endpoint, const std::string& id, std::string& err);
+
+    bool resolveSipGateway(const std::string& task, std::string& endpointOut, std::string& err);
+    bool sipMakeCall(const std::string& endpoint,
+                     const owt::sip_gateway::SipMakeCallRequest& req,
+                     owt::sip_gateway::SipCallInfo& repOut,
+                     std::string& err);
+    bool sipEndCall(const std::string& endpoint, const std::string& callId, std::string& err);
+    bool sipListCalls(const std::string& endpoint,
+                      owt::sip_gateway::SipCallList& repOut,
+                      std::string& err);
+
+    bool getRemoteStreamAddress(const std::string& remoteConfEndpoint,
+                                const std::string& streamId,
+                                std::string& ipOut,
+                                int32_t& portOut,
+                                owt::conference_agent::Stream* infoOut,
+                                std::string& err);
 
 private:
     struct StreamListener {

@@ -1,0 +1,79 @@
+// Copyright (C) <2026> OWT C++20 Refactor
+//
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef OWT_STREAMING_DEMUXER_H_
+#define OWT_STREAMING_DEMUXER_H_
+
+#include <atomic>
+#include <cstdint>
+#include <string>
+#include <thread>
+
+#include <MediaFramePipeline.h>
+#include <logger.h>
+
+extern "C" {
+#include <libavcodec/bsf.h>
+#include <libavformat/avformat.h>
+}
+
+namespace owt_streaming {
+
+class StreamingDemuxer final : public owt_base::FrameSource {
+    DECLARE_LOGGER();
+
+public:
+    struct Config {
+        std::string url;
+        std::string transportProtocol; // e.g., "tcp", "udp" for RTSP
+        bool enableAudio = true;
+        bool enableVideo = true;
+    };
+
+    explicit StreamingDemuxer(Config config);
+    ~StreamingDemuxer() override;
+
+    StreamingDemuxer(const StreamingDemuxer&) = delete;
+    StreamingDemuxer& operator=(const StreamingDemuxer&) = delete;
+
+    bool start();
+    void stop();
+
+    bool isRunning() const { return m_running.load(std::memory_order_acquire); }
+    bool hasAudio() const { return m_audioStreamIdx >= 0; }
+    bool hasVideo() const { return m_videoStreamIdx >= 0; }
+    std::string audioCodec() const { return m_audioCodecName; }
+    std::string videoCodec() const { return m_videoCodecName; }
+    int width() const { return m_width; }
+    int height() const { return m_height; }
+    uint64_t packetsRead() const { return m_packetsRead.load(std::memory_order_acquire); }
+
+private:
+    void demuxLoop();
+    void emitVideoPacket(AVPacket* pkt, AVStream* st);
+    void emitAudioPacket(AVPacket* pkt, AVStream* st);
+    void cleanup();
+
+    Config m_config;
+    AVFormatContext* m_fmtCtx = nullptr;
+    AVBSFContext* m_videoBsf = nullptr;
+    int m_videoStreamIdx = -1;
+    int m_audioStreamIdx = -1;
+    owt_base::FrameFormat m_videoFormat = owt_base::FRAME_FORMAT_UNKNOWN;
+    owt_base::FrameFormat m_audioFormat = owt_base::FRAME_FORMAT_UNKNOWN;
+    std::string m_videoCodecName;
+    std::string m_audioCodecName;
+    int m_width = 0;
+    int m_height = 0;
+    int m_sampleRate = 48000;
+    int m_channels = 2;
+
+    std::atomic<bool> m_running{false};
+    std::atomic<uint64_t> m_packetsRead{0};
+    std::thread m_thread;
+};
+
+} // namespace owt_streaming
+
+#endif // OWT_STREAMING_DEMUXER_H_

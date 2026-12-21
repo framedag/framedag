@@ -22,6 +22,11 @@ struct WebRtcAgentConfig {
     uint16_t webrtcMaxPort = 0;
     std::string stunServer;
     uint16_t stunPort = 0;
+    std::string turnServer;
+    uint16_t turnPort = 0;
+    std::string turnUsername;
+    std::string turnPassword;
+    std::string turnTransport = "udp";
     bool includeLoopback = false;
 
     static WebRtcAgentConfig loadFromToml(const std::string& path);

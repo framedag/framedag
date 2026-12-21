@@ -18,6 +18,14 @@ struct ConferenceAgentConfig {
     std::string webrtcAgentAddress;
     std::string audioAgentAddress;
     std::string videoAgentAddress;
+    std::string recordingAgentAddress;
+    std::string streamingAgentAddress;
+    std::string analyticsAgentAddress;
+    std::string sipGatewayAddress;
+    std::string internalIp = "127.0.0.1";
+    std::string tlsCertFile;
+    std::string tlsKeyFile;
+    std::string tlsCaFile;
     std::string workerId = "conference-1";
     std::vector<std::string> defaultMixViews = {"common"};
 

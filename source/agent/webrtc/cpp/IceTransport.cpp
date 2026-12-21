@@ -168,82 +168,129 @@ bool IceTransport::start()
 {
     bool ok = false;
     NiceMainLoop::instance().runSync([this, &ok]() {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        if (m_agent) {
-            ok = true;
-            return;
-        }
-        m_agent = nice_agent_new(NiceMainLoop::instance().context(), NICE_COMPATIBILITY_RFC5245);
-        if (!m_agent) {
-            ELOG_ERROR("Failed to create NiceAgent");
-            return;
-        }
+        NiceAgent* agentPtr = nullptr;
+        guint sid = 0;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (m_agent) {
+                ok = true;
+                return;
+            }
+            m_agent = nice_agent_new(NiceMainLoop::instance().context(), NICE_COMPATIBILITY_RFC5245);
+            if (!m_agent) {
+                ELOG_ERROR("Failed to create NiceAgent");
+                return;
+            }
 
-        g_object_set(G_OBJECT(m_agent),
-                     "controlling-mode", m_config.controlling ? TRUE : FALSE,
-                     "upnp", FALSE,
-                     "ice-trickle", TRUE,
-                     nullptr);
-
-        if (!m_config.stunServer.empty() && m_config.stunPort > 0) {
             g_object_set(G_OBJECT(m_agent),
-                         "stun-server", m_config.stunServer.c_str(),
-                         "stun-server-port", static_cast<guint>(m_config.stunPort),
+                         "controlling-mode", m_config.controlling ? TRUE : FALSE,
+                         "upnp", FALSE,
+                         "ice-trickle", TRUE,
                          nullptr);
-        }
 
-        if (m_config.includeLoopback) {
-            NiceAddress addr;
-            nice_address_init(&addr);
-            if (nice_address_set_from_string(&addr, "127.0.0.1")) {
-                nice_agent_add_local_address(m_agent, &addr);
+            if (!m_config.stunServer.empty() && m_config.stunPort > 0) {
+                g_object_set(G_OBJECT(m_agent),
+                             "stun-server", m_config.stunServer.c_str(),
+                             "stun-server-port", static_cast<guint>(m_config.stunPort),
+                             nullptr);
             }
-        }
 
-        m_streamId = nice_agent_add_stream(m_agent, 1);
-        if (m_streamId == 0) {
-            ELOG_ERROR("nice_agent_add_stream failed");
-            g_object_unref(m_agent);
-            m_agent = nullptr;
-            return;
-        }
-
-        if (m_config.minPort > 0 && m_config.maxPort >= m_config.minPort) {
-            nice_agent_set_port_range(
-                m_agent, m_streamId, 1, m_config.minPort, m_config.maxPort);
-        }
-
-        gchar* ufrag = nullptr;
-        gchar* pwd = nullptr;
-        if (nice_agent_get_local_credentials(m_agent, m_streamId, &ufrag, &pwd)) {
-            if (ufrag) {
-                m_localUfrag = ufrag;
-                g_free(ufrag);
+            if (m_config.includeLoopback) {
+                NiceAddress addr;
+                nice_address_init(&addr);
+                if (nice_address_set_from_string(&addr, "127.0.0.1")) {
+                    nice_agent_add_local_address(m_agent, &addr);
+                }
             }
-            if (pwd) {
-                m_localPwd = pwd;
-                g_free(pwd);
+
+            m_streamId = nice_agent_add_stream(m_agent, 1);
+            if (m_streamId == 0) {
+                ELOG_ERROR("nice_agent_add_stream failed");
+                g_object_unref(m_agent);
+                m_agent = nullptr;
+                return;
             }
+
+            if (m_config.minPort > 0 && m_config.maxPort >= m_config.minPort) {
+                nice_agent_set_port_range(
+                    m_agent, m_streamId, 1, m_config.minPort, m_config.maxPort);
+            }
+
+            if (!m_config.turnServer.empty() && m_config.turnPort > 0) {
+                NiceRelayType relayType = NICE_RELAY_TYPE_TURN_UDP;
+                if (m_config.turnTransport == "tcp" || m_config.turnTransport == "TCP") {
+                    relayType = NICE_RELAY_TYPE_TURN_TCP;
+                } else if (m_config.turnTransport == "tls" || m_config.turnTransport == "TLS") {
+                    relayType = NICE_RELAY_TYPE_TURN_TLS;
+                }
+                const gboolean relayOk = nice_agent_set_relay_info(
+                    m_agent,
+                    m_streamId,
+                    1,
+                    m_config.turnServer.c_str(),
+                    static_cast<guint>(m_config.turnPort),
+                    m_config.turnUsername.c_str(),
+                    m_config.turnPassword.c_str(),
+                    relayType);
+                if (!relayOk) {
+                    ELOG_WARN("nice_agent_set_relay_info failed for TURN %s:%u (%s)",
+                              m_config.turnServer.c_str(),
+                              m_config.turnPort,
+                              m_config.turnTransport.c_str());
+                } else {
+                    ELOG_INFO("Configured TURN relay %s:%u (%s)",
+                              m_config.turnServer.c_str(),
+                              m_config.turnPort,
+                              m_config.turnTransport.c_str());
+                }
+            }
+
+            {
+                std::lock_guard<std::mutex> candLock(m_candMutex);
+                m_emittedCandidates.clear();
+            }
+
+            gchar* ufrag = nullptr;
+            gchar* pwd = nullptr;
+            if (nice_agent_get_local_credentials(m_agent, m_streamId, &ufrag, &pwd)) {
+                if (ufrag) {
+                    m_localUfrag = ufrag;
+                    g_free(ufrag);
+                }
+                if (pwd) {
+                    m_localPwd = pwd;
+                    g_free(pwd);
+                }
+            }
+
+            m_alive.store(true, std::memory_order_release);
+
+            g_signal_connect(m_agent, "new-candidate-full",
+                             G_CALLBACK(onNewCandidateFull), this);
+            g_signal_connect(m_agent, "candidate-gathering-done",
+                             G_CALLBACK(onGatheringDone), this);
+            g_signal_connect(m_agent, "component-state-changed",
+                             G_CALLBACK(onComponentStateChanged), this);
+
+            nice_agent_attach_recv(
+                m_agent, m_streamId, 1, NiceMainLoop::instance().context(),
+                onRecv, this);
+
+            agentPtr = m_agent;
+            sid = m_streamId;
         }
 
-        m_alive.store(true, std::memory_order_release);
-
-        g_signal_connect(m_agent, "candidate-gathering-done",
-                         G_CALLBACK(onGatheringDone), this);
-        g_signal_connect(m_agent, "component-state-changed",
-                         G_CALLBACK(onComponentStateChanged), this);
-
-        nice_agent_attach_recv(
-            m_agent, m_streamId, 1, NiceMainLoop::instance().context(),
-            onRecv, this);
-
-        if (!nice_agent_gather_candidates(m_agent, m_streamId)) {
+        // Gather outside m_mutex so synchronous new-candidate-full callbacks cannot deadlock.
+        if (!nice_agent_gather_candidates(agentPtr, sid)) {
             ELOG_ERROR("nice_agent_gather_candidates failed");
             m_alive.store(false, std::memory_order_release);
-            nice_agent_attach_recv(m_agent, m_streamId, 1, NiceMainLoop::instance().context(), nullptr, nullptr);
-            g_object_unref(m_agent);
-            m_agent = nullptr;
-            m_streamId = 0;
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (m_agent) {
+                nice_agent_attach_recv(m_agent, m_streamId, 1, NiceMainLoop::instance().context(), nullptr, nullptr);
+                g_object_unref(m_agent);
+                m_agent = nullptr;
+                m_streamId = 0;
+            }
             return;
         }
 
@@ -305,10 +352,23 @@ bool IceTransport::setRemoteCredentials(const std::string& ufrag, const std::str
 
 bool IceTransport::addRemoteCandidate(const std::string& candidateSdp)
 {
-    if (candidateSdp.empty()) {
-        return false;
+    std::string trimmed = candidateSdp;
+    while (!trimmed.empty() && (trimmed.back() == '\r' || trimmed.back() == '\n' || trimmed.back() == ' ')) {
+        trimmed.pop_back();
     }
-    const std::string sdpLine = ensureAttributePrefix(candidateSdp);
+    if (trimmed.empty() || trimmed.find("end-of-candidates") != std::string::npos) {
+        bool ok = false;
+        NiceMainLoop::instance().runSync([&]() {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (!m_agent || m_streamId == 0) {
+                return;
+            }
+            nice_agent_peer_candidate_gathering_done(m_agent, m_streamId);
+            ok = true;
+        });
+        return ok;
+    }
+    const std::string sdpLine = ensureAttributePrefix(trimmed);
     bool ok = false;
     NiceMainLoop::instance().runSync([&]() {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -352,29 +412,36 @@ int IceTransport::sendPacket(const uint8_t* data, size_t len)
     return sent;
 }
 
-void IceTransport::onCandidateGathered(NiceAgent* agent,
-                                       guint streamId,
-                                       guint componentId,
-                                       gchar* /*foundation*/,
-                                       gpointer userData)
+void IceTransport::onNewCandidateFull(NiceAgent* agent,
+                                      NiceCandidate* candidate,
+                                      gpointer userData)
 {
     auto* self = static_cast<IceTransport*>(userData);
-    if (!self || !self->m_alive.load(std::memory_order_acquire)) {
+    if (!self || !agent || !candidate || !self->m_alive.load(std::memory_order_acquire)) {
         return;
     }
-    // Use the signal's candidate list from get_local_candidates matched carefully? Wait:
-    // "new-candidate-full" passes NiceCandidate* directly! Use a separate callback signature below.
-    (void)agent;
-    (void)streamId;
-    (void)componentId;
+    gchar* sdp = nice_agent_generate_local_candidate_sdp(agent, candidate);
+    if (sdp) {
+        self->emitCandidate(sdp);
+        g_free(sdp);
+    }
 }
 
-void IceTransport::handleNewCandidate(guint /*streamId*/, guint /*componentId*/, const gchar* sdp)
+void IceTransport::emitCandidate(const std::string& candidateSdp)
 {
-    if (!sdp || !m_alive.load(std::memory_order_acquire)) {
+    if (!m_alive.load(std::memory_order_acquire)) {
         return;
     }
-    std::string stripped = stripAttributePrefix(sdp);
+    std::string stripped = stripAttributePrefix(candidateSdp);
+    if (stripped.empty()) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_candMutex);
+        if (!m_emittedCandidates.insert(stripped).second) {
+            return;
+        }
+    }
     if (m_callbacks.onLocalCandidate) {
         m_callbacks.onLocalCandidate(stripped);
     }
@@ -386,13 +453,13 @@ void IceTransport::onGatheringDone(NiceAgent* agent, guint streamId, gpointer us
     if (!self || !self->m_alive.load(std::memory_order_acquire)) {
         return;
     }
-    // Emit all gathered local candidates reliably (avoiding signal arg mismatch).
+    // Emit any remaining local candidates not yet trickled via new-candidate-full.
     GSList* cands = nice_agent_get_local_candidates(agent, streamId, 1);
     for (GSList* it = cands; it != nullptr; it = it->next) {
         auto* cand = static_cast<NiceCandidate*>(it->data);
         gchar* sdp = nice_agent_generate_local_candidate_sdp(agent, cand);
         if (sdp) {
-            self->handleNewCandidate(streamId, 1, sdp);
+            self->emitCandidate(sdp);
             g_free(sdp);
         }
     }

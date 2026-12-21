@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OWT C++20 / WebRTC M161 Browser Demo</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --panel-alt: #162032;
+    --border: #334155;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-hover: #0ea5e9;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.4;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+  }
+  .badge {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #334155;
+    color: var(--muted);
+  }
+  .badge.connected { background: rgba(34, 197, 94, 0.2); color: #4ade80; }
+  .layout {
+    display: grid;
+    grid-template-columns: 330px 1fr;
+    gap: 14px;
+  }
+  @media (max-width: 960px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .card h2 {
+    margin: 0 0 10px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+  label {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+    margin: 8px 0 3px;
+  }
+  input, select {
+    width: 100%;
+    padding: 7px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--panel-alt);
+    color: var(--text);
+    font-size: 13px;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+  }
+  button {
+    padding: 7px 12px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: var(--accent);
+    color: #0f172a;
+    font-weight: 600;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  button:hover { background: var(--accent-hover); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.secondary { background: #334155; color: var(--text); }
+  button.secondary:hover { background: #475569; }
+  button.danger { background: var(--danger); color: #fff; }
+  button.ok { background: var(--ok); color: #052e16; }
+  .videos {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 12px;
+  }
+  .video-tile {
+    background: #020617;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    position: relative;
+  }
+  .video-tile video {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    display: block;
+    object-fit: cover;
+    background: #020617;
+  }
+  .video-label {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    padding: 2px 8px;
+    font-size: 11px;
+    border-radius: 4px;
+    background: rgba(15, 23, 42, 0.8);
+    color: var(--text);
+  }
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 180px;
+    overflow-y: auto;
+  }
+  .list-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: var(--panel-alt);
+    font-size: 12px;
+    border: 1px solid var(--border);
+  }
+  .list-item .meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #logBox {
+    height: 180px;
+    overflow-y: auto;
+    background: #020617;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    white-space: pre-wrap;
+    color: #cbd5e1;
+  }
+  .chat-messages {
+    height: 110px;
+    overflow-y: auto;
+    background: #020617;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 12px;
+    margin-bottom: 8px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>OWT C++20 / WebRTC M161 测试控制台</h1>
+  <span id="connStatus" class="badge">未连接</span>
+</header>
+
+<div class="layout">
+  <div>
+    <div class="card">
+      <h2>连接与鉴权 (MAuth / WSS)</h2>
+      <label for="mgmtUrl">Management API 地址</label>
+      <input id="mgmtUrl" type="text">
+      <label for="serviceId">Service ID</label>
+      <input id="serviceId" type="text" value="superService">
+      <label for="serviceKey">Service Key</label>
+      <input id="serviceKey" type="text" value="superServiceKey">
+      <label for="roomId">Room ID</label>
+      <input id="roomId" type="text" placeholder="点击创建房间或输入已有 Room ID">
+      <label for="userName">用户名</label>
+      <input id="userName" type="text" value="browser-user">
+      <label for="role">角色</label>
+      <input id="role" type="text" value="presenter">
+      <div class="row">
+        <button id="btnCreateRoom" class="secondary">创建房间</button>
+        <button id="btnJoin">加入房间</button>
+        <button id="btnLeave" class="danger" disabled>退出</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>本地推流 (Unified Plan + Trickle ICE)</h2>
+      <label for="mediaSource">媒体源</label>
+      <select id="mediaSource">
+        <option value="synthetic">合成画布 + 测试音频 (无摄像头可用)</option>
+        <option value="camera">摄像头 + 麦克风 (getUserMedia)</option>
+      </select>
+      <label for="videoCodec">首选视频编码</label>
+      <select id="videoCodec">
+        <option value="VP8">VP8</option>
+        <option value="VP9">VP9</option>
+        <option value="H264">H264</option>
+        <option value="H265">H265 (HEVC)</option>
+        <option value="AV1">AV1</option>
+      </select>
+      <div class="row">
+        <button id="btnPublish" class="ok" disabled>开始推流</button>
+        <button id="btnUnpublish" class="danger" disabled>停止推流</button>
+      </div>
+      <div class="row">
+        <button id="btnToggleAudio" class="secondary" disabled>静音音频</button>
+        <button id="btnToggleVideo" class="secondary" disabled>静音视频</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>房间流 (SFU / MCU Mix)</h2>
+      <div id="streamList" class="list"></div>
+    </div>
+
+    <div class="card">
+      <h2>参与者</h2>
+      <div id="participantList" class="list"></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>视频画面</h2>
+      <div id="videoGrid" class="videos">
+        <div class="video-tile">
+          <video id="localVideo" autoplay muted playsinline></video>
+          <div class="video-label">本地预览</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>聊天消息</h2>
+      <div id="chatMessages" class="chat-messages"></div>
+      <div class="row" style="margin-top:0;">
+        <input id="chatInput" type="text" placeholder="输入消息并回车或点击发送" style="flex:1;">
+        <button id="btnSendChat" disabled>发送</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h2 style="margin:0;">信令 / ICE / SDP 日志</h2>
+        <button id="btnClearLog" class="secondary">清空</button>
+      </div>
+      <div id="logBox"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  $('mgmtUrl').value = window.location.origin;
+
+  const state = {
+    ws: null,
+    reqId: 1,
+    pending: new Map(),
+    participantId: null,
+    streams: new Map(),
+    participants: new Map(),
+    pubId: null,
+    pubTransportId: null,
+    pubPc: null,
+    localStream: null,
+    syntheticTimer: null,
+    audioCtx: null,
+    audioMuted: false,
+    videoMuted: false,
+    subs: new Map(), // subId -> { streamId, transportId, pc, tileEl }
+  };
+
+  function log(msg) {
+    const box = $('logBox');
+    const ts = new Date().toISOString().slice(11, 23);
+    box.textContent += `[${ts}] ${msg}\n`;
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function appendChat(sender, text) {
+    const el = $('chatMessages');
+    const row = document.createElement('div');
+    row.textContent = `${sender}: ${text}`;
+    el.appendChild(row);
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function setConnected(connected) {
+    const badge = $('connStatus');
+    badge.textContent = connected ? `已连接 (${state.participantId || ''})` : '未连接';
+    badge.classList.toggle('connected', connected);
+    $('btnJoin').disabled = connected;
+    $('btnLeave').disabled = !connected;
+    $('btnPublish').disabled = !connected || !!state.pubPc;
+    $('btnUnpublish').disabled = !connected || !state.pubPc;
+    $('btnToggleAudio').disabled = !connected || !state.pubId;
+    $('btnToggleVideo').disabled = !connected || !state.pubId;
+    $('btnSendChat').disabled = !connected;
+  }
+
+  function bytesToHex(buf) {
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  // Exact match with source/management_api/cpp/MAuth.cpp:
+  // base64Encode(hmacSha256Hex(key, timestamp + "," + cnonce))
+  async function makeMAuthHeader(serviceId, serviceKey) {
+    const timestamp = String(Date.now());
+    const cnonce = String(Math.floor(Math.random() * 1000000000));
+    const toSign = `${timestamp},${cnonce}`;
+    const enc = new TextEncoder();
+    const cryptoKey = await window.crypto.subtle.importKey(
+      'raw',
+      enc.encode(serviceKey),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    const sigBuf = await window.crypto.subtle.sign('HMAC', cryptoKey, enc.encode(toSign));
+    const sigHex = bytesToHex(sigBuf);
+    const signature = btoa(sigHex);
+    return `MAuth realm="http://marte3.dit.upm.es",mauth_signature_method=HMAC_SHA256,mauth_serviceid=${serviceId},mauth_cnonce=${cnonce},mauth_timestamp=${timestamp},mauth_signature=${signature}`;
+  }
+
+  async function apiRequest(method, path, bodyObj) {
+    const base = $('mgmtUrl').value.replace(/\/+$/, '');
+    const auth = await makeMAuthHeader($('serviceId').value.trim(), $('serviceKey').value.trim());
+    const res = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        'Authorization': auth,
+        'Content-Type': 'application/json',
+      },
+      body: bodyObj !== undefined ? JSON.stringify(bodyObj) : undefined,
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}: ${text}`);
+    }
+    return text;
+  }
+
+  function decodeToken(b64) {
+    return JSON.parse(atob(b64));
+  }
+
+  function wsSend(event, data) {
+    return new Promise((resolve, reject) => {
+      if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+        return reject(new Error('WebSocket 未连接'));
+      }
+      const id = state.reqId++;
+      state.pending.set(id, { resolve, reject, event });
+      state.ws.send(JSON.stringify({ id, event, data: data || {} }));
+    });
+  }
+
+  function renderParticipants() {
+    const list = $('participantList');
+    list.innerHTML = '';
+    for (const p of state.participants.values()) {
+      const item = document.createElement('div');
+      item.className = 'list-item';
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = `${p.user || p.id} (${p.role || 'user'})`;
+      item.appendChild(meta);
+      list.appendChild(item);
+    }
+  }
+
+  function renderStreams() {
+    const list = $('streamList');
+    list.innerHTML = '';
+    for (const s of state.streams.values()) {
+      const item = document.createElement('div');
+      item.className = 'list-item';
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const label = s.type === 'mixed' ? `[MCU MIX] ${s.id}` : `[SFU] ${s.id}`;
+      meta.textContent = label;
+      const btn = document.createElement('button');
+      const existingSub = Array.from(state.subs.entries()).find(([, v]) => v.streamId === s.id);
+      if (existingSub) {
+        btn.className = 'danger';
+        btn.textContent = '取消订阅';
+        btn.onclick = () => unsubscribeStream(existingSub[0]);
+      } else {
+        btn.className = 'secondary';
+        btn.textContent = '订阅';
+        btn.onclick = () => subscribeStream(s.id);
+      }
+      item.appendChild(meta);
+      item.appendChild(btn);
+      list.appendChild(item);
+    }
+  }
+
+  function createSyntheticStream() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 360;
+    const ctx = canvas.getContext('2d');
+    let hue = 0;
+    if (state.syntheticTimer) clearInterval(state.syntheticTimer);
+    state.syntheticTimer = setInterval(() => {
+      hue = (hue + 3) % 360;
+      ctx.fillStyle = `hsl(${hue}, 55%, 22%)`;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 28px monospace';
+      ctx.fillText('OWT C++20 / M161', 32, 80);
+      ctx.font = '20px monospace';
+      ctx.fillText(`User: ${$('userName').value || 'demo'}`, 32, 130);
+      ctx.fillText(new Date().toISOString(), 32, 170);
+      const x = 100 + Math.sin(hue * 0.08) * 60;
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(x + 220, 260, 32, 0, Math.PI * 2);
+      ctx.fill();
+    }, 66);
+
+    const stream = canvas.captureStream(15);
+    try {
+      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      gain.gain.value = 0.005;
+      osc.frequency.value = 440;
+      const dest = audioCtx.createMediaStreamDestination();
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start();
+      state.audioCtx = audioCtx;
+      dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+    } catch (err) {
+      log(`AudioContext unavailable, video-only synthetic stream: ${err.message}`);
+    }
+    return stream;
+  }
+
+  function preferVideoCodec(pc, codecName) {
+    if (!RTCRtpSender.getCapabilities) return;
+    const caps = RTCRtpSender.getCapabilities('video');
+    if (!caps || !caps.codecs) return;
+    const targetMime = `video/${codecName.toLowerCase() === 'h265' ? 'h265' : codecName.toLowerCase()}`;
+    const preferred = caps.codecs.filter((c) => c.mimeType.toLowerCase() === targetMime);
+    const others = caps.codecs.filter((c) => c.mimeType.toLowerCase() !== targetMime);
+    if (!preferred.length) return;
+    pc.getTransceivers().forEach((t) => {
+      if (t.sender && t.sender.track && t.sender.track.kind === 'video' && t.setCodecPreferences) {
+        t.setCodecPreferences([...preferred, ...others]);
+      }
+    });
+  }
+
+  async function handleSoacNotification(data) {
+    const id = data.id || '';
+    const sig = data.signaling || {};
+    let pc = null;
+    if (id === state.pubId || id === state.pubTransportId) {
+      pc = state.pubPc;
+    } else {
+      for (const [subId, sub] of state.subs.entries()) {
+        if (id === subId || id === sub.transportId) {
+          pc = sub.pc;
+          break;
+        }
+      }
+    }
+    if (!pc) {
+      log(`忽略未知会话的 soac: id=${id} type=${sig.type}`);
+      return;
+    }
+    if (sig.type === 'answer' && sig.sdp) {
+      log(`收到 answer (${id}), len=${sig.sdp.length}`);
+      await pc.setRemoteDescription({ type: 'answer', sdp: sig.sdp });
+    } else if (sig.type === 'offer' && sig.sdp) {
+      log(`收到 offer (${id}), len=${sig.sdp.length}`);
+      await pc.setRemoteDescription({ type: 'offer', sdp: sig.sdp });
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await wsSend('soac', { id, signaling: { type: 'answer', sdp: answer.sdp } });
+    } else if (sig.type === 'candidate' && sig.candidate) {
+      const c = sig.candidate;
+      if (c.candidate) {
+        await pc.addIceCandidate({
+          candidate: c.candidate,
+          sdpMid: c.sdpMid || '0',
+          sdpMLineIndex: Number(c.sdpMLineIndex || 0),
+        });
+      }
+    }
+  }
+
+  function handleServerNotification(msg) {
+    const event = msg.event;
+    const data = msg.data || {};
+    if (event === 'soac') {
+      handleSoacNotification(data).catch((e) => log(`soac 处理错误: ${e.message}`));
+    } else if (event === 'stream') {
+      if (data.status === 'add' && data.data) {
+        state.streams.set(data.data.id, data.data);
+        log(`新增流: ${data.data.id} (${data.data.type})`);
+      } else if (data.status === 'remove' && data.id) {
+        state.streams.delete(data.id);
+        log(`移除流: ${data.id}`);
+      }
+      renderStreams();
+    } else if (event === 'participant') {
+      if (data.action === 'join' && data.data) {
+        state.participants.set(data.data.id, data.data);
+        log(`参与者加入: ${data.data.user || data.data.id}`);
+      } else if (data.action === 'leave' && data.data) {
+        state.participants.delete(data.data);
+        log(`参与者离开: ${data.data}`);
+      }
+      renderParticipants();
+    } else if (event === 'text') {
+      appendChat(msg.from || 'unknown', data.message || '');
+    } else {
+      log(`通知 ${event}: ${JSON.stringify(data)}`);
+    }
+  }
+
+  async function createRoom() {
+    try {
+      const raw = await apiRequest('POST', '/v1/rooms', { name: 'demo-room' });
+      const room = JSON.parse(raw);
+      $('roomId').value = room._id || room.id || '';
+      log(`已创建房间: ${$('roomId').value}`);
+    } catch (e) {
+      log(`创建房间失败: ${e.message}`);
+    }
+  }
+
+  async function joinRoom() {
+    const roomId = $('roomId').value.trim();
+    if (!roomId) {
+      log('请先创建或输入 Room ID');
+      return;
+    }
+    try {
+      const tokenStr = (await apiRequest('POST', `/v1/rooms/${encodeURIComponent(roomId)}/tokens`, {
+        user: $('userName').value.trim() || 'browser-user',
+        role: $('role').value.trim() || 'presenter',
+      })).trim();
+      const decoded = decodeToken(tokenStr);
+      const wsProto = decoded.secure ? 'wss' : 'ws';
+      const wsUrl = `${wsProto}://${decoded.host}/`;
+      log(`获取 token 成功，连接 ${wsUrl} (secure=${decoded.secure})`);
+
+      const ws = new WebSocket(wsUrl);
+      state.ws = ws;
+      ws.onopen = async () => {
+        try {
+          const loginData = await wsSend('login', { token: tokenStr });
+          state.participantId = loginData.id;
+          state.participants.clear();
+          state.streams.clear();
+          (loginData.room?.participants || []).forEach((p) => state.participants.set(p.id, p));
+          (loginData.room?.streams || []).forEach((s) => state.streams.set(s.id, s));
+          renderParticipants();
+          renderStreams();
+          setConnected(true);
+          log(`登录成功: participantId=${state.participantId}, 房间流=${state.streams.size}`);
+        } catch (err) {
+          log(`登录失败: ${err.message}`);
+          ws.close();
+        }
+      };
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.id !== undefined && state.pending.has(msg.id)) {
+          const p = state.pending.get(msg.id);
+          state.pending.delete(msg.id);
+          if (msg.status === 'ok') p.resolve(msg.data);
+          else p.reject(new Error(msg.error || 'unknown error'));
+        } else if (msg.event) {
+          handleServerNotification(msg);
+        }
+      };
+      ws.onerror = () => log('WebSocket 错误 (若使用自签名证书请先信任或访问对应 HTTPS 地址)');
+      ws.onclose = () => {
+        log('WebSocket 已断开');
+        cleanupSession();
+      };
+    } catch (e) {
+      log(`加入房间失败: ${e.message}`);
+    }
+  }
+
+  function cleanupSession() {
+    for (const subId of Array.from(state.subs.keys())) {
+      const sub = state.subs.get(subId);
+      try { sub.pc.close(); } catch (_) {}
+      sub.tileEl.remove();
+    }
+    state.subs.clear();
+    stopLocalPublish(false);
+    state.streams.clear();
+    state.participants.clear();
+    renderStreams();
+    renderParticipants();
+    state.participantId = null;
+    state.ws = null;
+    state.pending.clear();
+    setConnected(false);
+  }
+
+  async function leaveRoom() {
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      try { await wsSend('logout', {}); } catch (_) {}
+      state.ws.close();
+    } else {
+      cleanupSession();
+    }
+  }
+
+  async function publishStream() {
+    try {
+      const source = $('mediaSource').value;
+      const codec = $('videoCodec').value;
+      let stream;
+      if (source === 'camera') {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      } else {
+        stream = createSyntheticStream();
+      }
+      state.localStream = stream;
+      $('localVideo').srcObject = stream;
+
+      const tracksDesc = stream.getTracks().map((t) => ({
+        type: t.kind,
+        format: t.kind === 'video' ? { codec: codec.toLowerCase() } : { codec: 'opus' },
+      }));
+      const pubRes = await wsSend('publish', {
+        type: 'webrtc',
+        media: {
+          tracks: tracksDesc,
+          audio: stream.getAudioTracks().length ? { codec: 'opus_48000_2' } : undefined,
+          video: stream.getVideoTracks().length ? { codec: codec.toLowerCase() } : undefined,
+        },
+      });
+      state.pubId = pubRes.id;
+      state.pubTransportId = pubRes.transportId || pubRes.id;
+
+      const pc = new RTCPeerConnection({ iceServers: [] });
+      state.pubPc = pc;
+      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+      preferVideoCodec(pc, codec);
+
+      pc.onicecandidate = (ev) => {
+        wsSend('soac', {
+          id: state.pubId,
+          signaling: {
+            type: 'candidate',
+            candidate: ev.candidate ? {
+              candidate: ev.candidate.candidate,
+              sdpMid: ev.candidate.sdpMid || '0',
+              sdpMLineIndex: String(ev.candidate.sdpMLineIndex ?? 0),
+            } : { candidate: 'end-of-candidates', sdpMid: '0', sdpMLineIndex: '0' },
+          },
+        }).catch((e) => log(`发送 ICE candidate 失败: ${e.message}`));
+      };
+      pc.onconnectionstatechange = () => log(`Publish PC 状态: ${pc.connectionState}`);
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await wsSend('soac', { id: state.pubId, signaling: { type: 'offer', sdp: offer.sdp } });
+      log(`已发布推流 id=${state.pubId}, codec=${codec}`);
+      setConnected(true);
+    } catch (e) {
+      log(`推流失败: ${e.message}`);
+      stopLocalPublish(false);
+    }
+  }
+
+  async function stopLocalPublish(sendSignal = true) {
+    if (sendSignal && state.pubId && state.ws && state.ws.readyState === WebSocket.OPEN) {
+      try { await wsSend('unpublish', { id: state.pubId }); } catch (_) {}
+    }
+    if (state.pubPc) {
+      try { state.pubPc.close(); } catch (_) {}
+      state.pubPc = null;
+    }
+    if (state.syntheticTimer) {
+      clearInterval(state.syntheticTimer);
+      state.syntheticTimer = null;
+    }
+    if (state.audioCtx) {
+      try { state.audioCtx.close(); } catch (_) {}
+      state.audioCtx = null;
+    }
+    if (state.localStream) {
+      state.localStream.getTracks().forEach((t) => t.stop());
+      state.localStream = null;
+    }
+    $('localVideo').srcObject = null;
+    state.pubId = null;
+    state.pubTransportId = null;
+    state.audioMuted = false;
+    state.videoMuted = false;
+    $('btnToggleAudio').textContent = '静音音频';
+    $('btnToggleVideo').textContent = '静音视频';
+    setConnected(!!(state.ws && state.ws.readyState === WebSocket.OPEN && state.participantId));
+  }
+
+  async function subscribeStream(streamId) {
+    try {
+      const subRes = await wsSend('subscribe', {
+        type: 'webrtc',
+        media: {
+          audio: { from: streamId },
+          video: { from: streamId },
+        },
+      });
+      const subId = subRes.id;
+      const transportId = subRes.transportId || subId;
+
+      const tile = document.createElement('div');
+      tile.className = 'video-tile';
+      const video = document.createElement('video');
+      video.autoplay = true;
+      video.playsInline = true;
+      const label = document.createElement('div');
+      label.className = 'video-label';
+      label.textContent = `订阅: ${streamId}`;
+      tile.appendChild(video);
+      tile.appendChild(label);
+      $('videoGrid').appendChild(tile);
+
+      const pc = new RTCPeerConnection({ iceServers: [] });
+      pc.addTransceiver('video', { direction: 'recvonly' });
+      pc.addTransceiver('audio', { direction: 'recvonly' });
+
+      const remoteStream = new MediaStream();
+      video.srcObject = remoteStream;
+      pc.ontrack = (ev) => {
+        remoteStream.addTrack(ev.track);
+        log(`收到远端轨道: ${ev.track.kind} (stream=${streamId})`);
+      };
+      pc.onicecandidate = (ev) => {
+        wsSend('soac', {
+          id: subId,
+          signaling: {
+            type: 'candidate',
+            candidate: ev.candidate ? {
+              candidate: ev.candidate.candidate,
+              sdpMid: ev.candidate.sdpMid || '0',
+              sdpMLineIndex: String(ev.candidate.sdpMLineIndex ?? 0),
+            } : { candidate: 'end-of-candidates', sdpMid: '0', sdpMLineIndex: '0' },
+          },
+        }).catch((e) => log(`发送订阅 ICE candidate 失败: ${e.message}`));
+      };
+      pc.onconnectionstatechange = () => log(`Subscribe PC (${streamId}) 状态: ${pc.connectionState}`);
+
+      state.subs.set(subId, { streamId, transportId, pc, tileEl: tile });
+      renderStreams();
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await wsSend('soac', { id: subId, signaling: { type: 'offer', sdp: offer.sdp } });
+      log(`发起订阅 subId=${subId} -> ${streamId}`);
+    } catch (e) {
+      log(`订阅失败: ${e.message}`);
+    }
+  }
+
+  async function unsubscribeStream(subId) {
+    const sub = state.subs.get(subId);
+    if (!sub) return;
+    try { await wsSend('unsubscribe', { id: subId }); } catch (_) {}
+    try { sub.pc.close(); } catch (_) {}
+    sub.tileEl.remove();
+    state.subs.delete(subId);
+    renderStreams();
+    log(`已取消订阅: ${subId}`);
+  }
+
+  async function toggleMute(trackKind) {
+    if (!state.pubId) return;
+    const isAudio = trackKind === 'audio';
+    const nextMuted = isAudio ? !state.audioMuted : !state.videoMuted;
+    try {
+      await wsSend('stream-control', {
+        id: state.pubId,
+        operation: nextMuted ? 'pause' : 'play',
+        data: trackKind,
+      });
+      if (isAudio) {
+        state.audioMuted = nextMuted;
+        $('btnToggleAudio').textContent = nextMuted ? '恢复音频' : '静音音频';
+        state.localStream?.getAudioTracks().forEach((t) => { t.enabled = !nextMuted; });
+      } else {
+        state.videoMuted = nextMuted;
+        $('btnToggleVideo').textContent = nextMuted ? '恢复视频' : '静音视频';
+        state.localStream?.getVideoTracks().forEach((t) => { t.enabled = !nextMuted; });
+      }
+      log(`${trackKind} 已${nextMuted ? '静音' : '恢复'}`);
+    } catch (e) {
+      log(`stream-control 失败: ${e.message}`);
+    }
+  }
+
+  async function sendChat() {
+    const input = $('chatInput');
+    const msg = input.value.trim();
+    if (!msg) return;
+    try {
+      await wsSend('text', { to: 'all', message: msg });
+      input.value = '';
+    } catch (e) {
+      log(`发送聊天失败: ${e.message}`);
+    }
+  }
+
+  $('btnCreateRoom').onclick = createRoom;
+  $('btnJoin').onclick = joinRoom;
+  $('btnLeave').onclick = leaveRoom;
+  $('btnPublish').onclick = publishStream;
+  $('btnUnpublish').onclick = () => stopLocalPublish(true);
+  $('btnToggleAudio').onclick = () => toggleMute('audio');
+  $('btnToggleVideo').onclick = () => toggleMute('video');
+  $('btnSendChat').onclick = sendChat;
+  $('chatInput').onkeydown = (e) => { if (e.key === 'Enter') sendChat(); };
+  $('btnClearLog').onclick = () => { $('logBox').textContent = ''; };
+})();
+</script>
+</body>
+</html>

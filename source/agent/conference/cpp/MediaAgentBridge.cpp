@@ -891,4 +891,276 @@ void MediaAgentBridge::startVideoListener(const std::string& endpoint,
     m_listeners.emplace(key, std::move(listener));
 }
 
+// ---------- Extension Agents ----------
+
+bool MediaAgentBridge::resolveRecordingAgent(const std::string& task,
+                                               std::string& endpointOut,
+                                               std::string& err)
+{
+    if (!m_config.clusterManagerAddress.empty() &&
+        scheduleAgent("recording", task, endpointOut, err)) {
+        return true;
+    }
+    if (!m_config.recordingAgentAddress.empty()) {
+        endpointOut = m_config.recordingAgentAddress;
+        err.clear();
+        return true;
+    }
+    if (err.empty()) err = "no recording agent configured or available";
+    return false;
+}
+
+bool MediaAgentBridge::startRecording(const std::string& endpoint,
+                                      const owt::recording_agent::StartRecordingRequest& req,
+                                      owt::recording_agent::RecordingInfo& repOut,
+                                      std::string& err)
+{
+    auto stub = owt::recording_agent::RecordingAgent::NewStub(getOrCreateChannel(endpoint));
+    grpc::ClientContext ctx;
+    auto st = stub->StartRecording(&ctx, req, &repOut);
+    if (!st.ok()) {
+        err = st.error_message();
+        return false;
+    }
+    return true;
+}
+
+bool MediaAgentBridge::stopRecording(const std::string& endpoint,
+                                     const std::string& recId,
+                                     std::string& err)
+{
+    auto stub = owt::recording_agent::RecordingAgent::NewStub(getOrCreateChannel(endpoint));
+    grpc::ClientContext ctx;
+    owt::IdRequest req;
+    req.set_id(recId);
+    owt::recording_agent::RecordingInfo rep;
+    auto st = stub->StopRecording(&ctx, req, &rep);
+    if (!st.ok()) {
+        err = st.error_message();
+        return false;
+    }
+    return true;
+}
+
+bool MediaAgentBridge::resolveStreamingAgent(const std::string& task,
+                                               std::string& endpointOut,
+                                               std::string& err)
+{
+    if (!m_config.clusterManagerAddress.empty() &&
+        scheduleAgent("streaming", task, endpointOut, err)) {
+        return true;
+    }
+    if (!m_config.streamingAgentAddress.empty()) {
+        endpointOut = m_config.streamingAgentAddress;
+        err.clear();
+        return true;
+    }
+    if (err.empty()) err = "no streaming agent configured or available";
+    return false;
+}
+
+bool MediaAgentBridge::startStreamingOut(const std::string& endpoint,
+                                         const owt::streaming_agent::StreamingOutRequest& req,
+                                         owt::streaming_agent::StreamingSessionInfo& repOut,
+                                         std::string& err)
+{
+    auto stub = owt::streaming_agent::StreamingAgent::NewStub(getOrCreateChannel(endpoint));
+    grpc::ClientContext ctx;
+    auto st = stub->StartStreamingOut(&ctx, req, &repOut);
+    if (!st.ok()) {
+        err = st.error_message();
+        return false;
+    }
+    return true;
+}
+
+bool MediaAgentBridge::stopStreamingOut(const std::string& endpoint,
+                                        const std::string& id,
+                                        std::string& err)
+{
+    auto stub = owt::streaming_agent::StreamingAgent::NewStub(getOrCreateChannel(endpoint));
+    grpc::ClientContext ctx;
+    owt::IdRequest req;
+    req.set_id(id);
+    owt::SimpleReply rep;
+    auto st = stub->StopStreamingOut(&ctx, req, &rep);
+    if (!st.ok()) {
+        err = st.error_message();
+        return false;
+    }
+    return true;
+}
+
+bool MediaAgentBridge::startStreamingIn(const std::string& endpoint,
+                                        const owt::streaming_agent::StreamingInAgentRequest& req,
+                                        owt::streaming_agent::StreamingSessionInfo& repOut,
+                                        std::string& err)
+{
+    auto stub = owt::streaming_agent::StreamingAgent::NewStub(getOrCreateChannel(endpoint));
+    grpc::ClientContext ctx;
+    auto st = stub->StartStreamingIn(&ctx, req, &repOut);
+    if (!st.ok()) {
+        err = st.error_message();
+        return false;
+    }
+    return true;
+}
+
+bool MediaAgentBridge::stopStreamingIn(const std::string& endpoint,
+                                       const std::string& id,
+                                       std::string& err)
+{
+    auto stub = owt::streaming_agent::StreamingAgent::NewStub(getOrCreateChannel(endpoint));
+    grpc::ClientContext ctx;
+    owt::IdRequest req;
+    req.set_id(id);
+    owt::SimpleReply rep;
+    auto st = stub->StopStreamingIn(&ctx, req, &rep);
+    if (!st.ok()) {
+        err = st.error_message();
+        return false;
+    }
+    return true;
+}
+
+bool MediaAgentBridge::resolveAnalyticsAgent(const std::string& task,
+                                               std::string& endpointOut,
+                                               std::string& err)
+{
+    if (!m_config.clusterManagerAddress.empty() &&
+        scheduleAgent("analytics", task, endpointOut, err)) {
+        return true;
+    }
+    if (!m_config.analyticsAgentAddress.empty()) {
+        endpointOut = m_config.analyticsAgentAddress;
+        err.clear();
+        return true;
+    }
+    if (err.empty()) err = "no analytics agent configured or available";
+    return false;
+}
+
+bool MediaAgentBridge::startAnalysis(const std::string& endpoint,
+                                     const owt::analytics_agent::StartAnalysisRequest& req,
+                                     owt::analytics_agent::AnalysisSessionInfo& repOut,
+                                     std::string& err)
+{
+    auto stub = owt::analytics_agent::AnalyticsAgent::NewStub(getOrCreateChannel(endpoint));
+    grpc::ClientContext ctx;
+    auto st = stub->StartAnalysis(&ctx, req, &repOut);
+    if (!st.ok()) {
+        err = st.error_message();
+        return false;
+    }
+    return true;
+}
+
+bool MediaAgentBridge::stopAnalysis(const std::string& endpoint,
+                                    const std::string& id,
+                                    std::string& err)
+{
+    auto stub = owt::analytics_agent::AnalyticsAgent::NewStub(getOrCreateChannel(endpoint));
+    grpc::ClientContext ctx;
+    owt::IdRequest req;
+    req.set_id(id);
+    owt::SimpleReply rep;
+    auto st = stub->StopAnalysis(&ctx, req, &rep);
+    if (!st.ok()) {
+        err = st.error_message();
+        return false;
+    }
+    return true;
+}
+
+bool MediaAgentBridge::resolveSipGateway(const std::string& task,
+                                           std::string& endpointOut,
+                                           std::string& err)
+{
+    if (!m_config.clusterManagerAddress.empty() &&
+        scheduleAgent("sip", task, endpointOut, err)) {
+        return true;
+    }
+    if (!m_config.sipGatewayAddress.empty()) {
+        endpointOut = m_config.sipGatewayAddress;
+        err.clear();
+        return true;
+    }
+    if (err.empty()) err = "no sip gateway configured or available";
+    return false;
+}
+
+bool MediaAgentBridge::sipMakeCall(const std::string& endpoint,
+                                   const owt::sip_gateway::SipMakeCallRequest& req,
+                                   owt::sip_gateway::SipCallInfo& repOut,
+                                   std::string& err)
+{
+    auto stub = owt::sip_gateway::SipGateway::NewStub(getOrCreateChannel(endpoint));
+    grpc::ClientContext ctx;
+    auto st = stub->MakeCall(&ctx, req, &repOut);
+    if (!st.ok()) {
+        err = st.error_message();
+        return false;
+    }
+    return true;
+}
+
+bool MediaAgentBridge::sipEndCall(const std::string& endpoint,
+                                  const std::string& callId,
+                                  std::string& err)
+{
+    auto stub = owt::sip_gateway::SipGateway::NewStub(getOrCreateChannel(endpoint));
+    grpc::ClientContext ctx;
+    owt::IdRequest req;
+    req.set_id(callId);
+    owt::SimpleReply rep;
+    auto st = stub->EndCall(&ctx, req, &rep);
+    if (!st.ok()) {
+        err = st.error_message();
+        return false;
+    }
+    return true;
+}
+
+bool MediaAgentBridge::sipListCalls(const std::string& endpoint,
+                                    owt::sip_gateway::SipCallList& repOut,
+                                    std::string& err)
+{
+    auto stub = owt::sip_gateway::SipGateway::NewStub(getOrCreateChannel(endpoint));
+    grpc::ClientContext ctx;
+    auto st = stub->ListCalls(&ctx, owt::Empty{}, &repOut);
+    if (!st.ok()) {
+        err = st.error_message();
+        return false;
+    }
+    return true;
+}
+
+bool MediaAgentBridge::getRemoteStreamAddress(const std::string& remoteConfEndpoint,
+                                              const std::string& streamId,
+                                              std::string& ipOut,
+                                              int32_t& portOut,
+                                              owt::conference_agent::Stream* infoOut,
+                                              std::string& err)
+{
+    auto stub = owt::conference_agent::ConferenceAgent::NewStub(getOrCreateChannel(remoteConfEndpoint));
+    if (infoOut) {
+        grpc::ClientContext ictx;
+        owt::IdRequest ireq;
+        ireq.set_id(streamId);
+        (void)stub->GetStreamInfo(&ictx, ireq, infoOut);
+    }
+    grpc::ClientContext ctx;
+    owt::IdRequest req;
+    req.set_id(streamId);
+    owt::AddressReply rep;
+    auto st = stub->GetStreamInternalAddress(&ctx, req, &rep);
+    if (!st.ok()) {
+        err = st.error_message();
+        return false;
+    }
+    ipOut = rep.ip();
+    portOut = rep.port();
+    return !ipOut.empty() && portOut > 0;
+}
+
 } // namespace owt_conference

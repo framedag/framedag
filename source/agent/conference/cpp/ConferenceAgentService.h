@@ -19,6 +19,7 @@
 
 #include <logger.h>
 
+#include "CascadeBridge.h"
 #include "ConferenceAgentConfig.h"
 #include "MediaAgentBridge.h"
 #include "conference_agent.grpc.pb.h"
@@ -142,7 +143,27 @@ public:
                                              const owt::conference_agent::TokenInfo* request,
                                              owt::SimpleReply* response) override;
 
+    // Cross-cluster cascading RPCs
+    grpc::Status GetStreamInternalAddress(grpc::ServerContext* context,
+                                          const owt::IdRequest* request,
+                                          owt::AddressReply* response) override;
+    grpc::Status StartCascade(grpc::ServerContext* context,
+                              const owt::conference_agent::CascadeRequest* request,
+                              owt::conference_agent::CascadeInfo* response) override;
+    grpc::Status StopCascade(grpc::ServerContext* context,
+                             const owt::IdRequest* request,
+                             owt::SimpleReply* response) override;
+    grpc::Status GetCascades(grpc::ServerContext* context,
+                             const owt::Empty* request,
+                             owt::conference_agent::CascadesReply* response) override;
+
     bool registerWithCluster(const std::string& roomId, std::string& errorOut);
+    CascadeBridge* cascadeBridge() { return m_cascadeBridge.get(); }
+    void registerExternalStreamForCascade(const std::string& streamId,
+                                          const std::string& internalIp,
+                                          int32_t internalPort,
+                                          bool hasAudio = true,
+                                          bool hasVideo = true);
 
 private:
     struct NotificationQueue {
@@ -163,6 +184,9 @@ private:
         bool isMixed = false;
         std::string viewLabel;
         std::unordered_set<std::string> inViews;
+        std::string streamingEndpoint;
+        std::string streamingInId;
+        std::string cascadeId;
     };
 
     struct SubscriptionEntry {
@@ -176,6 +200,13 @@ private:
         std::string videoGenId;
         std::string audioEndpoint;
         std::string videoEndpoint;
+        std::string serverSubType; // "recording" | "streaming" | "analytics"
+        std::string serverSubEndpoint;
+    };
+
+    struct CascadeEntry {
+        owt::conference_agent::CascadeInfo proto;
+        std::string localStreamId;
     };
 
     struct MixViewState {
@@ -205,11 +236,18 @@ private:
     void applyStreamCommand(StreamEntry& stream, const std::string& commandJson);
     void applySubscriptionCommand(SubscriptionEntry& sub, const std::string& commandJson);
     void destroyRoomState();
+    bool resolveStreamInternalSourceLocked(const std::string& streamId,
+                                           bool isVideo,
+                                           std::string& idOut,
+                                           std::string& ipOut,
+                                           int32_t& portOut) const;
 
     ConferenceAgentConfig m_config;
     std::unique_ptr<MediaAgentBridge> m_bridge;
+    std::unique_ptr<CascadeBridge> m_cascadeBridge;
 
     std::atomic<bool> m_shuttingDown{false};
+    std::atomic<uint64_t> m_extIdCounter{1};
     std::mutex m_notifyMutex;
     std::vector<std::shared_ptr<NotificationQueue>> m_listeners;
 
@@ -219,6 +257,8 @@ private:
     std::unordered_map<std::string, owt::conference_agent::Participant> m_participants;
     std::unordered_map<std::string, StreamEntry> m_streams;
     std::unordered_map<std::string, SubscriptionEntry> m_subscriptions;
+    std::unordered_map<std::string, CascadeEntry> m_cascades;
+    std::unordered_map<std::string, std::string> m_sipCallEndpoints;
     std::unordered_map<std::string, std::string> m_transportToEndpoint;
     std::unordered_map<std::string, std::string> m_transportToParticipant;
     std::unordered_map<std::string, MixViewState> m_views;

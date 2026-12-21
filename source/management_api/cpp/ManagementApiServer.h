@@ -15,6 +15,7 @@
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ssl/context.hpp>
 #include <boost/beast/http.hpp>
 #include <grpcpp/grpcpp.h>
 
@@ -44,13 +45,16 @@ public:
     void stop();
 
     uint16_t listeningPort() const { return m_listeningPort.load(std::memory_order_acquire); }
+    bool isTlsEnabled() const { return m_sslCtx != nullptr; }
     ManagementStore* store() { return &m_store; }
 
 private:
     class HttpSession;
+    class SslHttpSession;
 
     void doAccept();
     HttpResponse handleRequest(const HttpRequest& req);
+    static void applyCorsHeaders(HttpResponse& res);
     HttpResponse jsonResponse(boost::beast::http::status status,
                               const nlohmann::json& body,
                               unsigned version);
@@ -78,6 +82,7 @@ private:
     ManagementStore m_store;
 
     boost::asio::io_context m_ioc;
+    std::unique_ptr<boost::asio::ssl::context> m_sslCtx;
     std::unique_ptr<boost::asio::ip::tcp::acceptor> m_acceptor;
     std::thread m_ioThread;
     std::atomic<bool> m_running{false};

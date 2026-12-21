@@ -72,6 +72,87 @@ size_t computeRtpHeaderLength(const uint8_t* data, size_t len)
     return offset;
 }
 
+void writeU32Be(uint8_t* p, uint32_t v)
+{
+    p[0] = static_cast<uint8_t>((v >> 24) & 0xFF);
+    p[1] = static_cast<uint8_t>((v >> 16) & 0xFF);
+    p[2] = static_cast<uint8_t>((v >> 8) & 0xFF);
+    p[3] = static_cast<uint8_t>(v & 0xFF);
+}
+
+void buildRtcpPli(uint8_t out[12], uint32_t senderSsrc, uint32_t mediaSsrc)
+{
+    out[0] = 0x81; // V=2, P=0, FMT=1 (PLI)
+    out[1] = 206;  // PT=PSFB
+    out[2] = 0x00;
+    out[3] = 0x02; // length = 2 (12 bytes total)
+    writeU32Be(out + 4, senderSsrc);
+    writeU32Be(out + 8, mediaSsrc);
+}
+
+std::string extractRtpRid(const uint8_t* data, size_t len, int ridExtId)
+{
+    if (!data || len < 16 || ridExtId <= 0) {
+        return {};
+    }
+    const bool hasExt = (data[0] & 0x10) != 0;
+    if (!hasExt) {
+        return {};
+    }
+    const uint8_t cc = data[0] & 0x0F;
+    size_t offset = 12 + static_cast<size_t>(cc) * 4;
+    if (offset + 4 > len) {
+        return {};
+    }
+    const uint16_t profile =
+        static_cast<uint16_t>((static_cast<uint16_t>(data[offset]) << 8) | data[offset + 1]);
+    const uint16_t extWords =
+        static_cast<uint16_t>((static_cast<uint16_t>(data[offset + 2]) << 8) | data[offset + 3]);
+    offset += 4;
+    const size_t extEnd = offset + static_cast<size_t>(extWords) * 4;
+    if (extEnd > len) {
+        return {};
+    }
+    if (profile == 0xBEDE) {
+        // RFC 8285 1-byte header extension
+        while (offset < extEnd) {
+            const uint8_t b = data[offset++];
+            if (b == 0) {
+                continue; // padding
+            }
+            const int id = (b >> 4) & 0x0F;
+            if (id == 15) {
+                break; // reserved terminator
+            }
+            const size_t elemLen = static_cast<size_t>((b & 0x0F) + 1);
+            if (offset + elemLen > extEnd) {
+                break;
+            }
+            if (id == ridExtId) {
+                return std::string(reinterpret_cast<const char*>(data + offset), elemLen);
+            }
+            offset += elemLen;
+        }
+    } else if ((profile & 0xFFF0) == 0x1000) {
+        // RFC 8285 2-byte header extension
+        while (offset + 1 < extEnd) {
+            const uint8_t id = data[offset++];
+            if (id == 0) {
+                continue;
+            }
+            const size_t elemLen = data[offset++];
+            if (offset + elemLen > extEnd) {
+                break;
+            }
+            if (static_cast<int>(id) == ridExtId) {
+                return std::string(reinterpret_cast<const char*>(data + offset), elemLen);
+            }
+            offset += elemLen;
+        }
+    }
+    return {};
+}
+
 std::string upperCopy(std::string s)
 {
     std::transform(s.begin(), s.end(), s.begin(),
@@ -93,51 +174,121 @@ public:
     InboundVideoTrack(WebRtcTransport* parent,
                       std::string trackId,
                       rtc_adapter::RtcAdapter* adapter,
-                      uint32_t ssrc,
+                      uint32_t initialSsrc,
                       int negotiatedPt,
                       owt_base::FrameFormat format,
-                      int transportCcExtId)
+                      int transportCcExtId,
+                      int ridExtId = 0,
+                      std::vector<std::string> rids = {})
         : m_parent(parent)
         , m_trackId(std::move(trackId))
         , m_adapter(adapter)
         , m_negotiatedPt(negotiatedPt)
         , m_internalPt(formatToInternalPt(format))
         , m_format(format)
+        , m_transportCcExtId(transportCcExtId)
+        , m_ridExtId(ridExtId)
+        , m_expectedRids(std::move(rids))
     {
-        rtc_adapter::RtcAdapter::Config cfg{};
-        cfg.ssrc = ssrc;
-        cfg.transport_cc = transportCcExtId;
-        cfg.frame_listener = this;
-        cfg.stats_listener = this;
-        cfg.rtp_listener = this;
-        m_receiver = m_adapter->createVideoReceiver(cfg);
+        if (initialSsrc != 0) {
+            ensureReceiverForSsrc(initialSsrc, "");
+        }
     }
 
     ~InboundVideoTrack() override
     {
-        if (m_adapter && m_receiver) {
-            m_adapter->destoryVideoReceiver(m_receiver);
-            m_receiver = nullptr;
+        std::lock_guard<std::mutex> lock(m_layerMutex);
+        for (auto& [ssrc, layer] : m_layers) {
+            (void)ssrc;
+            if (m_adapter && layer.receiver) {
+                m_adapter->destoryVideoReceiver(layer.receiver);
+                layer.receiver = nullptr;
+            }
         }
+        m_layers.clear();
     }
 
     void setEnabled(bool enabled) { m_enabled.store(enabled, std::memory_order_release); }
 
+    void setPreferredRid(const std::string& rid)
+    {
+        uint32_t targetSsrc = 0;
+        {
+            std::lock_guard<std::mutex> lock(m_layerMutex);
+            m_preferredRid = rid;
+            for (const auto& [ssrc, layer] : m_layers) {
+                if (layer.rid == rid) {
+                    m_activeSsrc = ssrc;
+                    targetSsrc = ssrc;
+                    break;
+                }
+            }
+        }
+        if (targetSsrc != 0) {
+            sendPliForSsrc(targetSsrc);
+        }
+    }
+
+    void setPreferredLayers(int spatialId, int temporalId)
+    {
+        std::lock_guard<std::mutex> lock(m_layerMutex);
+        m_preferredSpatialId = spatialId;
+        m_preferredTemporalId = temporalId;
+        for (auto& [ssrc, layer] : m_layers) {
+            (void)ssrc;
+            if (layer.receiver) {
+                layer.receiver->setPreferredLayers(spatialId, temporalId);
+            }
+        }
+    }
+
+    uint32_t activeSsrc() const
+    {
+        std::lock_guard<std::mutex> lock(m_layerMutex);
+        return m_activeSsrc;
+    }
+
     void onRtp(const uint8_t* data, size_t len)
     {
-        if (!m_enabled.load(std::memory_order_acquire) || !m_receiver) {
+        if (!m_enabled.load(std::memory_order_acquire) || !data || len < 12) {
+            return;
+        }
+        const uint32_t ssrc = readU32Be(data + 8);
+        const std::string rid = extractRtpRid(data, len, m_ridExtId);
+        rtc_adapter::VideoReceiveAdapter* receiver = ensureReceiverForSsrc(ssrc, rid);
+        if (!receiver) {
             return;
         }
         std::vector<uint8_t> buf(data, data + len);
         remapRtpPayloadType(buf.data(), buf.size(), m_negotiatedPt, m_internalPt);
-        m_receiver->onRtpData(reinterpret_cast<char*>(buf.data()), static_cast<int>(buf.size()));
+        receiver->onRtpData(reinterpret_cast<char*>(buf.data()), static_cast<int>(buf.size()));
     }
 
     void onFeedback(const owt_base::FeedbackMsg& msg) override
     {
         if (msg.type == owt_base::VIDEO_FEEDBACK &&
-            msg.cmd == owt_base::REQUEST_KEY_FRAME && m_receiver) {
-            m_receiver->requestKeyFrame();
+            msg.cmd == owt_base::REQUEST_KEY_FRAME) {
+            uint32_t targetSsrc = 0;
+            {
+                std::lock_guard<std::mutex> lock(m_layerMutex);
+                targetSsrc = m_activeSsrc;
+                if (targetSsrc != 0) {
+                    auto it = m_layers.find(targetSsrc);
+                    if (it != m_layers.end() && it->second.receiver) {
+                        it->second.receiver->requestKeyFrame();
+                    }
+                } else {
+                    for (auto& [ssrc, layer] : m_layers) {
+                        (void)ssrc;
+                        if (layer.receiver) {
+                            layer.receiver->requestKeyFrame();
+                        }
+                    }
+                }
+            }
+            if (targetSsrc != 0) {
+                sendPliForSsrc(targetSsrc);
+            }
         }
     }
 
@@ -165,13 +316,103 @@ public:
     }
 
 private:
+    struct Layer {
+        rtc_adapter::VideoReceiveAdapter* receiver = nullptr;
+        std::string rid;
+        std::unique_ptr<rtc_adapter::AdapterFrameListener> frameProxy;
+    };
+
+    class LayerFrameProxy final : public rtc_adapter::AdapterFrameListener {
+    public:
+        LayerFrameProxy(InboundVideoTrack* owner, uint32_t ssrc)
+            : m_owner(owner), m_ssrc(ssrc) {}
+        void onAdapterFrame(const owt_base::Frame& frame) override
+        {
+            if (m_owner->shouldForwardSsrc(m_ssrc)) {
+                m_owner->onAdapterFrame(frame);
+            }
+        }
+    private:
+        InboundVideoTrack* m_owner;
+        uint32_t m_ssrc;
+    };
+
+    bool shouldForwardSsrc(uint32_t ssrc) const
+    {
+        std::lock_guard<std::mutex> lock(m_layerMutex);
+        return m_activeSsrc == 0 || m_activeSsrc == ssrc;
+    }
+
+    rtc_adapter::VideoReceiveAdapter* ensureReceiverForSsrc(uint32_t ssrc, const std::string& rid)
+    {
+        if (!m_adapter || ssrc == 0) {
+            return nullptr;
+        }
+        std::lock_guard<std::mutex> lock(m_layerMutex);
+        auto it = m_layers.find(ssrc);
+        if (it != m_layers.end()) {
+            if (!rid.empty() && it->second.rid.empty()) {
+                it->second.rid = rid;
+                if (!m_preferredRid.empty() && rid == m_preferredRid) {
+                    m_activeSsrc = ssrc;
+                }
+            }
+            return it->second.receiver;
+        }
+
+        Layer layer;
+        layer.rid = rid;
+        if (layer.rid.empty() && m_layers.size() < m_expectedRids.size()) {
+            layer.rid = m_expectedRids[m_layers.size()];
+        }
+        layer.frameProxy = std::make_unique<LayerFrameProxy>(this, ssrc);
+
+        rtc_adapter::RtcAdapter::Config cfg{};
+        cfg.ssrc = ssrc;
+        cfg.transport_cc = m_transportCcExtId;
+        cfg.frame_listener = layer.frameProxy.get();
+        cfg.stats_listener = this;
+        cfg.rtp_listener = this;
+        layer.receiver = m_adapter->createVideoReceiver(cfg);
+        if (m_preferredSpatialId >= 0 || m_preferredTemporalId >= 0) {
+            layer.receiver->setPreferredLayers(m_preferredSpatialId, m_preferredTemporalId);
+        }
+
+        auto* rawReceiver = layer.receiver;
+        const std::string assignedRid = layer.rid;
+        m_layers.emplace(ssrc, std::move(layer));
+        if (m_activeSsrc == 0 || (!m_preferredRid.empty() && assignedRid == m_preferredRid)) {
+            m_activeSsrc = ssrc;
+        }
+        return rawReceiver;
+    }
+
+    void sendPliForSsrc(uint32_t mediaSsrc)
+    {
+        if (!m_parent || mediaSsrc == 0) {
+            return;
+        }
+        uint8_t pli[12];
+        buildRtcpPli(pli, 1u, mediaSsrc);
+        m_parent->sendRawRtcp(pli, sizeof(pli));
+    }
+
     WebRtcTransport* m_parent;
     std::string m_trackId;
     rtc_adapter::RtcAdapter* m_adapter;
-    rtc_adapter::VideoReceiveAdapter* m_receiver = nullptr;
     int m_negotiatedPt;
     int m_internalPt;
     owt_base::FrameFormat m_format;
+    int m_transportCcExtId;
+    int m_ridExtId;
+    std::vector<std::string> m_expectedRids;
+
+    mutable std::mutex m_layerMutex;
+    std::unordered_map<uint32_t, Layer> m_layers;
+    std::string m_preferredRid;
+    uint32_t m_activeSsrc = 0;
+    int m_preferredSpatialId = -1;
+    int m_preferredTemporalId = -1;
     std::atomic<bool> m_enabled{true};
 };
 
@@ -447,6 +688,11 @@ bool WebRtcTransport::ensureIceStarted(bool controlling)
     iceCfg.maxPort = m_config.maxPort;
     iceCfg.stunServer = m_config.stunServer;
     iceCfg.stunPort = m_config.stunPort;
+    iceCfg.turnServer = m_config.turnServer;
+    iceCfg.turnPort = m_config.turnPort;
+    iceCfg.turnUsername = m_config.turnUsername;
+    iceCfg.turnPassword = m_config.turnPassword;
+    iceCfg.turnTransport = m_config.turnTransport;
     iceCfg.includeLoopback = m_config.includeLoopback;
 
     IceTransport::Callbacks iceCbs;
@@ -526,14 +772,33 @@ std::string WebRtcTransport::createOffer(const std::vector<LocalTrackOffer>& tra
                 t.mid = std::to_string(i);
             }
             if (t.direction == MediaDirection::SendOnly || t.direction == MediaDirection::SendRecv) {
+                // Determine primary offered codec so OutboundVideoTrack/AudioTrack PT matches SDP.
+                std::string primaryCodec = (t.kind == MediaKind::Video) ? "VP8" : "OPUS";
+                if (!t.preferredCodecs.empty()) {
+                    primaryCodec = upperCopy(t.preferredCodecs.front());
+                }
+                owt_base::FrameFormat primaryFormat = codecNameToFormat(primaryCodec);
+                if (primaryFormat == owt_base::FRAME_FORMAT_UNKNOWN) {
+                    primaryFormat = (t.kind == MediaKind::Video)
+                        ? owt_base::FRAME_FORMAT_VP8
+                        : owt_base::FRAME_FORMAT_OPUS;
+                }
+                int defaultPt = (t.kind == MediaKind::Video) ? 96 : 111;
+                if (primaryFormat == owt_base::FRAME_FORMAT_VP9) defaultPt = 98;
+                else if (primaryFormat == owt_base::FRAME_FORMAT_H264) defaultPt = 102;
+                else if (primaryFormat == owt_base::FRAME_FORMAT_H265) defaultPt = 121;
+                else if (primaryFormat == owt_base::FRAME_FORMAT_AV1) defaultPt = 35;
+                else if (primaryFormat == owt_base::FRAME_FORMAT_PCMU) defaultPt = 0;
+                else if (primaryFormat == owt_base::FRAME_FORMAT_PCMA) defaultPt = 8;
+
                 if (t.kind == MediaKind::Video) {
                     auto out = std::make_unique<OutboundVideoTrack>(
-                        this, m_rtcAdapter, t.mid, 1, 3, 96, owt_base::FRAME_FORMAT_VP8);
+                        this, m_rtcAdapter, t.mid, 1, 3, defaultPt, primaryFormat);
                     t.ssrc = out->ssrc();
                     m_outboundVideo.emplace(t.mid, std::move(out));
                 } else {
                     auto out = std::make_unique<OutboundAudioTrack>(
-                        this, m_rtcAdapter, t.mid, 1, 111, owt_base::FRAME_FORMAT_OPUS);
+                        this, m_rtcAdapter, t.mid, 1, defaultPt, primaryFormat);
                     t.ssrc = out->ssrc();
                     m_outboundAudio.emplace(t.mid, std::move(out));
                 }
@@ -560,6 +825,7 @@ std::string WebRtcTransport::createOffer(const std::vector<LocalTrackOffer>& tra
             info.format = codecNameToFormat(nt.codecName);
             info.localSsrc = nt.localSsrc;
             info.negotiatedPt = nt.negotiatedPayloadType;
+            info.rids = nt.rids;
             m_trackInfos[info.trackId] = info;
             addedInfos.push_back(info);
         }
@@ -605,21 +871,40 @@ bool WebRtcTransport::processSignalingAnswer(const std::string& answerSdp)
         std::lock_guard<std::mutex> lock(m_mutex);
         for (const auto& rm : parsed->media) {
             if (rm.direction == MediaDirection::SendOnly || rm.direction == MediaDirection::SendRecv) {
-                if (rm.codecs.empty() || rm.ssrcs.empty()) {
+                if (rm.codecs.empty()) {
                     continue;
                 }
                 const auto& codec = rm.codecs.front();
                 const auto format = codecNameToFormat(codec.name);
-                const uint32_t remoteSsrc = rm.ssrcs.front().ssrc;
+                if (format == owt_base::FRAME_FORMAT_UNKNOWN) {
+                    continue;
+                }
+                const uint32_t remoteSsrc = rm.ssrcs.empty() ? 0u : rm.ssrcs.front().ssrc;
                 const std::string tid = rm.mid;
+                int tccExtId = 3;
+                int ridExtId = 0;
+                for (const auto& ext : rm.extmaps) {
+                    if (ext.uri == "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01") {
+                        tccExtId = ext.id;
+                    } else if (ext.uri == "urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id") {
+                        ridExtId = ext.id;
+                    }
+                }
                 if (rm.kind == MediaKind::Video && !m_inboundVideo.count(tid)) {
                     auto in = std::make_unique<InboundVideoTrack>(
-                        this, tid, m_rtcAdapter, remoteSsrc, codec.payloadType, format, 3);
-                    m_videoBySsrc[remoteSsrc] = in.get();
+                        this, tid, m_rtcAdapter, remoteSsrc, codec.payloadType,
+                        format, tccExtId, ridExtId, rm.rids);
+                    if (remoteSsrc != 0) {
+                        m_videoBySsrc[remoteSsrc] = in.get();
+                    }
+                    m_videoByPt[codec.payloadType] = in.get();
                     m_inboundVideo.emplace(tid, std::move(in));
                 } else if (rm.kind == MediaKind::Audio && !m_inboundAudio.count(tid)) {
                     auto in = std::make_unique<InboundAudioTrack>(format, codec.payloadType);
-                    m_audioBySsrc[remoteSsrc] = in.get();
+                    if (remoteSsrc != 0) {
+                        m_audioBySsrc[remoteSsrc] = in.get();
+                    }
+                    m_audioByPt[codec.payloadType] = in.get();
                     m_inboundAudio.emplace(tid, std::move(in));
                 }
             }
@@ -653,51 +938,46 @@ bool WebRtcTransport::processSignalingOffer(const std::string& offerSdp, std::st
         return false;
     }
 
-    // Create outbound senders before negotiating answer so we can emit real SSRCs.
+    // Negotiate answer first using SdpEngine so outbound tracks use the exact negotiated codec/PT.
+    LocalSdpParams previewParams;
+    previewParams.iceUfrag = m_ice->getLocalUfrag();
+    previewParams.icePwd = m_ice->getLocalPwd();
+    previewParams.fingerprint = m_cert->fingerprintSha256();
+    auto preview = SdpEngine::negotiateAnswer(*parsed, previewParams);
+
     std::vector<uint32_t> videoSsrcs;
     std::vector<uint32_t> audioSsrcs;
     std::unordered_map<std::string, std::unique_ptr<OutboundVideoTrack>> newOutVideo;
     std::unordered_map<std::string, std::unique_ptr<OutboundAudioTrack>> newOutAudio;
 
-    for (size_t i = 0; i < parsed->media.size(); ++i) {
-        const auto& rm = parsed->media[i];
-        const auto localDir = SdpEngine::flipDirection(rm.direction);
-        if (localDir != MediaDirection::SendOnly && localDir != MediaDirection::SendRecv) {
+    for (const auto& nt : preview.tracks) {
+        if (nt.localDirection != MediaDirection::SendOnly &&
+            nt.localDirection != MediaDirection::SendRecv) {
             continue;
         }
-        if (rm.codecs.empty()) {
+        if (nt.negotiatedPayloadType < 0) {
             continue;
         }
-        const std::string mid = rm.mid.empty() ? std::to_string(i) : rm.mid;
-        const auto format = codecNameToFormat(rm.codecs.front().name);
+        const auto format = codecNameToFormat(nt.codecName);
         if (format == owt_base::FRAME_FORMAT_UNKNOWN) {
             continue;
         }
-        int midExtId = 0;
-        int tccExtId = 0;
-        for (const auto& ext : rm.extmaps) {
-            if (ext.uri == "urn:ietf:params:rtp-hdrext:sdes:mid") midExtId = ext.id;
-            if (ext.uri == "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01") {
-                tccExtId = ext.id;
-            }
-        }
-        if (rm.kind == MediaKind::Video) {
+        if (nt.kind == MediaKind::Video) {
             auto out = std::make_unique<OutboundVideoTrack>(
-                this, m_rtcAdapter, mid, midExtId, tccExtId, rm.codecs.front().payloadType, format);
+                this, m_rtcAdapter, nt.mid, nt.midExtId, nt.transportCcExtId,
+                nt.negotiatedPayloadType, format);
             videoSsrcs.push_back(out->ssrc());
-            newOutVideo.emplace(mid, std::move(out));
+            newOutVideo.emplace(nt.mid, std::move(out));
         } else {
             auto out = std::make_unique<OutboundAudioTrack>(
-                this, m_rtcAdapter, mid, midExtId, rm.codecs.front().payloadType, format);
+                this, m_rtcAdapter, nt.mid, nt.midExtId,
+                nt.negotiatedPayloadType, format);
             audioSsrcs.push_back(out->ssrc());
-            newOutAudio.emplace(mid, std::move(out));
+            newOutAudio.emplace(nt.mid, std::move(out));
         }
     }
 
-    LocalSdpParams params;
-    params.iceUfrag = m_ice->getLocalUfrag();
-    params.icePwd = m_ice->getLocalPwd();
-    params.fingerprint = m_cert->fingerprintSha256();
+    LocalSdpParams params = previewParams;
     params.videoSsrcsToAssign = std::move(videoSsrcs);
     params.audioSsrcsToAssign = std::move(audioSsrcs);
 
@@ -769,21 +1049,32 @@ void WebRtcTransport::registerTracks(const std::vector<NegotiatedTrack>& tracks,
             info.remoteSsrc = nt.remoteSsrc;
             info.localSsrc = nt.localSsrc;
             info.negotiatedPt = nt.negotiatedPayloadType;
+            info.rids = nt.rids;
             m_trackInfos[info.trackId] = info;
             added.push_back(info);
 
-            if ((nt.localDirection == MediaDirection::RecvOnly ||
-                 nt.localDirection == MediaDirection::SendRecv) &&
-                nt.remoteSsrc != 0) {
+            if (nt.localDirection == MediaDirection::RecvOnly ||
+                nt.localDirection == MediaDirection::SendRecv) {
                 if (nt.kind == MediaKind::Video && !m_inboundVideo.count(info.trackId)) {
                     auto in = std::make_unique<InboundVideoTrack>(
                         this, info.trackId, m_rtcAdapter, nt.remoteSsrc,
-                        nt.negotiatedPayloadType, format, nt.transportCcExtId);
-                    m_videoBySsrc[nt.remoteSsrc] = in.get();
+                        nt.negotiatedPayloadType, format, nt.transportCcExtId,
+                        nt.ridExtId, nt.rids);
+                    if (nt.remoteSsrc != 0) {
+                        m_videoBySsrc[nt.remoteSsrc] = in.get();
+                    }
+                    if (nt.negotiatedPayloadType >= 0) {
+                        m_videoByPt[nt.negotiatedPayloadType] = in.get();
+                    }
                     m_inboundVideo.emplace(info.trackId, std::move(in));
                 } else if (nt.kind == MediaKind::Audio && !m_inboundAudio.count(info.trackId)) {
                     auto in = std::make_unique<InboundAudioTrack>(format, nt.negotiatedPayloadType);
-                    m_audioBySsrc[nt.remoteSsrc] = in.get();
+                    if (nt.remoteSsrc != 0) {
+                        m_audioBySsrc[nt.remoteSsrc] = in.get();
+                    }
+                    if (nt.negotiatedPayloadType >= 0) {
+                        m_audioByPt[nt.negotiatedPayloadType] = in.get();
+                    }
                     m_inboundAudio.emplace(info.trackId, std::move(in));
                 }
             }
@@ -814,6 +1105,7 @@ void WebRtcTransport::onDecryptedRtp(const uint8_t* data, size_t len)
         return;
     }
     const uint32_t ssrc = readU32Be(data + 8);
+    const int pt = data[1] & 0x7F;
     InboundVideoTrack* vTrack = nullptr;
     InboundAudioTrack* aTrack = nullptr;
     {
@@ -822,6 +1114,13 @@ void WebRtcTransport::onDecryptedRtp(const uint8_t* data, size_t len)
             vTrack = it->second;
         } else if (auto ait = m_audioBySsrc.find(ssrc); ait != m_audioBySsrc.end()) {
             aTrack = ait->second;
+        } else if (auto vpt = m_videoByPt.find(pt); vpt != m_videoByPt.end()) {
+            // Dynamic SSRC binding (supports offers omitting a=ssrc: and Simulcast multi-SSRC).
+            vTrack = vpt->second;
+            m_videoBySsrc[ssrc] = vTrack;
+        } else if (auto apt = m_audioByPt.find(pt); apt != m_audioByPt.end()) {
+            aTrack = apt->second;
+            m_audioBySsrc[ssrc] = aTrack;
         }
     }
     if (vTrack) {
@@ -914,6 +1213,26 @@ bool WebRtcTransport::setTrackEnabled(const std::string& trackId, bool enabled)
     return false;
 }
 
+bool WebRtcTransport::setPreferredSimulcastRid(const std::string& trackId, const std::string& rid)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (auto it = m_inboundVideo.find(trackId); it != m_inboundVideo.end()) {
+        it->second->setPreferredRid(rid);
+        return true;
+    }
+    return false;
+}
+
+bool WebRtcTransport::setPreferredSvcLayers(const std::string& trackId, int spatialId, int temporalId)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (auto it = m_inboundVideo.find(trackId); it != m_inboundVideo.end()) {
+        it->second->setPreferredLayers(spatialId, temporalId);
+        return true;
+    }
+    return false;
+}
+
 std::vector<TrackInfo> WebRtcTransport::getTracks() const
 {
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -946,6 +1265,8 @@ void WebRtcTransport::close()
         std::lock_guard<std::mutex> lock(m_mutex);
         m_videoBySsrc.clear();
         m_audioBySsrc.clear();
+        m_videoByPt.clear();
+        m_audioByPt.clear();
         m_inboundVideo.clear();
         m_inboundAudio.clear();
         m_outboundVideo.clear();

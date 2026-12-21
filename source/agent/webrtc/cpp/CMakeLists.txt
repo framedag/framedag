@@ -35,4 +35,4 @@ target_link_libraries(owt_webrtc_agent_lib
 )
 
 add_executable(owt_webrtc_agent main.cpp)
-target_link_libraries(owt_webrtc_agent PRIVATE owt_webrtc_agent_lib)
+target_link_libraries(owt_webrtc_agent PRIVATE owt_webrtc_agent_lib owt_cluster_client)

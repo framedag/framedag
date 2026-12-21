@@ -2,7 +2,7 @@
 //
 syntax = "proto3";
 
-import "format.proto";
+import "access_agent.proto";
 
 package owt.conference_agent;
 
@@ -56,6 +56,12 @@ service ConferenceAgent {
   rpc ValidateWebTransportToken(TokenInfo) returns (TokenInfo) {}
   // Post validate result for WebTransport token
   rpc PostWebTransportTokenResult(TokenInfo) returns (SimpleReply) {}
+
+  // Cross-cluster cascading
+  rpc GetStreamInternalAddress(IdRequest) returns (AddressReply) {}
+  rpc StartCascade(CascadeRequest) returns (CascadeInfo) {}
+  rpc StopCascade(IdRequest) returns (SimpleReply) {}
+  rpc GetCascades(Empty) returns (CascadesReply) {}
 
   // Process signaling message
   // rpc StartSignaling (stream SignalingRequest) returns (stream SignalingNotification) {}
@@ -423,4 +429,27 @@ message TokenInfo {
   string id = 1;
   string data = 2;
   optional bool validate = 3;
+}
+
+// Cross-cluster cascading
+message CascadeRequest {
+  string id = 1;
+  string remoteConferenceAddress = 2;
+  string remoteRoomId = 3;
+  string remoteStreamId = 4;
+  bool bidirectional = 5;
+  bool useTls = 6;
+  string tlsCaFile = 7;
+}
+
+message CascadeInfo {
+  string id = 1;
+  string remoteConferenceAddress = 2;
+  string remoteStreamId = 3;
+  string localStreamId = 4;
+  string status = 5;
+}
+
+message CascadesReply {
+  repeated CascadeInfo result = 1;
 }

@@ -29,7 +29,10 @@ void printUsage(const char* prog)
               << "  --port <port>             WebSocket listen port (default: 8080)\n"
               << "  --cluster <addr>          ClusterManager gRPC address (ip:port)\n"
               << "  --conference <addr>       Direct ConferenceAgent gRPC address (ip:port)\n"
-              << "  --management-api <addr>   Management API HTTP address (ip:port)\n"
+              << "  --management-api <addr>   Management API HTTP(S) address (ip:port)\n"
+              << "  --management-api-tls      Use HTTPS when verifying tokens with Management API\n"
+              << "  --tls-cert <path>         PEM TLS certificate chain for WSS\n"
+              << "  --tls-key <path>          PEM TLS private key for WSS\n"
               << "  --help                    Show this help message\n";
 }
 
@@ -56,6 +59,12 @@ int main(int argc, char** argv)
             cfg.conferenceAddress = argv[++i];
         } else if (arg == "--management-api" && i + 1 < argc) {
             cfg.managementApiAddress = argv[++i];
+        } else if (arg == "--management-api-tls") {
+            cfg.managementApiTls = true;
+        } else if (arg == "--tls-cert" && i + 1 < argc) {
+            cfg.tlsCertFile = argv[++i];
+        } else if (arg == "--tls-key" && i + 1 < argc) {
+            cfg.tlsKeyFile = argv[++i];
         } else {
             std::cerr << "Unknown option: " << arg << "\n";
             printUsage(argv[0]);
@@ -75,7 +84,8 @@ int main(int argc, char** argv)
     std::string err;
     server.registerWithCluster(err);
 
-    std::cout << "owt_portal listening on ws://"
+    std::cout << "owt_portal listening on "
+              << (server.isTlsEnabled() ? "wss://" : "ws://")
               << cfg.wsIp << ":" << server.listeningPort() << std::endl;
     while (!g_stopRequested.load(std::memory_order_acquire)) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));

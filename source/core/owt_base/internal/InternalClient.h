@@ -36,6 +36,13 @@ public:
                    const std::string& ip,
                    unsigned int port,
                    Listener* listener);
+    InternalClient(const std::string& streamId,
+                   const std::string& protocol,
+                   const std::string& ip,
+                   unsigned int port,
+                   Listener* listener,
+                   bool useTls,
+                   const std::string& tlsCaFile = "");
     ~InternalClient() override;
 
     void connect(const std::string& ip, unsigned int port);

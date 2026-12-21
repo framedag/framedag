@@ -33,6 +33,12 @@ public:
                    unsigned int minPort,
                    unsigned int maxPort,
                    Listener* listener);
+    InternalServer(const std::string& protocol,
+                   unsigned int minPort,
+                   unsigned int maxPort,
+                   Listener* listener,
+                   const std::string& tlsCertFile,
+                   const std::string& tlsKeyFile);
     ~InternalServer() override;
 
     bool addSource(const std::string& streamId, FrameSource* src);

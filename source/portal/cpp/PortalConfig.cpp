@@ -35,6 +35,12 @@ PortalConfig PortalConfig::loadFromToml(const std::string& path)
         if (auto ttl = (*portal)["reconnection_ticket_lifetime"].value<int64_t>(); ttl && *ttl > 0) {
             cfg.reconnectionTicketLifetimeSec = static_cast<int>(*ttl);
         }
+        if (auto cert = (*portal)["tls_cert"].value<std::string>()) {
+            cfg.tlsCertFile = *cert;
+        }
+        if (auto key = (*portal)["tls_key"].value<std::string>()) {
+            cfg.tlsKeyFile = *key;
+        }
     }
     if (auto cluster = tbl["cluster"].as_table()) {
         if (auto addr = (*cluster)["manager_address"].value<std::string>()) {
@@ -49,6 +55,9 @@ PortalConfig PortalConfig::loadFromToml(const std::string& path)
     if (auto mgmt = tbl["management_api"].as_table()) {
         if (auto addr = (*mgmt)["address"].value<std::string>()) {
             cfg.managementApiAddress = *addr;
+        }
+        if (auto tls = (*mgmt)["tls"].value<bool>()) {
+            cfg.managementApiTls = *tls;
         }
     }
 

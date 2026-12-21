@@ -16,8 +16,10 @@
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ssl/context.hpp>
 #include <grpcpp/grpcpp.h>
 
+#include <ClusterWorkerClient.h>
 #include <logger.h>
 
 #include "PortalConfig.h"
@@ -26,8 +28,11 @@
 
 namespace owt_portal {
 
+class WhipWhepHandler;
+
 class PortalServer {
     DECLARE_LOGGER();
+    friend class WhipWhepHandler;
 
 public:
     explicit PortalServer(PortalConfig config);
@@ -40,12 +45,22 @@ public:
     void stop();
 
     uint16_t listeningPort() const { return m_listeningPort.load(std::memory_order_acquire); }
+    bool isTlsEnabled() const { return m_sslCtx != nullptr; }
 
     bool registerWithCluster(std::string& errorOut);
     void unregisterFromCluster();
 
 private:
+    struct TicketSessionRecord {
+        std::string roomId;
+        std::string user;
+        std::string role;
+        std::string confEndpoint;
+        int64_t expiresAtMs = 0;
+    };
+
     class HttpUpgradeSession;
+    class SslHttpUpgradeSession;
     class WsSession;
 
     void doAccept();
@@ -64,12 +79,22 @@ private:
                      std::string& roleOut,
                      std::string& errorOut);
     std::string makeReconnectionTicket(const std::string& participantId);
+    bool verifyReconnectionTicket(const std::string& base64Ticket,
+                                  std::string& participantIdOut,
+                                  std::string& errorOut);
+    void saveTicketSession(const std::string& participantId,
+                           const std::string& roomId,
+                           const std::string& user,
+                           const std::string& role,
+                           const std::string& confEndpoint);
+    std::optional<TicketSessionRecord> lookupTicketSession(const std::string& participantId);
 
     void registerSession(const std::shared_ptr<WsSession>& session);
     void cleanupClosedSessions();
 
     PortalConfig m_config;
     boost::asio::io_context m_ioc;
+    std::unique_ptr<boost::asio::ssl::context> m_sslCtx;
     std::unique_ptr<boost::asio::ip::tcp::acceptor> m_acceptor;
     std::thread m_ioThread;
     std::atomic<bool> m_running{false};
@@ -79,10 +104,14 @@ private:
     std::mutex m_grpcMutex;
     std::unordered_map<std::string, std::shared_ptr<grpc::Channel>> m_channels;
     std::unique_ptr<owt::cluster_manager::ClusterManager::Stub> m_clusterStub;
-    bool m_registeredInCluster = false;
+    std::unique_ptr<owt_cluster::ClusterWorkerClient> m_workerClient;
+
+    std::mutex m_ticketMutex;
+    std::unordered_map<std::string, TicketSessionRecord> m_ticketSessions;
 
     std::mutex m_sessionMutex;
     std::vector<std::weak_ptr<WsSession>> m_sessions;
+    std::unique_ptr<WhipWhepHandler> m_whipWhep;
 };
 
 } // namespace owt_portal

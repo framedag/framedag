@@ -16,6 +16,10 @@ set(OWT_CORE_PROTOS
   webrtc_agent.proto
   audio_agent.proto
   video_agent.proto
+  recording_agent.proto
+  streaming_agent.proto
+  analytics_agent.proto
+  sip_gateway.proto
 )
 
 set(OWT_PROTO_SRCS "")

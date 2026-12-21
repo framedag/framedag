@@ -2,7 +2,7 @@ find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 find_package(OpenSSL REQUIRED)
 
-pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavutil libswscale)
+pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale)
 
 find_path(LIBYUV_INCLUDE_DIR NAMES libyuv.h)
 find_library(LIBYUV_LIBRARY NAMES yuv)
@@ -18,6 +18,7 @@ add_library(owt_base STATIC
   I420BufferManager.cpp
   MediaFrameMulticaster.cpp
   MediaFramePipeline.cpp
+  MediaRecorder.cpp
   SsrcGenerator.cc
   selector/AudioRanker.cpp
   selector/VideoQualitySwitch.cpp

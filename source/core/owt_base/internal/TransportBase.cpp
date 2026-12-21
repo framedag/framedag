@@ -161,7 +161,7 @@ TransportSession::TransportSession(uint32_t id,
                                    Listener* listener)
     : m_id(id)
     , m_service(std::move(service))
-    , m_socket(service->service())
+    , m_socket(m_service->service())
     , m_sslSocket(std::move(sslSocket))
     , m_receivedBuffer(kInitialReadBufSize)
     , m_listener(listener)

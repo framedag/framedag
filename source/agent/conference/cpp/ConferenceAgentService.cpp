@@ -159,6 +159,8 @@ std::string firstCodec(const owt::conference_agent::Stream& s, const std::string
 ConferenceAgentService::ConferenceAgentService(ConferenceAgentConfig config)
     : m_config(std::move(config))
     , m_bridge(std::make_unique<MediaAgentBridge>(m_config))
+    , m_cascadeBridge(std::make_unique<CascadeBridge>(
+          m_config.internalIp, m_config.tlsCertFile, m_config.tlsKeyFile, m_config.tlsCaFile))
 {
     ELOG_INFO("ConferenceAgentService created (workerId=%s)", m_config.workerId.c_str());
 }
@@ -178,6 +180,9 @@ void ConferenceAgentService::shutdown()
 {
     if (m_shuttingDown.exchange(true, std::memory_order_acq_rel)) {
         return;
+    }
+    if (m_cascadeBridge) {
+        m_cascadeBridge->stopAll();
     }
     m_bridge->stopAllListeners();
     m_bridge->unregisterConferenceWorker();
@@ -1401,7 +1406,29 @@ grpc::Status ConferenceAgentService::DeleteSubscription(
     owt::conference_agent::JoinReply* /*response*/)
 {
     if (request->has_id()) {
-        cleanupSubscription(request->id());
+        std::string serverType;
+        std::string serverEp;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            auto it = m_subscriptions.find(request->id());
+            if (it != m_subscriptions.end() && !it->second.serverSubType.empty()) {
+                serverType = it->second.serverSubType;
+                serverEp = it->second.serverSubEndpoint;
+                m_subscriptions.erase(it);
+            }
+        }
+        if (!serverType.empty()) {
+            std::string err;
+            if (serverType == "recording") {
+                m_bridge->stopRecording(serverEp, request->id(), err);
+            } else if (serverType == "streaming") {
+                m_bridge->stopStreamingOut(serverEp, request->id(), err);
+            } else if (serverType == "analytics") {
+                m_bridge->stopAnalysis(serverEp, request->id(), err);
+            }
+        } else {
+            cleanupSubscription(request->id());
+        }
     }
     return grpc::Status::OK;
 }
@@ -1476,65 +1503,595 @@ grpc::Status ConferenceAgentService::ListenToNotifications(
     return grpc::Status::OK;
 }
 
-// ---------- Excluded edge RPCs ----------
+// ---------- Extension & Cascading RPCs ----------
+
+bool ConferenceAgentService::resolveStreamInternalSourceLocked(const std::string& streamId,
+                                                               bool isVideo,
+                                                               std::string& idOut,
+                                                               std::string& ipOut,
+                                                               int32_t& portOut) const
+{
+    auto it = m_streams.find(streamId);
+    if (it == m_streams.end()) {
+        return false;
+    }
+    const auto& s = it->second;
+    if (s.isMixed) {
+        auto vit = m_views.find(s.viewLabel);
+        if (vit == m_views.end()) {
+            return false;
+        }
+        const auto& v = vit->second;
+        idOut = streamId;
+        if (isVideo) {
+            ipOut = v.videoInternalIp;
+            portOut = v.videoInternalPort;
+        } else {
+            ipOut = v.audioInternalIp;
+            portOut = v.audioInternalPort;
+        }
+        return !ipOut.empty() && portOut > 0;
+    }
+    idOut = streamId;
+    ipOut = s.internalIp;
+    portOut = s.internalPort;
+    return !ipOut.empty() && portOut > 0;
+}
+
+void ConferenceAgentService::registerExternalStreamForCascade(const std::string& streamId,
+                                                              const std::string& internalIp,
+                                                              int32_t internalPort,
+                                                              bool hasAudio,
+                                                              bool hasVideo)
+{
+    StreamEntry entry;
+    entry.proto.set_id(streamId);
+    entry.proto.set_type("forward");
+    entry.internalIp = internalIp;
+    entry.internalPort = internalPort;
+    if (hasAudio) {
+        auto* t = entry.proto.mutable_media()->add_tracks();
+        t->set_id(streamId + "-a0");
+        t->set_type("audio");
+        t->set_status("active");
+        t->mutable_format()->set_codec("opus_48000_2");
+    }
+    if (hasVideo) {
+        auto* t = entry.proto.mutable_media()->add_tracks();
+        t->set_id(streamId + "-v0");
+        t->set_type("video");
+        t->set_status("active");
+        t->mutable_format()->set_codec("vp8");
+    }
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_streams[streamId] = std::move(entry);
+}
 
 grpc::Status ConferenceAgentService::AddStreamingIn(
-    grpc::ServerContext*, const owt::conference_agent::StreamingInRequest*,
-    owt::conference_agent::Stream*)
+    grpc::ServerContext* /*context*/,
+    const owt::conference_agent::StreamingInRequest* request,
+    owt::conference_agent::Stream* response)
 {
-    return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "Excluded in pure C++20 core scope");
+    ensureRoomInitialized(request->roomid());
+    std::string endpoint, err;
+    if (!m_bridge->resolveStreamingAgent(request->roomid(), endpoint, err)) {
+        return grpc::Status(grpc::StatusCode::UNAVAILABLE, err);
+    }
+
+    const std::string streamId = "sin_" + std::to_string(m_extIdCounter.fetch_add(1));
+    owt::streaming_agent::StreamingInAgentRequest sreq;
+    sreq.set_id(streamId);
+    sreq.set_url(request->pubinfo().connection().url());
+    if (request->pubinfo().connection().has_transportprotocol()) {
+        sreq.set_transportprotocol(request->pubinfo().connection().transportprotocol());
+    }
+    sreq.set_enableaudio(request->pubinfo().media().has_audio());
+    sreq.set_enablevideo(request->pubinfo().media().has_video());
+    if (!sreq.enableaudio() && !sreq.enablevideo()) {
+        sreq.set_enableaudio(true);
+        sreq.set_enablevideo(true);
+    }
+
+    owt::streaming_agent::StreamingSessionInfo srep;
+    if (!m_bridge->startStreamingIn(endpoint, sreq, srep, err)) {
+        return grpc::Status(grpc::StatusCode::INTERNAL, err);
+    }
+
+    StreamEntry entry;
+    entry.proto.set_id(streamId);
+    entry.proto.set_type("forward");
+    entry.proto.mutable_info()->set_type("streaming");
+    entry.internalIp = srep.internalip();
+    entry.internalPort = srep.internalport();
+    entry.streamingEndpoint = endpoint;
+    entry.streamingInId = srep.id();
+    if (srep.hasaudio()) {
+        auto* t = entry.proto.mutable_media()->add_tracks();
+        t->set_id(streamId + "-a0");
+        t->set_type("audio");
+        t->set_status("active");
+        t->mutable_format()->set_codec(srep.audiocodec().empty() ? "opus_48000_2" : srep.audiocodec());
+    }
+    if (srep.hasvideo()) {
+        auto* t = entry.proto.mutable_media()->add_tracks();
+        t->set_id(streamId + "-v0");
+        t->set_type("video");
+        t->set_status("active");
+        t->mutable_format()->set_codec(srep.videocodec().empty() ? "h264" : srep.videocodec());
+    }
+
+    std::string roomId;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        roomId = m_roomId;
+        m_streams[streamId] = entry;
+    }
+    owt::conference_agent::SignalingNotification notif;
+    notif.set_name("stream");
+    notif.set_room(roomId);
+    notif.set_data(json{
+        {"status", "add"},
+        {"id", streamId},
+        {"data", json::parse(streamToJson(entry.proto))},
+    }.dump());
+    broadcastNotification(notif);
+
+    *response = entry.proto;
+    return grpc::Status::OK;
 }
 
 grpc::Status ConferenceAgentService::AddServerSideSubscription(
-    grpc::ServerContext*, const owt::conference_agent::ServerSubRequest*,
-    owt::conference_agent::Subscription*)
+    grpc::ServerContext* /*context*/,
+    const owt::conference_agent::ServerSubRequest* request,
+    owt::conference_agent::Subscription* response)
 {
-    return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "Excluded in pure C++20 core scope");
+    ensureRoomInitialized(request->roomid());
+    const auto& info = request->subinfo();
+    const std::string subType = info.type();
+    const std::string subId = subType + "_" + std::to_string(m_extIdCounter.fetch_add(1));
+
+    const bool wantAudio = info.has_media() && info.media().has_audio() &&
+                           !info.media().audio().from().empty();
+    const bool wantVideo = info.has_media() && info.media().has_video() &&
+                           !info.media().video().from().empty();
+    if (!wantAudio && !wantVideo) {
+        return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
+                            "At least one of media.audio.from or media.video.from is required");
+    }
+
+    std::string aId, aIp, vId, vIp;
+    int32_t aPort = 0, vPort = 0;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (wantAudio &&
+            !resolveStreamInternalSourceLocked(info.media().audio().from(), false, aId, aIp, aPort)) {
+            return grpc::Status(grpc::StatusCode::NOT_FOUND, "Audio source stream not available");
+        }
+        if (wantVideo &&
+            !resolveStreamInternalSourceLocked(info.media().video().from(), true, vId, vIp, vPort)) {
+            return grpc::Status(grpc::StatusCode::NOT_FOUND, "Video source stream not available");
+        }
+    }
+
+    std::string endpoint, err;
+    SubscriptionEntry entry;
+    entry.proto.set_id(subId);
+    entry.serverSubType = subType;
+    if (wantAudio) {
+        entry.proto.mutable_media()->mutable_audio()->set_from(info.media().audio().from());
+        entry.proto.mutable_media()->mutable_audio()->set_status("active");
+    }
+    if (wantVideo) {
+        entry.proto.mutable_media()->mutable_video()->set_from(info.media().video().from());
+        entry.proto.mutable_media()->mutable_video()->set_status("active");
+    }
+
+    if (subType == "recording") {
+        if (!m_bridge->resolveRecordingAgent(subId, endpoint, err)) {
+            return grpc::Status(grpc::StatusCode::UNAVAILABLE, err);
+        }
+        owt::recording_agent::StartRecordingRequest rreq;
+        rreq.set_id(subId);
+        if (info.has_connection()) {
+            rreq.set_container(info.connection().container());
+            rreq.set_outputpath(info.connection().url());
+        }
+        if (wantAudio) {
+            auto* s = rreq.mutable_audiosource();
+            s->set_id(aId);
+            s->set_ip(aIp);
+            s->set_port(aPort);
+        }
+        if (wantVideo) {
+            auto* s = rreq.mutable_videosource();
+            s->set_id(vId);
+            s->set_ip(vIp);
+            s->set_port(vPort);
+        }
+        owt::recording_agent::RecordingInfo rrep;
+        if (!m_bridge->startRecording(endpoint, rreq, rrep, err)) {
+            return grpc::Status(grpc::StatusCode::INTERNAL, err);
+        }
+        entry.proto.set_storage(rrep.outputpath());
+    } else if (subType == "streaming") {
+        if (!m_bridge->resolveStreamingAgent(subId, endpoint, err)) {
+            return grpc::Status(grpc::StatusCode::UNAVAILABLE, err);
+        }
+        owt::streaming_agent::StreamingOutRequest sreq;
+        sreq.set_id(subId);
+        if (info.has_connection()) {
+            sreq.set_url(info.connection().url());
+            sreq.set_format(info.connection().container().empty()
+                                ? info.connection().protocol()
+                                : info.connection().container());
+            if (info.connection().has_parameters()) {
+                if (info.connection().parameters().has_hlstime()) {
+                    sreq.set_hlstime(info.connection().parameters().hlstime());
+                }
+                if (info.connection().parameters().has_hlslistsize()) {
+                    sreq.set_hlslistsize(info.connection().parameters().hlslistsize());
+                }
+            }
+        }
+        if (wantAudio) {
+            auto* s = sreq.mutable_audiosource();
+            s->set_id(aId);
+            s->set_ip(aIp);
+            s->set_port(aPort);
+        }
+        if (wantVideo) {
+            auto* s = sreq.mutable_videosource();
+            s->set_id(vId);
+            s->set_ip(vIp);
+            s->set_port(vPort);
+        }
+        owt::streaming_agent::StreamingSessionInfo srep;
+        if (!m_bridge->startStreamingOut(endpoint, sreq, srep, err)) {
+            return grpc::Status(grpc::StatusCode::INTERNAL, err);
+        }
+        entry.proto.set_url(srep.url());
+    } else if (subType == "analytics") {
+        if (!m_bridge->resolveAnalyticsAgent(subId, endpoint, err)) {
+            return grpc::Status(grpc::StatusCode::UNAVAILABLE, err);
+        }
+        owt::analytics_agent::StartAnalysisRequest areq;
+        areq.set_id(subId);
+        if (info.has_connection() && !info.connection().protocol().empty()) {
+            areq.set_algorithm(info.connection().protocol());
+        }
+        if (wantAudio) {
+            auto* s = areq.mutable_audiosource();
+            s->set_id(aId);
+            s->set_ip(aIp);
+            s->set_port(aPort);
+        }
+        if (wantVideo) {
+            auto* s = areq.mutable_videosource();
+            s->set_id(vId);
+            s->set_ip(vIp);
+            s->set_port(vPort);
+        }
+        owt::analytics_agent::AnalysisSessionInfo arep;
+        if (!m_bridge->startAnalysis(endpoint, areq, arep, err)) {
+            return grpc::Status(grpc::StatusCode::INTERNAL, err);
+        }
+        entry.proto.set_analytics(arep.algorithm());
+    } else {
+        return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
+                            "Unsupported server-side subscription type: " + subType);
+    }
+
+    entry.serverSubEndpoint = endpoint;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_subscriptions[subId] = entry;
+    }
+    *response = entry.proto;
+    return grpc::Status::OK;
 }
 
 grpc::Status ConferenceAgentService::GetSipCalls(
-    grpc::ServerContext*, const owt::Empty*, owt::conference_agent::SipCallsReply*)
+    grpc::ServerContext* /*context*/,
+    const owt::Empty* /*request*/,
+    owt::conference_agent::SipCallsReply* response)
 {
-    return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "Excluded in pure C++20 core scope");
+    std::string endpoint, err;
+    if (!m_bridge->resolveSipGateway("list", endpoint, err)) {
+        return grpc::Status::OK;
+    }
+    owt::sip_gateway::SipCallList list;
+    if (m_bridge->sipListCalls(endpoint, list, err)) {
+        for (const auto& c : list.calls()) {
+            auto* out = response->add_result();
+            out->set_id(c.callid());
+            out->set_peer(c.peeruri());
+            out->set_type(c.direction());
+            out->set_input(c.inboundstreamid());
+        }
+    }
+    return grpc::Status::OK;
 }
 
 grpc::Status ConferenceAgentService::GetSipCall(
-    grpc::ServerContext*, const owt::IdRequest*, owt::conference_agent::SipCall*)
+    grpc::ServerContext* /*context*/,
+    const owt::IdRequest* request,
+    owt::conference_agent::SipCall* response)
 {
-    return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "Excluded in pure C++20 core scope");
+    std::string endpoint, err;
+    if (!m_bridge->resolveSipGateway(request->id(), endpoint, err)) {
+        return grpc::Status(grpc::StatusCode::UNAVAILABLE, err);
+    }
+    owt::sip_gateway::SipCallList list;
+    if (!m_bridge->sipListCalls(endpoint, list, err)) {
+        return grpc::Status(grpc::StatusCode::INTERNAL, err);
+    }
+    for (const auto& c : list.calls()) {
+        if (c.callid() == request->id()) {
+            response->set_id(c.callid());
+            response->set_peer(c.peeruri());
+            response->set_type(c.direction());
+            response->set_input(c.inboundstreamid());
+            return grpc::Status::OK;
+        }
+    }
+    return grpc::Status(grpc::StatusCode::NOT_FOUND, "SIP call not found");
 }
 
 grpc::Status ConferenceAgentService::makeSipCall(
-    grpc::ServerContext*, const owt::conference_agent::MakeSipCallRequest*,
-    owt::conference_agent::SipCall*)
+    grpc::ServerContext* /*context*/,
+    const owt::conference_agent::MakeSipCallRequest* request,
+    owt::conference_agent::SipCall* response)
 {
-    return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "Excluded in pure C++20 core scope");
+    std::string endpoint, err;
+    if (!m_bridge->resolveSipGateway(request->id(), endpoint, err)) {
+        return grpc::Status(grpc::StatusCode::UNAVAILABLE, err);
+    }
+
+    owt::sip_gateway::SipMakeCallRequest sreq;
+    const std::string callId = request->id().empty()
+                                   ? ("sip_" + std::to_string(m_extIdCounter.fetch_add(1)))
+                                   : request->id();
+    sreq.set_callid(callId);
+    sreq.set_peeruri(request->peer());
+    sreq.set_audioin(request->mediain().audio());
+    sreq.set_videoin(request->mediain().video());
+
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        sreq.set_roomid(m_roomId);
+        std::string id, ip;
+        int32_t port = 0;
+        if (request->has_mediaout() && request->mediaout().has_audio() &&
+            resolveStreamInternalSourceLocked(request->mediaout().audio().from(), false, id, ip, port)) {
+            auto* s = sreq.mutable_audiosource();
+            s->set_id(id);
+            s->set_ip(ip);
+            s->set_port(port);
+        }
+        if (request->has_mediaout() && request->mediaout().has_video() &&
+            resolveStreamInternalSourceLocked(request->mediaout().video().from(), true, id, ip, port)) {
+            auto* s = sreq.mutable_videosource();
+            s->set_id(id);
+            s->set_ip(ip);
+            s->set_port(port);
+        }
+    }
+
+    owt::sip_gateway::SipCallInfo srep;
+    if (!m_bridge->sipMakeCall(endpoint, sreq, srep, err)) {
+        return grpc::Status(grpc::StatusCode::INTERNAL, err);
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_sipCallEndpoints[srep.callid()] = endpoint;
+    }
+
+    if (!srep.inboundstreamid().empty() && srep.internalport() > 0) {
+        registerExternalStreamForCascade(
+            srep.inboundstreamid(), srep.internalip(), srep.internalport(),
+            request->mediain().audio(), request->mediain().video());
+    }
+
+    response->set_id(srep.callid());
+    response->set_peer(srep.peeruri());
+    response->set_type(srep.direction());
+    response->set_input(srep.inboundstreamid());
+    return grpc::Status::OK;
 }
 
 grpc::Status ConferenceAgentService::controlSipCall(
     grpc::ServerContext*, const owt::conference_agent::ManageControlRequest*,
     owt::conference_agent::SipCall*)
 {
-    return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "Excluded in pure C++20 core scope");
+    return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "Use external SipGateway RPCs for call control");
 }
 
 grpc::Status ConferenceAgentService::endSipCall(
-    grpc::ServerContext*, const owt::IdRequest*, owt::SimpleReply*)
+    grpc::ServerContext* /*context*/,
+    const owt::IdRequest* request,
+    owt::SimpleReply* response)
 {
-    return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "Excluded in pure C++20 core scope");
+    std::string endpoint, err;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto it = m_sipCallEndpoints.find(request->id());
+        if (it != m_sipCallEndpoints.end()) {
+            endpoint = it->second;
+            m_sipCallEndpoints.erase(it);
+        }
+    }
+    if (endpoint.empty() && !m_bridge->resolveSipGateway(request->id(), endpoint, err)) {
+        return grpc::Status(grpc::StatusCode::UNAVAILABLE, err);
+    }
+    if (!m_bridge->sipEndCall(endpoint, request->id(), err)) {
+        return grpc::Status(grpc::StatusCode::INTERNAL, err);
+    }
+    response->set_message("ok");
+    return grpc::Status::OK;
 }
 
 grpc::Status ConferenceAgentService::ValidateWebTransportToken(
     grpc::ServerContext*, const owt::conference_agent::TokenInfo*,
     owt::conference_agent::TokenInfo*)
 {
-    return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "Excluded in pure C++20 core scope");
+    return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "WebTransport excluded in current scope");
 }
 
 grpc::Status ConferenceAgentService::PostWebTransportTokenResult(
     grpc::ServerContext*, const owt::conference_agent::TokenInfo*, owt::SimpleReply*)
 {
-    return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "Excluded in pure C++20 core scope");
+    return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "WebTransport excluded in current scope");
+}
+
+// ---------- Cross-Cluster Cascading ----------
+
+grpc::Status ConferenceAgentService::GetStreamInternalAddress(
+    grpc::ServerContext* /*context*/,
+    const owt::IdRequest* request,
+    owt::AddressReply* response)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    std::string id, ip;
+    int32_t port = 0;
+    if (!resolveStreamInternalSourceLocked(request->id(), true, id, ip, port) &&
+        !resolveStreamInternalSourceLocked(request->id(), false, id, ip, port)) {
+        return grpc::Status(grpc::StatusCode::NOT_FOUND, "Stream internal address not found");
+    }
+    response->set_ip(ip);
+    response->set_port(port);
+    return grpc::Status::OK;
+}
+
+grpc::Status ConferenceAgentService::StartCascade(
+    grpc::ServerContext* /*context*/,
+    const owt::conference_agent::CascadeRequest* request,
+    owt::conference_agent::CascadeInfo* response)
+{
+    if (request->remoteconferenceaddress().empty() || request->remotestreamid().empty()) {
+        return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
+                            "remoteConferenceAddress and remoteStreamId are required");
+    }
+
+    ensureRoomInitialized(request->remoteroomid().empty() ? "cascade" : request->remoteroomid());
+
+    const std::string cascadeId = request->id().empty()
+                                      ? ("cas_" + std::to_string(m_extIdCounter.fetch_add(1)))
+                                      : request->id();
+    const std::string localStreamId = "cascade_" + cascadeId;
+
+    std::string remoteIp, err;
+    int32_t remotePort = 0;
+    owt::conference_agent::Stream remoteInfo;
+    if (!m_bridge->getRemoteStreamAddress(
+            request->remoteconferenceaddress(), request->remotestreamid(),
+            remoteIp, remotePort, &remoteInfo, err)) {
+        return grpc::Status(grpc::StatusCode::UNAVAILABLE, err);
+    }
+
+    if (!m_cascadeBridge->startPull(
+            cascadeId, remoteIp, static_cast<uint16_t>(remotePort),
+            request->remotestreamid(), localStreamId,
+            request->usetls(), request->tlscafile(), err)) {
+        return grpc::Status(grpc::StatusCode::INTERNAL, err);
+    }
+
+    StreamEntry entry;
+    entry.proto = remoteInfo;
+    entry.proto.set_id(localStreamId);
+    entry.proto.set_type("forward");
+    entry.proto.mutable_info()->set_type("cascade");
+    entry.internalIp = m_cascadeBridge->listeningIp();
+    entry.internalPort = static_cast<int32_t>(m_cascadeBridge->listeningPort());
+    entry.cascadeId = cascadeId;
+    if (entry.proto.media().tracks_size() == 0) {
+        auto* a = entry.proto.mutable_media()->add_tracks();
+        a->set_id(localStreamId + "-a0");
+        a->set_type("audio");
+        a->set_status("active");
+        a->mutable_format()->set_codec("opus_48000_2");
+        auto* v = entry.proto.mutable_media()->add_tracks();
+        v->set_id(localStreamId + "-v0");
+        v->set_type("video");
+        v->set_status("active");
+        v->mutable_format()->set_codec("vp8");
+    }
+
+    CascadeEntry cas;
+    cas.localStreamId = localStreamId;
+    cas.proto.set_id(cascadeId);
+    cas.proto.set_remoteconferenceaddress(request->remoteconferenceaddress());
+    cas.proto.set_remotestreamid(request->remotestreamid());
+    cas.proto.set_localstreamid(localStreamId);
+    cas.proto.set_status("active");
+
+    std::string roomId;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        roomId = m_roomId;
+        m_streams[localStreamId] = entry;
+        m_cascades[cascadeId] = cas;
+    }
+
+    owt::conference_agent::SignalingNotification notif;
+    notif.set_name("stream");
+    notif.set_room(roomId);
+    notif.set_data(json{
+        {"status", "add"},
+        {"id", localStreamId},
+        {"data", json::parse(streamToJson(entry.proto))},
+    }.dump());
+    broadcastNotification(notif);
+
+    *response = cas.proto;
+    return grpc::Status::OK;
+}
+
+grpc::Status ConferenceAgentService::StopCascade(
+    grpc::ServerContext* /*context*/,
+    const owt::IdRequest* request,
+    owt::SimpleReply* response)
+{
+    std::string localStreamId;
+    std::string roomId;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto it = m_cascades.find(request->id());
+        if (it == m_cascades.end()) {
+            return grpc::Status(grpc::StatusCode::NOT_FOUND, "Cascade session not found");
+        }
+        localStreamId = it->second.localStreamId;
+        roomId = m_roomId;
+        m_cascades.erase(it);
+        m_streams.erase(localStreamId);
+    }
+
+    m_cascadeBridge->stopPull(request->id());
+
+    owt::conference_agent::SignalingNotification notif;
+    notif.set_name("stream");
+    notif.set_room(roomId);
+    notif.set_data(json{
+        {"status", "remove"},
+        {"id", localStreamId},
+    }.dump());
+    broadcastNotification(notif);
+
+    response->set_message("ok");
+    return grpc::Status::OK;
+}
+
+grpc::Status ConferenceAgentService::GetCascades(
+    grpc::ServerContext* /*context*/,
+    const owt::Empty* /*request*/,
+    owt::conference_agent::CascadesReply* response)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    for (const auto& [id, cas] : m_cascades) {
+        (void)id;
+        *response->add_result() = cas.proto;
+    }
+    return grpc::Status::OK;
 }
 
 } // namespace owt_conference

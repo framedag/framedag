@@ -16,6 +16,9 @@ namespace {
 constexpr const char* kExtTransportCc =
     "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01";
 constexpr const char* kExtMid = "urn:ietf:params:rtp-hdrext:sdes:mid";
+constexpr const char* kExtRid = "urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id";
+constexpr const char* kExtAbsSendTime =
+    "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time";
 
 std::string toUpper(std::string s)
 {
@@ -54,7 +57,30 @@ bool isSupportedAudioCodec(const std::string& name)
 bool isSupportedVideoCodec(const std::string& name)
 {
     const std::string u = toUpper(name);
-    return u == "VP8" || u == "VP9" || u == "H264" || u == "H265" || u == "AV1";
+    return u == "VP8" || u == "VP9" || u == "H264" || u == "H265" || u == "HEVC" || u == "AV1";
+}
+
+SdpCodec makeDefaultVideoCodec(const std::string& name)
+{
+    const std::string u = toUpper(name);
+    const std::vector<std::string> fb = {"nack", "nack pli", "ccm fir", "goog-remb", "transport-cc"};
+    if (u == "VP8") {
+        return SdpCodec{96, "VP8", 90000, 0, "", fb};
+    }
+    if (u == "VP9") {
+        return SdpCodec{98, "VP9", 90000, 0, "profile-id=0", fb};
+    }
+    if (u == "H264") {
+        return SdpCodec{102, "H264", 90000, 0,
+                        "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f", fb};
+    }
+    if (u == "H265" || u == "HEVC") {
+        return SdpCodec{121, "H265", 90000, 0, "", fb};
+    }
+    if (u == "AV1") {
+        return SdpCodec{35, "AV1", 90000, 0, "level-idx=5;profile=0;tier=0", fb};
+    }
+    return SdpCodec{};
 }
 
 int findExtId(const std::vector<SdpExtmap>& extmaps, const char* uri)
@@ -290,6 +316,38 @@ std::optional<SdpSession> SdpEngine::parse(std::string_view sdp)
                             }
                         }
                     }
+                } else if (val.rfind("rid:", 0) == 0) {
+                    auto spacePos = val.find(' ');
+                    std::string rid = (spacePos != std::string::npos)
+                        ? val.substr(4, spacePos - 4)
+                        : val.substr(4);
+                    if (!rid.empty() &&
+                        std::find(cur->rids.begin(), cur->rids.end(), rid) == cur->rids.end()) {
+                        cur->rids.push_back(std::move(rid));
+                    }
+                    if (spacePos != std::string::npos && cur->simulcastDirection.empty()) {
+                        std::string dirToken = val.substr(spacePos + 1);
+                        if (dirToken.rfind("send", 0) == 0) {
+                            cur->simulcastDirection = "send";
+                        } else if (dirToken.rfind("recv", 0) == 0) {
+                            cur->simulcastDirection = "recv";
+                        }
+                    }
+                } else if (val.rfind("simulcast:", 0) == 0) {
+                    auto parts = split(val.substr(10), ' ');
+                    if (parts.size() >= 2 && (parts[0] == "send" || parts[0] == "recv")) {
+                        cur->simulcastDirection = parts[0];
+                        auto ridTokens = split(parts[1], ';');
+                        for (auto& token : ridTokens) {
+                            if (!token.empty() && token.front() == '~') {
+                                token.erase(token.begin());
+                            }
+                            if (!token.empty() &&
+                                std::find(cur->rids.begin(), cur->rids.end(), token) == cur->rids.end()) {
+                                cur->rids.push_back(std::move(token));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -376,6 +434,20 @@ std::string SdpEngine::serialize(const SdpSession& session)
                 oss << "a=ssrc:" << ssrc.ssrc << " msid:" << ssrc.msid << "\r\n";
             }
         }
+        if (!m.rids.empty()) {
+            const std::string scDir = m.simulcastDirection.empty() ? "recv" : m.simulcastDirection;
+            for (const auto& rid : m.rids) {
+                oss << "a=rid:" << rid << " " << scDir << "\r\n";
+            }
+            oss << "a=simulcast:" << scDir << " ";
+            for (size_t ri = 0; ri < m.rids.size(); ++ri) {
+                if (ri > 0) {
+                    oss << ";";
+                }
+                oss << m.rids[ri];
+            }
+            oss << "\r\n";
+        }
         for (const auto& cand : m.candidates) {
             oss << "a=" << cand << "\r\n";
         }
@@ -421,9 +493,16 @@ NegotiatedAnswer SdpEngine::negotiateAnswer(const SdpSession& remoteOffer,
             }
             if (rm.kind == MediaKind::Video && isSupportedVideoCodec(rc.name)) {
                 SdpCodec chosen = rc;
-                if (chosen.rtcpFb.empty()) {
-                    chosen.rtcpFb = {"nack", "nack pli", "ccm fir", "transport-cc"};
-                }
+                auto ensureFb = [&](const std::string& fb) {
+                    if (std::find(chosen.rtcpFb.begin(), chosen.rtcpFb.end(), fb) == chosen.rtcpFb.end()) {
+                        chosen.rtcpFb.push_back(fb);
+                    }
+                };
+                ensureFb("nack");
+                ensureFb("nack pli");
+                ensureFb("ccm fir");
+                ensureFb("goog-remb");
+                ensureFb("transport-cc");
                 am.codecs.push_back(std::move(chosen));
                 break;
             }
@@ -435,9 +514,15 @@ NegotiatedAnswer SdpEngine::negotiateAnswer(const SdpSession& remoteOffer,
         }
 
         for (const auto& ext : rm.extmaps) {
-            if (ext.uri == kExtMid || ext.uri == kExtTransportCc) {
+            if (ext.uri == kExtMid || ext.uri == kExtTransportCc ||
+                ext.uri == kExtRid || ext.uri == kExtAbsSendTime) {
                 am.extmaps.push_back(ext);
             }
+        }
+
+        if (rm.kind == MediaKind::Video && !rm.rids.empty()) {
+            am.rids = rm.rids;
+            am.simulcastDirection = (rm.simulcastDirection == "recv") ? "send" : "recv";
         }
 
         NegotiatedTrack nt;
@@ -451,6 +536,9 @@ NegotiatedAnswer SdpEngine::negotiateAnswer(const SdpSession& remoteOffer,
         }
         nt.transportCcExtId = findExtId(am.extmaps, kExtTransportCc);
         nt.midExtId = findExtId(am.extmaps, kExtMid);
+        nt.ridExtId = findExtId(am.extmaps, kExtRid);
+        nt.absSendTimeExtId = findExtId(am.extmaps, kExtAbsSendTime);
+        nt.rids = am.rids;
         if (!rm.ssrcs.empty()) {
             nt.remoteSsrc = rm.ssrcs.front().ssrc;
         }
@@ -506,15 +594,56 @@ GeneratedOffer SdpEngine::generateOffer(const LocalSdpParams& localParams)
         m.msid = t.msid.empty() ? ("owt-stream " + m.mid) : t.msid;
 
         m.extmaps.push_back(SdpExtmap{1, kExtMid});
+        int ridExtId = 0;
+        int absSendTimeExtId = 0;
         if (t.kind == MediaKind::Video) {
+            absSendTimeExtId = 2;
+            m.extmaps.push_back(SdpExtmap{absSendTimeExtId, kExtAbsSendTime});
             m.extmaps.push_back(SdpExtmap{3, kExtTransportCc});
-            SdpCodec vp8{96, "VP8", 90000, 0, "", {"nack", "nack pli", "ccm fir", "transport-cc"}};
-            SdpCodec h264{102, "H264", 90000, 0, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f", {"nack", "nack pli", "ccm fir", "transport-cc"}};
-            m.codecs = {vp8, h264};
+            if (!t.simulcastRids.empty()) {
+                ridExtId = 4;
+                m.extmaps.push_back(SdpExtmap{ridExtId, kExtRid});
+                m.rids = t.simulcastRids;
+                m.simulcastDirection = "send";
+            }
+
+            if (!t.preferredCodecs.empty()) {
+                for (const auto& name : t.preferredCodecs) {
+                    if (isSupportedVideoCodec(name)) {
+                        SdpCodec c = makeDefaultVideoCodec(name);
+                        if (c.payloadType >= 0) {
+                            m.codecs.push_back(std::move(c));
+                        }
+                    }
+                }
+            }
+            if (m.codecs.empty()) {
+                m.codecs = {
+                    makeDefaultVideoCodec("VP8"),
+                    makeDefaultVideoCodec("VP9"),
+                    makeDefaultVideoCodec("H264"),
+                    makeDefaultVideoCodec("H265"),
+                    makeDefaultVideoCodec("AV1"),
+                };
+            }
         } else {
-            SdpCodec opus{111, "opus", 48000, 2, "minptime=10;useinbandfec=1", {}};
-            SdpCodec pcmu{0, "PCMU", 8000, 1, "", {}};
-            m.codecs = {opus, pcmu};
+            if (!t.preferredCodecs.empty()) {
+                for (const auto& name : t.preferredCodecs) {
+                    const std::string u = toUpper(name);
+                    if (u == "OPUS") {
+                        m.codecs.push_back(SdpCodec{111, "opus", 48000, 2, "minptime=10;useinbandfec=1", {}});
+                    } else if (u == "PCMU") {
+                        m.codecs.push_back(SdpCodec{0, "PCMU", 8000, 1, "", {}});
+                    } else if (u == "PCMA") {
+                        m.codecs.push_back(SdpCodec{8, "PCMA", 8000, 1, "", {}});
+                    }
+                }
+            }
+            if (m.codecs.empty()) {
+                SdpCodec opus{111, "opus", 48000, 2, "minptime=10;useinbandfec=1", {}};
+                SdpCodec pcmu{0, "PCMU", 8000, 1, "", {}};
+                m.codecs = {opus, pcmu};
+            }
         }
 
         if (t.ssrc != 0) {
@@ -531,6 +660,9 @@ GeneratedOffer SdpEngine::generateOffer(const LocalSdpParams& localParams)
         nt.localSsrc = t.ssrc;
         nt.midExtId = 1;
         nt.transportCcExtId = (t.kind == MediaKind::Video) ? 3 : 0;
+        nt.ridExtId = ridExtId;
+        nt.absSendTimeExtId = absSendTimeExtId;
+        nt.rids = m.rids;
 
         result.offer.bundleMids.push_back(m.mid);
         result.offer.media.push_back(std::move(m));

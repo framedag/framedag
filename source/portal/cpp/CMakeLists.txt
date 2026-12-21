@@ -9,6 +9,7 @@ pkg_check_modules(GRPC REQUIRED IMPORTED_TARGET grpc++)
 add_library(owt_portal_lib STATIC
   PortalConfig.cpp
   PortalServer.cpp
+  WhipWhepHandler.cpp
 )
 
 target_include_directories(owt_portal_lib
@@ -20,6 +21,8 @@ target_link_libraries(owt_portal_lib
   PUBLIC
     owt_common
     owt_protos
+    owt_cluster_client
+    OpenSSL::SSL
     OpenSSL::Crypto
     nlohmann_json::nlohmann_json
     Boost::system

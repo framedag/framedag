@@ -25,4 +25,4 @@ target_link_libraries(owt_video_agent_lib
 )
 
 add_executable(owt_video_agent main.cpp)
-target_link_libraries(owt_video_agent PRIVATE owt_video_agent_lib)
+target_link_libraries(owt_video_agent PRIVATE owt_video_agent_lib owt_cluster_client)

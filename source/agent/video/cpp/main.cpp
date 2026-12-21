@@ -12,6 +12,9 @@
 
 #include <grpcpp/grpcpp.h>
 
+#include <ClusterWorkerClient.h>
+#include <Metrics.h>
+
 #include "VideoAgentConfig.h"
 #include "VideoAgentService.h"
 
@@ -30,6 +33,9 @@ void printUsage(const char* prog)
               << "  --config <path>       Path to agent.toml configuration file\n"
               << "  --ip <ip>             gRPC listen IP (default: 127.0.0.1)\n"
               << "  --grpc-port <port>    gRPC listen port (default: 50053)\n"
+              << "  --cluster <addr>      ClusterManager gRPC address (ip:port)\n"
+              << "  --worker-id <id>      Worker ID for cluster registration\n"
+              << "  --metrics-port <port> Optional Prometheus HTTP metrics port (default: 0)\n"
               << "  --internal-ip <ip>    Internal TCP advertise IP (default: 127.0.0.1)\n"
               << "  --min-port <port>     Internal TCP min port (default: 0)\n"
               << "  --max-port <port>     Internal TCP max port (default: 0)\n"
@@ -41,6 +47,9 @@ void printUsage(const char* prog)
 int main(int argc, char** argv)
 {
     owt_video::VideoAgentConfig cfg;
+    std::string clusterAddr;
+    std::string workerId = "video-1";
+    uint16_t metricsPort = 0;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -53,6 +62,12 @@ int main(int argc, char** argv)
             cfg.grpcIp = argv[++i];
         } else if (arg == "--grpc-port" && i + 1 < argc) {
             cfg.grpcPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+        } else if (arg == "--cluster" && i + 1 < argc) {
+            clusterAddr = argv[++i];
+        } else if (arg == "--worker-id" && i + 1 < argc) {
+            workerId = argv[++i];
+        } else if (arg == "--metrics-port" && i + 1 < argc) {
+            metricsPort = static_cast<uint16_t>(std::stoi(argv[++i]));
         } else if (arg == "--internal-ip" && i + 1 < argc) {
             cfg.internalIp = argv[++i];
         } else if (arg == "--min-port" && i + 1 < argc) {
@@ -82,11 +97,31 @@ int main(int argc, char** argv)
         return 1;
     }
 
+    std::unique_ptr<owt_base::MetricsHttpServer> metricsServer;
+    if (metricsPort > 0) {
+        metricsServer = std::make_unique<owt_base::MetricsHttpServer>(cfg.grpcIp, metricsPort);
+        metricsServer->start();
+    }
+
+    std::unique_ptr<owt_cluster::ClusterWorkerClient> workerClient;
+    if (!clusterAddr.empty()) {
+        owt_cluster::ClusterWorkerClient::Config wc;
+        wc.clusterManagerAddress = clusterAddr;
+        wc.workerId = workerId;
+        wc.purpose = "video";
+        wc.ip = cfg.grpcIp;
+        wc.grpcPort = cfg.grpcPort;
+        workerClient = std::make_unique<owt_cluster::ClusterWorkerClient>(std::move(wc));
+        workerClient->start();
+    }
+
     std::cout << "owt_video_agent listening on " << serverAddress << std::endl;
     while (!g_stopRequested.load(std::memory_order_acquire)) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 
+    if (workerClient) workerClient->stop();
+    if (metricsServer) metricsServer->stop();
     service.shutdown();
     server->Shutdown();
     return 0;

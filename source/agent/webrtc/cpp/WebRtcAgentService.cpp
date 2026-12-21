@@ -140,6 +140,11 @@ grpc::Status WebRtcAgentService::CreateTransport(grpc::ServerContext* /*context*
     cfg.maxPort = m_config.webrtcMaxPort;
     cfg.stunServer = m_config.stunServer;
     cfg.stunPort = m_config.stunPort;
+    cfg.turnServer = m_config.turnServer;
+    cfg.turnPort = m_config.turnPort;
+    cfg.turnUsername = m_config.turnUsername;
+    cfg.turnPassword = m_config.turnPassword;
+    cfg.turnTransport = m_config.turnTransport;
     cfg.includeLoopback = m_config.includeLoopback;
     cfg.cert = m_cert;
 

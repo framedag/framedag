@@ -5,9 +5,14 @@
 #include "ManagementApiServer.h"
 
 #include <cstdlib>
+#include <fstream>
+#include <sstream>
 #include <vector>
 
 #include <boost/beast/core.hpp>
+#include <boost/beast/ssl.hpp>
+
+#include <Metrics.h>
 
 #include "MAuth.h"
 
@@ -19,6 +24,7 @@ namespace {
 
 namespace beast = boost::beast;
 namespace http = beast::http;
+namespace ssl = boost::asio::ssl;
 using tcp = boost::asio::ip::tcp;
 using json = nlohmann::json;
 
@@ -65,6 +71,17 @@ int parseQueryInt(const std::string& query, const std::string& key, int defaultV
     return defaultVal;
 }
 
+std::optional<std::string> readTextFile(const std::string& path)
+{
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs.is_open()) {
+        return std::nullopt;
+    }
+    std::ostringstream oss;
+    oss << ifs.rdbuf();
+    return oss.str();
+}
+
 } // namespace
 
 class ManagementApiServer::HttpSession
@@ -108,6 +125,54 @@ private:
     ManagementApiServer* m_owner;
 };
 
+class ManagementApiServer::SslHttpSession
+    : public std::enable_shared_from_this<ManagementApiServer::SslHttpSession> {
+public:
+    SslHttpSession(tcp::socket socket, ssl::context& ctx, ManagementApiServer* owner)
+        : m_stream(std::move(socket), ctx)
+        , m_owner(owner)
+    {
+    }
+
+    void run()
+    {
+        m_stream.async_handshake(
+            ssl::stream_base::server,
+            [self = shared_from_this()](beast::error_code ec) {
+                if (ec) {
+                    return;
+                }
+                self->doRead();
+            });
+    }
+
+private:
+    void doRead()
+    {
+        m_req = {};
+        http::async_read(
+            m_stream, m_buffer, m_req,
+            [self = shared_from_this()](beast::error_code ec, std::size_t) {
+                if (ec) {
+                    return;
+                }
+                auto res = std::make_shared<HttpResponse>(self->m_owner->handleRequest(self->m_req));
+                res->keep_alive(false);
+                http::async_write(
+                    self->m_stream, *res,
+                    [self, res](beast::error_code, std::size_t) {
+                        self->m_stream.async_shutdown(
+                            [self](beast::error_code) {});
+                    });
+            });
+    }
+
+    beast::ssl_stream<beast::tcp_stream> m_stream;
+    beast::flat_buffer m_buffer;
+    HttpRequest m_req;
+    ManagementApiServer* m_owner;
+};
+
 ManagementApiServer::ManagementApiServer(ManagementApiConfig config)
     : m_config(std::move(config))
 {
@@ -132,6 +197,24 @@ bool ManagementApiServer::start()
     m_store.ensureDefaultService(
         m_config.defaultServiceId, m_config.defaultServiceId, m_config.defaultServiceKey);
 
+    if (!m_config.tlsCertFile.empty() && !m_config.tlsKeyFile.empty()) {
+        try {
+            auto ctx = std::make_unique<ssl::context>(ssl::context::tls_server);
+            ctx->set_options(ssl::context::default_workarounds |
+                             ssl::context::no_sslv2 |
+                             ssl::context::no_sslv3 |
+                             ssl::context::single_dh_use);
+            ctx->use_certificate_chain_file(m_config.tlsCertFile);
+            ctx->use_private_key_file(m_config.tlsKeyFile, ssl::context::pem);
+            m_sslCtx = std::move(ctx);
+        } catch (const std::exception& ex) {
+            ELOG_ERROR("Failed to configure HTTPS TLS context: %s", ex.what());
+            m_store.close();
+            m_running.store(false, std::memory_order_release);
+            return false;
+        }
+    }
+
     try {
         const auto addr = boost::asio::ip::make_address(m_config.httpIp);
         const tcp::endpoint ep(addr, m_config.httpPort);
@@ -145,14 +228,20 @@ bool ManagementApiServer::start()
         ELOG_ERROR("Failed to bind Management API HTTP server %s:%u: %s",
                    m_config.httpIp.c_str(), m_config.httpPort, ex.what());
         m_acceptor.reset();
+        m_sslCtx.reset();
+        m_store.close();
         m_running.store(false, std::memory_order_release);
         return false;
     }
 
     doAccept();
     m_ioThread = std::thread([this] { m_ioc.run(); });
-    ELOG_INFO("ManagementApiServer listening on http://%s:%u (db=%s)",
-              m_config.httpIp.c_str(), listeningPort(), m_config.dbPath.c_str());
+    ELOG_INFO("ManagementApiServer listening on %s://%s:%u (db=%s, demo=%s)",
+              m_sslCtx ? "https" : "http",
+              m_config.httpIp.c_str(),
+              listeningPort(),
+              m_config.dbPath.c_str(),
+              m_config.demoDir.c_str());
     return true;
 }
 
@@ -170,6 +259,7 @@ void ManagementApiServer::stop()
         m_ioThread.join();
     }
     m_acceptor.reset();
+    m_sslCtx.reset();
     m_store.close();
 }
 
@@ -180,7 +270,11 @@ void ManagementApiServer::doAccept()
     }
     m_acceptor->async_accept([this](boost::system::error_code ec, tcp::socket socket) {
         if (!ec) {
-            std::make_shared<HttpSession>(std::move(socket), this)->run();
+            if (m_sslCtx) {
+                std::make_shared<SslHttpSession>(std::move(socket), *m_sslCtx, this)->run();
+            } else {
+                std::make_shared<HttpSession>(std::move(socket), this)->run();
+            }
         }
         if (m_running.load(std::memory_order_acquire)) {
             doAccept();
@@ -188,11 +282,19 @@ void ManagementApiServer::doAccept()
     });
 }
 
+void ManagementApiServer::applyCorsHeaders(HttpResponse& res)
+{
+    res.set(http::field::access_control_allow_origin, "*");
+    res.set(http::field::access_control_allow_methods, "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+    res.set(http::field::access_control_allow_headers, "Content-Type, Authorization");
+}
+
 ManagementApiServer::HttpResponse ManagementApiServer::jsonResponse(
     http::status status, const json& body, unsigned version)
 {
     HttpResponse res{status, version};
     res.set(http::field::content_type, "application/json");
+    applyCorsHeaders(res);
     res.body() = body.dump();
     res.prepare_payload();
     return res;
@@ -203,6 +305,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::textResponse(
 {
     HttpResponse res{status, version};
     res.set(http::field::content_type, contentType);
+    applyCorsHeaders(res);
     res.body() = body;
     res.prepare_payload();
     return res;
@@ -213,6 +316,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::authErrorResponse(unsigne
     HttpResponse res{http::status::unauthorized, version};
     res.set(http::field::www_authenticate, "MAuth realm=\"http://marte3.dit.upm.es\"");
     res.set(http::field::content_type, "application/json");
+    applyCorsHeaders(res);
     res.body() = json{{"error", {{"code", 1101}, {"message", "Authentication failed"}}}}.dump();
     res.prepare_payload();
     return res;
@@ -398,6 +502,42 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
     std::string query;
     const auto parts = splitPath(std::string(req.target()), query);
 
+    owt_base::MetricsRegistry::instance().incrementCounter(
+        "owt_mgmt_http_requests_total", 1.0, "Total HTTP requests handled by owt_management_api");
+
+    // CORS preflight for browser clients
+    if (method == http::verb::options) {
+        HttpResponse res{http::status::no_content, ver};
+        applyCorsHeaders(res);
+        res.prepare_payload();
+        return res;
+    }
+
+    // Optional single-file browser demo serving
+    if (method == http::verb::get && !m_config.demoDir.empty() &&
+        (parts.empty() || (parts.size() == 1 && (parts[0] == "index.html" || parts[0] == "demo")))) {
+        if (std::string(req.target()).find("..") != std::string::npos) {
+            return jsonResponse(http::status::forbidden, json{{"error", "forbidden"}}, ver);
+        }
+        std::string demoPath = m_config.demoDir;
+        if (!demoPath.empty() && demoPath.back() != '/') {
+            demoPath.push_back('/');
+        }
+        demoPath += "index.html";
+        if (auto html = readTextFile(demoPath)) {
+            return textResponse(http::status::ok, *html, ver, "text/html; charset=utf-8");
+        }
+        return jsonResponse(http::status::not_found, json{{"error", "demo index.html not found"}}, ver);
+    }
+
+    // Public Prometheus metrics
+    if (method == http::verb::get && parts.size() == 1 && parts[0] == "metrics") {
+        return textResponse(http::status::ok,
+                            owt_base::MetricsRegistry::instance().renderPrometheus(),
+                            ver,
+                            "text/plain; version=0.0.4; charset=utf-8");
+    }
+
     // Public health check
     if (method == http::verb::get && parts.size() == 1 && parts[0] == "health") {
         return jsonResponse(http::status::ok, json{{"status", "ok"}}, ver);
@@ -422,6 +562,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             return jsonResponse(http::status::unauthorized,
                                 json{{"error", "token expired or already used"}}, ver);
         }
+        owt_base::MetricsRegistry::instance().incrementCounter(
+            "owt_mgmt_tokens_verified_total", 1.0, "Total tokens verified and consumed");
         return jsonResponse(http::status::ok,
                             json{{"tokenId", rec->id},
                                  {"service", rec->serviceId},
@@ -436,6 +578,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
     // All /v1/services and /v1/rooms endpoints require MAuth.
     auto service = authenticate(req);
     if (!service) {
+        owt_base::MetricsRegistry::instance().incrementCounter(
+            "owt_mgmt_auth_failures_total", 1.0, "Total MAuth authentication failures");
         return authErrorResponse(ver);
     }
 
@@ -507,6 +651,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 return jsonResponse(http::status::internal_server_error,
                                     json{{"error", "Create room failed"}}, ver);
             }
+            owt_base::MetricsRegistry::instance().incrementCounter(
+                "owt_mgmt_rooms_created_total", 1.0, "Total rooms created");
             return jsonResponse(http::status::ok, *room, ver);
         }
 
@@ -600,6 +746,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             }
             const std::string signedTok =
                 createSignedToken(*tokId, host, secure, m_config.tokenSigningKey);
+            owt_base::MetricsRegistry::instance().incrementCounter(
+                "owt_mgmt_tokens_issued_total", 1.0, "Total room access tokens issued");
             return textResponse(http::status::ok, signedTok, ver);
         }
 
@@ -755,6 +903,244 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     }
                     return textResponse(http::status::ok, "Stream deleted", ver);
                 }
+            }
+        }
+        // /v1/rooms/:room/recordings[/:id]
+        if (parts.size() >= 4 && (parts[3] == "recordings" || parts[3] == "streaming-outs" || parts[3] == "analytics")) {
+            const std::string ep = resolveConferenceEndpoint(roomId, true);
+            if (ep.empty()) {
+                return jsonResponse(http::status::service_unavailable,
+                                    json{{"error", "Conference agent unavailable"}}, ver);
+            }
+            auto stub = conferenceStub(ep);
+            const std::string subType = (parts[3] == "recordings") ? "recording"
+                                        : (parts[3] == "streaming-outs" ? "streaming" : "analytics");
+
+            if (parts.size() == 4 && method == http::verb::get) {
+                grpc::ClientContext ctx;
+                owt::conference_agent::TypeRequest greq;
+                greq.set_type(subType);
+                owt::conference_agent::SubscriptionsReply rep;
+                auto st = stub->GetSubscriptions(&ctx, greq, &rep);
+                if (!st.ok()) {
+                    return jsonResponse(http::status::internal_server_error,
+                                        json{{"error", st.error_message()}}, ver);
+                }
+                json arr = json::array();
+                for (const auto& s : rep.result()) {
+                    json item = {{"id", s.id()}};
+                    if (s.has_storage()) item["storage"] = s.storage();
+                    if (s.has_url()) item["url"] = s.url();
+                    if (s.has_analytics()) item["analytics"] = s.analytics();
+                    arr.push_back(std::move(item));
+                }
+                return jsonResponse(http::status::ok, arr, ver);
+            }
+            if (parts.size() == 4 && method == http::verb::post) {
+                auto body = json::parse(req.body(), nullptr, false);
+                if (body.is_discarded() || !body.is_object()) {
+                    return jsonResponse(http::status::bad_request, json{{"error", "Invalid JSON"}}, ver);
+                }
+                grpc::ClientContext ctx;
+                owt::conference_agent::ServerSubRequest greq;
+                greq.set_roomid(roomId);
+                auto* info = greq.mutable_subinfo();
+                info->set_type(subType);
+                if (body.contains("media") && body["media"].is_object()) {
+                    const auto& m = body["media"];
+                    if (m.contains("audio") && m["audio"].is_object()) {
+                        info->mutable_media()->mutable_audio()->set_from(m["audio"].value("from", ""));
+                    }
+                    if (m.contains("video") && m["video"].is_object()) {
+                        info->mutable_media()->mutable_video()->set_from(m["video"].value("from", ""));
+                    }
+                }
+                if (body.contains("url") && body["url"].is_string()) {
+                    info->mutable_connection()->set_url(body["url"].get<std::string>());
+                }
+                if (body.contains("container") && body["container"].is_string()) {
+                    info->mutable_connection()->set_container(body["container"].get<std::string>());
+                }
+                if (body.contains("algorithm") && body["algorithm"].is_string()) {
+                    info->mutable_connection()->set_protocol(body["algorithm"].get<std::string>());
+                } else if (body.contains("protocol") && body["protocol"].is_string()) {
+                    info->mutable_connection()->set_protocol(body["protocol"].get<std::string>());
+                }
+                owt::conference_agent::Subscription rep;
+                auto st = stub->AddServerSideSubscription(&ctx, greq, &rep);
+                if (!st.ok()) {
+                    return jsonResponse(http::status::internal_server_error,
+                                        json{{"error", st.error_message()}}, ver);
+                }
+                json item = {{"id", rep.id()}, {"type", subType}};
+                if (rep.has_storage()) item["storage"] = rep.storage();
+                if (rep.has_url()) item["url"] = rep.url();
+                if (rep.has_analytics()) item["analytics"] = rep.analytics();
+                return jsonResponse(http::status::ok, item, ver);
+            }
+            if (parts.size() == 5 && method == http::verb::delete_) {
+                grpc::ClientContext ctx;
+                owt::conference_agent::TypeRequest greq;
+                greq.set_type(subType);
+                greq.set_id(parts[4]);
+                owt::conference_agent::JoinReply rep;
+                auto st = stub->DeleteSubscription(&ctx, greq, &rep);
+                if (!st.ok()) {
+                    return jsonResponse(http::status::internal_server_error,
+                                        json{{"error", st.error_message()}}, ver);
+                }
+                return textResponse(http::status::ok, "Subscription deleted", ver);
+            }
+        }
+
+        // /v1/rooms/:room/streaming-ins
+        if (parts.size() == 4 && parts[3] == "streaming-ins" && method == http::verb::post) {
+            const std::string ep = resolveConferenceEndpoint(roomId, true);
+            if (ep.empty()) {
+                return jsonResponse(http::status::service_unavailable,
+                                    json{{"error", "Conference agent unavailable"}}, ver);
+            }
+            auto body = json::parse(req.body(), nullptr, false);
+            if (body.is_discarded() || !body.is_object() || !body.contains("url")) {
+                return jsonResponse(http::status::bad_request, json{{"error", "url required"}}, ver);
+            }
+            grpc::ClientContext ctx;
+            owt::conference_agent::StreamingInRequest greq;
+            greq.set_roomid(roomId);
+            greq.mutable_pubinfo()->set_type("streaming");
+            greq.mutable_pubinfo()->mutable_connection()->set_url(body["url"].get<std::string>());
+            if (body.contains("transportProtocol") && body["transportProtocol"].is_string()) {
+                greq.mutable_pubinfo()->mutable_connection()->set_transportprotocol(
+                    body["transportProtocol"].get<std::string>());
+            }
+            greq.mutable_pubinfo()->mutable_media()->mutable_audio()->set_codec("opus_48000_2");
+            greq.mutable_pubinfo()->mutable_media()->mutable_video()->set_codec("h264");
+            owt::conference_agent::Stream rep;
+            auto st = conferenceStub(ep)->AddStreamingIn(&ctx, greq, &rep);
+            if (!st.ok()) {
+                return jsonResponse(http::status::internal_server_error,
+                                    json{{"error", st.error_message()}}, ver);
+            }
+            return jsonResponse(http::status::ok, streamToJson(rep), ver);
+        }
+
+        // /v1/rooms/:room/sipcalls[/:id]
+        if (parts.size() >= 4 && parts[3] == "sipcalls") {
+            const std::string ep = resolveConferenceEndpoint(roomId, true);
+            if (ep.empty()) {
+                return jsonResponse(http::status::service_unavailable,
+                                    json{{"error", "Conference agent unavailable"}}, ver);
+            }
+            auto stub = conferenceStub(ep);
+            if (parts.size() == 4 && method == http::verb::get) {
+                grpc::ClientContext ctx;
+                owt::conference_agent::SipCallsReply rep;
+                auto st = stub->GetSipCalls(&ctx, owt::Empty{}, &rep);
+                if (!st.ok()) {
+                    return jsonResponse(http::status::internal_server_error,
+                                        json{{"error", st.error_message()}}, ver);
+                }
+                json arr = json::array();
+                for (const auto& c : rep.result()) {
+                    arr.push_back({{"id", c.id()}, {"peer", c.peer()}, {"type", c.type()}, {"input", c.input()}});
+                }
+                return jsonResponse(http::status::ok, arr, ver);
+            }
+            if (parts.size() == 4 && method == http::verb::post) {
+                auto body = json::parse(req.body(), nullptr, false);
+                if (body.is_discarded() || !body.is_object() || !body.contains("peer")) {
+                    return jsonResponse(http::status::bad_request, json{{"error", "peer required"}}, ver);
+                }
+                grpc::ClientContext ctx;
+                owt::conference_agent::MakeSipCallRequest greq;
+                greq.set_peer(body["peer"].get<std::string>());
+                greq.mutable_mediain()->set_audio(true);
+                greq.mutable_mediain()->set_video(true);
+                owt::conference_agent::SipCall rep;
+                auto st = stub->makeSipCall(&ctx, greq, &rep);
+                if (!st.ok()) {
+                    return jsonResponse(http::status::internal_server_error,
+                                        json{{"error", st.error_message()}}, ver);
+                }
+                return jsonResponse(http::status::ok,
+                                    json{{"id", rep.id()}, {"peer", rep.peer()}, {"type", rep.type()}, {"input", rep.input()}}, ver);
+            }
+            if (parts.size() == 5 && method == http::verb::delete_) {
+                grpc::ClientContext ctx;
+                owt::IdRequest greq;
+                greq.set_id(parts[4]);
+                owt::SimpleReply rep;
+                auto st = stub->endSipCall(&ctx, greq, &rep);
+                if (!st.ok()) {
+                    return jsonResponse(http::status::internal_server_error,
+                                        json{{"error", st.error_message()}}, ver);
+                }
+                return textResponse(http::status::ok, "SIP call ended", ver);
+            }
+        }
+
+        // /v1/rooms/:room/cascades[/:id]
+        if (parts.size() >= 4 && parts[3] == "cascades") {
+            const std::string ep = resolveConferenceEndpoint(roomId, true);
+            if (ep.empty()) {
+                return jsonResponse(http::status::service_unavailable,
+                                    json{{"error", "Conference agent unavailable"}}, ver);
+            }
+            auto stub = conferenceStub(ep);
+            if (parts.size() == 4 && method == http::verb::get) {
+                grpc::ClientContext ctx;
+                owt::conference_agent::CascadesReply rep;
+                auto st = stub->GetCascades(&ctx, owt::Empty{}, &rep);
+                if (!st.ok()) {
+                    return jsonResponse(http::status::internal_server_error,
+                                        json{{"error", st.error_message()}}, ver);
+                }
+                json arr = json::array();
+                for (const auto& c : rep.result()) {
+                    arr.push_back({{"id", c.id()},
+                                   {"remoteConferenceAddress", c.remoteconferenceaddress()},
+                                   {"remoteStreamId", c.remotestreamid()},
+                                   {"localStreamId", c.localstreamid()},
+                                   {"status", c.status()}});
+                }
+                return jsonResponse(http::status::ok, arr, ver);
+            }
+            if (parts.size() == 4 && method == http::verb::post) {
+                auto body = json::parse(req.body(), nullptr, false);
+                if (body.is_discarded() || !body.is_object()) {
+                    return jsonResponse(http::status::bad_request, json{{"error", "Invalid JSON"}}, ver);
+                }
+                grpc::ClientContext ctx;
+                owt::conference_agent::CascadeRequest greq;
+                greq.set_remoteconferenceaddress(body.value("remoteConferenceAddress", ""));
+                greq.set_remoteroomid(body.value("remoteRoomId", roomId));
+                greq.set_remotestreamid(body.value("remoteStreamId", ""));
+                greq.set_usetls(body.value("useTls", false));
+                greq.set_tlscafile(body.value("tlsCaFile", ""));
+                owt::conference_agent::CascadeInfo rep;
+                auto st = stub->StartCascade(&ctx, greq, &rep);
+                if (!st.ok()) {
+                    return jsonResponse(http::status::internal_server_error,
+                                        json{{"error", st.error_message()}}, ver);
+                }
+                return jsonResponse(http::status::ok,
+                                    json{{"id", rep.id()},
+                                         {"remoteConferenceAddress", rep.remoteconferenceaddress()},
+                                         {"remoteStreamId", rep.remotestreamid()},
+                                         {"localStreamId", rep.localstreamid()},
+                                         {"status", rep.status()}}, ver);
+            }
+            if (parts.size() == 5 && method == http::verb::delete_) {
+                grpc::ClientContext ctx;
+                owt::IdRequest greq;
+                greq.set_id(parts[4]);
+                owt::SimpleReply rep;
+                auto st = stub->StopCascade(&ctx, greq, &rep);
+                if (!st.ok()) {
+                    return jsonResponse(http::status::internal_server_error,
+                                        json{{"error", st.error_message()}}, ver);
+                }
+                return textResponse(http::status::ok, "Cascade stopped", ver);
             }
         }
     }

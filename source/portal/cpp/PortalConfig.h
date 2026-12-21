@@ -21,6 +21,9 @@ struct PortalConfig {
     std::string tokenSigningKey = "owt-cpp20-token-signing-key";
     std::string reconnectionTicketKey = "owt-cpp20-reconnect-key";
     int reconnectionTicketLifetimeSec = 60;
+    std::string tlsCertFile;
+    std::string tlsKeyFile;
+    bool managementApiTls = false;
 
     static PortalConfig loadFromToml(const std::string& path);
 };

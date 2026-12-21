@@ -1,0 +1,235 @@
+// Copyright (C) <2026> OWT C++20 Refactor
+//
+// SPDX-License-Identifier: Apache-2.0
+
+#include <chrono>
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <thread>
+
+#include <gtest/gtest.h>
+#include <grpcpp/grpcpp.h>
+
+extern "C" {
+#include <libavformat/avformat.h>
+}
+
+#include <ConferenceAgentService.h>
+#include <FFmpegFrameEncoder.h>
+#include <I420Buffer.h>
+#include <RecordingAgentService.h>
+#include <internal/InternalServer.h>
+
+using namespace owt_base;
+
+namespace {
+
+class DummyServerListener final : public InternalServer::Listener {
+public:
+    void onConnected(const std::string&) override {}
+    void onDisconnected(const std::string&) override {}
+};
+
+class RelaySource final : public FrameSource, public FrameDestination {
+public:
+    void onFrame(const Frame& f) override { deliverFrame(f); }
+};
+
+std::shared_ptr<I420Buffer> makePattern(int w, int h, uint8_t seed)
+{
+    auto buf = I420Buffer::Create(w, h);
+    for (int y = 0; y < h; ++y) {
+        std::memset(buf->MutableDataY() + y * buf->StrideY(),
+                    static_cast<uint8_t>((y + seed) & 0xFF), static_cast<size_t>(w));
+    }
+    for (int y = 0; y < h / 2; ++y) {
+        std::memset(buf->MutableDataU() + y * buf->StrideU(), 128, static_cast<size_t>(w / 2));
+        std::memset(buf->MutableDataV() + y * buf->StrideV(), 128, static_cast<size_t>(w / 2));
+    }
+    return buf;
+}
+
+std::string startGrpcServer(grpc::Service* svc, std::unique_ptr<grpc::Server>& outServer)
+{
+    int port = 0;
+    grpc::ServerBuilder builder;
+    builder.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &port);
+    builder.RegisterService(svc);
+    outServer = builder.BuildAndStart();
+    return "127.0.0.1:" + std::to_string(port);
+}
+
+bool verifyMediaFile(const std::string& path, AVCodecID expectedVideo, AVCodecID expectedAudio)
+{
+    AVFormatContext* ctx = nullptr;
+    if (avformat_open_input(&ctx, path.c_str(), nullptr, nullptr) < 0) {
+        return false;
+    }
+    if (avformat_find_stream_info(ctx, nullptr) < 0) {
+        avformat_close_input(&ctx);
+        return false;
+    }
+    bool foundV = (expectedVideo == AV_CODEC_ID_NONE);
+    bool foundA = (expectedAudio == AV_CODEC_ID_NONE);
+    for (unsigned i = 0; i < ctx->nb_streams; ++i) {
+        const auto id = ctx->streams[i]->codecpar->codec_id;
+        if (id == expectedVideo) foundV = true;
+        if (id == expectedAudio) foundA = true;
+    }
+    AVPacket* pkt = av_packet_alloc();
+    int count = 0;
+    while (av_read_frame(ctx, pkt) >= 0) {
+        ++count;
+        av_packet_unref(pkt);
+    }
+    av_packet_free(&pkt);
+    avformat_close_input(&ctx);
+    return foundV && foundA && count > 0;
+}
+
+} // namespace
+
+TEST(RecordingAgentTest, RecordsMkvAndMp4ViaGrpcAndConferenceOrchestration)
+{
+    DummyServerListener srvListener;
+    InternalServer mediaServer("tcp", 0, 0, &srvListener);
+    ASSERT_GT(mediaServer.getListeningPort(), 0u);
+
+    RelaySource vp8Src;
+    RelaySource h264Src;
+    mediaServer.addSource("stream_vp8", &vp8Src);
+    mediaServer.addSource("stream_h264", &h264Src);
+
+    owt_recording::RecordingAgentConfig recCfg;
+    recCfg.defaultOutputDir = "/tmp/owt_test_rec_dir";
+    owt_recording::RecordingAgentService recSvc(recCfg);
+    std::unique_ptr<grpc::Server> recServer;
+    const std::string recAddr = startGrpcServer(&recSvc, recServer);
+    auto recStub = owt::recording_agent::RecordingAgent::NewStub(
+        grpc::CreateChannel(recAddr, grpc::InsecureChannelCredentials()));
+
+    // 1. Direct gRPC recording: VP8 + Opus -> MKV
+    const std::string mkvPath = "/tmp/owt_ext_rec_test.mkv";
+    std::remove(mkvPath.c_str());
+    {
+        grpc::ClientContext ctx;
+        owt::recording_agent::StartRecordingRequest req;
+        req.set_id("rec_mkv_1");
+        req.set_container("mkv");
+        req.set_outputpath(mkvPath);
+        req.mutable_audiosource()->set_id("stream_vp8");
+        req.mutable_audiosource()->set_ip("127.0.0.1");
+        req.mutable_audiosource()->set_port(static_cast<int32_t>(mediaServer.getListeningPort()));
+        req.mutable_videosource()->set_id("stream_vp8");
+        req.mutable_videosource()->set_ip("127.0.0.1");
+        req.mutable_videosource()->set_port(static_cast<int32_t>(mediaServer.getListeningPort()));
+        owt::recording_agent::RecordingInfo rep;
+        ASSERT_TRUE(recStub->StartRecording(&ctx, req, &rep).ok());
+        EXPECT_EQ(rep.status(), "recording");
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+        FFmpegFrameEncoder enc(FRAME_FORMAT_VP8);
+        const int32_t sid = enc.generateStream(160, 120, 15, 250, 1, &vp8Src);
+        ASSERT_GT(sid, 0);
+        const uint8_t opusDummy[3] = {0xF8, 0xFF, 0xFE};
+        for (int i = 0; i < 6; ++i) {
+            auto buf = makePattern(160, 120, static_cast<uint8_t>(i * 17));
+            RawVideoFrame raw{buf, static_cast<uint32_t>(i * 6000 + 90000)};
+            Frame vf{};
+            vf.format = FRAME_FORMAT_I420;
+            vf.payload = reinterpret_cast<uint8_t*>(&raw);
+            vf.timeStamp = raw.timestamp;
+            vf.additionalInfo.video.width = 160;
+            vf.additionalInfo.video.height = 120;
+            enc.onFrame(vf);
+
+            Frame af{};
+            af.format = FRAME_FORMAT_OPUS;
+            af.payload = const_cast<uint8_t*>(opusDummy);
+            af.length = sizeof(opusDummy);
+            af.timeStamp = static_cast<uint32_t>(i * 960);
+            af.additionalInfo.audio.sampleRate = 48000;
+            af.additionalInfo.audio.channels = 2;
+            vp8Src.onFrame(af);
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        }
+        enc.degenerateStream(sid);
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+        grpc::ClientContext sctx;
+        owt::IdRequest sreq;
+        sreq.set_id("rec_mkv_1");
+        owt::recording_agent::RecordingInfo srep;
+        ASSERT_TRUE(recStub->StopRecording(&sctx, sreq, &srep).ok());
+        EXPECT_EQ(srep.status(), "stopped");
+        EXPECT_GT(srep.videoframes(), 0u);
+        EXPECT_GT(srep.audioframes(), 0u);
+    }
+    EXPECT_TRUE(verifyMediaFile(mkvPath, AV_CODEC_ID_VP8, AV_CODEC_ID_OPUS));
+    std::remove(mkvPath.c_str());
+
+    // 2. Orchestrated via ConferenceAgent::AddServerSideSubscription("recording") -> fMP4 (H.264)
+    owt_conference::ConferenceAgentConfig confCfg;
+    confCfg.recordingAgentAddress = recAddr;
+    confCfg.defaultMixViews.clear();
+    owt_conference::ConferenceAgentService confSvc(confCfg);
+    confSvc.registerExternalStreamForCascade(
+        "stream_h264", "127.0.0.1", static_cast<int32_t>(mediaServer.getListeningPort()), false, true);
+    std::unique_ptr<grpc::Server> confServer;
+    const std::string confAddr = startGrpcServer(&confSvc, confServer);
+    auto confStub = owt::conference_agent::ConferenceAgent::NewStub(
+        grpc::CreateChannel(confAddr, grpc::InsecureChannelCredentials()));
+
+    const std::string mp4Path = "/tmp/owt_ext_rec_conf.mp4";
+    std::remove(mp4Path.c_str());
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::ServerSubRequest req;
+        req.set_roomid("room-rec");
+        auto* info = req.mutable_subinfo();
+        info->set_type("recording");
+        info->mutable_media()->mutable_video()->set_from("stream_h264");
+        info->mutable_connection()->set_container("mp4");
+        info->mutable_connection()->set_url(mp4Path);
+        owt::conference_agent::Subscription sub;
+        ASSERT_TRUE(confStub->AddServerSideSubscription(&ctx, req, &sub).ok());
+        ASSERT_FALSE(sub.id().empty());
+        EXPECT_EQ(sub.storage(), mp4Path);
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+        FFmpegFrameEncoder enc(FRAME_FORMAT_H264);
+        const int32_t sid = enc.generateStream(160, 120, 15, 300, 1, &h264Src);
+        ASSERT_GT(sid, 0);
+        for (int i = 0; i < 6; ++i) {
+            auto buf = makePattern(160, 120, static_cast<uint8_t>(i * 23));
+            RawVideoFrame raw{buf, static_cast<uint32_t>(i * 6000 + 90000)};
+            Frame vf{};
+            vf.format = FRAME_FORMAT_I420;
+            vf.payload = reinterpret_cast<uint8_t*>(&raw);
+            vf.timeStamp = raw.timestamp;
+            vf.additionalInfo.video.width = 160;
+            vf.additionalInfo.video.height = 120;
+            enc.onFrame(vf);
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        }
+        enc.degenerateStream(sid);
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+        grpc::ClientContext dctx;
+        owt::conference_agent::TypeRequest dreq;
+        dreq.set_type("recording");
+        dreq.set_id(sub.id());
+        owt::conference_agent::JoinReply drep;
+        ASSERT_TRUE(confStub->DeleteSubscription(&dctx, dreq, &drep).ok());
+    }
+    EXPECT_TRUE(verifyMediaFile(mp4Path, AV_CODEC_ID_H264, AV_CODEC_ID_NONE));
+    std::remove(mp4Path.c_str());
+
+    confSvc.shutdown();
+    confServer->Shutdown();
+    recSvc.shutdown();
+    recServer->Shutdown();
+}
