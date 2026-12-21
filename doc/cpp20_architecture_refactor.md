@@ -131,6 +131,9 @@ flowchart TB
   - 在 `source/agent/webrtc/cpp/` 实现去 Licode/Node.js 的纯 C++20 栈：`DtlsSrtpTransport`（OpenSSL 3 DTLS 1.2 + ECDSA P-256 指纹校验 + `libsrtp2`）、`IceTransport`（`libnice` + 共享 GLib `GMainLoop`）、`SdpEngine`（Unified Plan 解析/协商/序列化）、`WebRtcTransport`（动态 PT 映射 + WebRTC M161 `rtc_adapter` 媒体桥接）。
   - 实现 `WebRtcAgentService`（全部 12 个 `owt.webrtc_agent.WebRTCAgent` gRPC 接口与流式通知）、`WebRtcAgentConfig`（`toml++`）与独立可执行文件 `owt_webrtc_agent`。
   - 通过 `tests/webrtc/` 5 个测试套验证 SDP、DTLS-SRTP、Internal TCP、真实 UDP/ICE/DTLS/SRTP/VP8/Opus 端到端回环与 gRPC 全生命周期。
-- **Phase 3（MCU 媒体处理）**：实现 `audio_agent`（原生 PCM 混音、`libopus`/FFmpeg 编解码）与 `video_agent`（软件合屏 `SoftVideoCompositor`、FFmpeg 6 转码），以及内部 TCP/SCTP 媒体转发。
+- **Phase 3（MCU 媒体处理 — 当前已落地）**：
+  - 在 `source/agent/audio/cpp/` 实现纯 C++20 `audio_agent`：`AudioCodec`（`libopus` + G.711 PCMU/PCMA + PCM + FFmpeg 6 `AVChannelLayout`/`swr_alloc_set_opts2` 回退）、`AudioMixerEngine`（20ms 混音线程、基于 `ownerId` 的回声消除 mix-minus、VAD 能量检测）、`AudioAgentConfig`（`toml++`）、`AudioAgentService`（全部 17 个 `owt.audio_agent.AudioAgent` gRPC 接口与 `onAudioActiveness` 流式通知）及独立可执行文件 `owt_audio_agent`。
+  - 在 `source/agent/video/cpp/` 实现纯 C++20 `video_agent`：`VideoLayoutEngine`（动态网格、模板、区域切换与 `setPrimary`）、`SoftVideoCompositor`（纯 C++20 + `I420Buffer` + `libyuv::I420Scale`，零 WebRTC/Boost 依赖，支持 Crop/Letterbox 与偶数对齐）、`VideoMixerEngine`（FFmpeg 6 解码/合屏/编码、`OutputFeedbackProxy` 关键帧与码率反馈透传）、`VideoAgentConfig`、`VideoAgentService`（全部 20 个 `owt.video_agent.VideoAgent` gRPC 接口与 `onVideoLayoutChange` 流式通知）及独立可执行文件 `owt_video_agent`。
+  - 通过 `tests/mcu/` 5 个测试套验证 Opus/G.711 编解码、mix-minus 与 VAD、视频合屏色块与 VP8 闭环、Audio/Video gRPC 生命周期及三代理（Audio + Video + WebRTC）跨进程内部 TCP 媒体转发（全部 14/14 测试通过）。
 - **Phase 4（控制面服务）**：实现 `cluster_manager`、`conference_agent`、`management_api`（HTTP REST + SQLite/MongoDB）。
 - **Phase 5（信令网关与清理）**：实现 `portal`（WebSocket + OWT JSON 协议）、端到端 SFU+MCU 浏览器集成测试、容器化/systemd 打包，并清理全部遗留 JS、`node-gyp` 与旧版补丁。
