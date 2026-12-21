@@ -5,12 +5,18 @@
 #ifndef JobTimer_h
 #define JobTimer_h
 
-#include <boost/asio.hpp>
-#include <boost/scoped_ptr.hpp>
-#include <boost/thread.hpp>
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <mutex>
+#include <set>
+
+#include <boost/asio/steady_timer.hpp>
+#include <boost/system/error_code.hpp>
 
 class JobTimerListener {
 public:
+    virtual ~JobTimerListener() = default;
     virtual void onTimeout() = 0;
 };
 
@@ -23,33 +29,35 @@ public:
     void stop();
 
 private:
+    void scheduleNext();
     void onTimeout(const boost::system::error_code& ec);
     void handleJob();
 
 private:
     std::atomic<bool> m_isClosing;
-    bool m_isRunning;
+    std::atomic<bool> m_isRunning;
 
-    unsigned int m_interval;
+    std::chrono::milliseconds m_interval;
     JobTimerListener* m_listener;
 
-    boost::scoped_ptr<boost::asio::deadline_timer> m_timer;
+    std::unique_ptr<boost::asio::steady_timer> m_timer;
+    std::mutex m_timerMutex;
 };
 
 class SharedJobTimer : public JobTimerListener {
 public:
-    SharedJobTimer(unsigned int frequency);
-    ~SharedJobTimer();
+    explicit SharedJobTimer(unsigned int frequency);
+    ~SharedJobTimer() override;
 
     static std::shared_ptr<SharedJobTimer> GetSharedFrequencyTimer(unsigned int frequency);
     void addListener(JobTimerListener* listener);
     void removeListener(JobTimerListener* listener);
 
-    virtual void onTimeout() override;
+    void onTimeout() override;
 
 private:
     JobTimer m_jobTimer;
-    boost::mutex m_mutex;
+    std::mutex m_mutex;
     std::set<JobTimerListener*> m_listeners;
 };
 

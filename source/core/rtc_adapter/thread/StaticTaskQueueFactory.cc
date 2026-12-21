@@ -3,146 +3,141 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "StaticTaskQueueFactory.h"
-#include <rtc_base/logging.h>
+
+#include <atomic>
+#include <memory>
+
+#include <api/task_queue/default_task_queue_factory.h>
+#include <api/task_queue/task_queue_base.h>
 #include <rtc_base/checks.h>
 #include <rtc_base/event.h>
-#include <rtc_base/task_utils/to_queued_task.h>
-#include <api/task_queue/task_queue_base.h>
-#include <api/task_queue/default_task_queue_factory.h>
+#include <rtc_base/logging.h>
 
 namespace rtc_adapter {
 
-// TaskQueueDummy never execute tasks
-class TaskQueueDummy final : public webrtc::TaskQueueBase {
+// TaskQueueProxy forwards tasks to a shared backing TaskQueueBase without deleting it.
+class TaskQueueProxy final : public webrtc::TaskQueueBase {
 public:
-    TaskQueueDummy() {}
-    ~TaskQueueDummy() override = default;
-
-    // Implements webrtc::TaskQueueBase
-    void Delete() override {}
-    void PostTask(std::unique_ptr<webrtc::QueuedTask> task) override {}
-    void PostDelayedTask(std::unique_ptr<webrtc::QueuedTask> task,
-                         uint32_t milliseconds) override {}
-};
-
-// TaskQueueProxy holds a TaskQueueBase* and proxy its method without Delete
-class TaskQueueProxy : public webrtc::TaskQueueBase {
-public:
-    // QueuedTaskProxy only execute when the owner shared_ptr exists
-    class QueuedTaskProxy : public webrtc::QueuedTask {
-    public:
-        QueuedTaskProxy(
-            std::unique_ptr<webrtc::QueuedTask> task,
-            std::shared_ptr<int> owner,
-            TaskQueueProxy* parent)
-            : m_task(std::move(task))
-            , m_owner(owner)
-            , m_parent(parent) {}
-
-        // Implements webrtc::QueuedTask
-        bool Run() override
-        {
-            if (auto owner = m_owner.lock()) {
-                // Set current to pass RTC_DCHECK
-                webrtc::TaskQueueBase::CurrentTaskQueueSetter setCurrent(m_parent);
-                // Only run when owner exists
-                QueuedTask* raw = m_task.release();
-                if (raw->Run()) {
-                    delete raw;
-                }
-            }
-            return true;
-        }
-    private:
-        std::unique_ptr<webrtc::QueuedTask> m_task;
-        std::weak_ptr<int> m_owner;
-        TaskQueueProxy* m_parent;
-    };
-
-    TaskQueueProxy(webrtc::TaskQueueBase* taskQueue)
-        : m_taskQueue(taskQueue), m_sp(std::make_shared<int>(1))
+    explicit TaskQueueProxy(webrtc::TaskQueueBase* backing, absl::string_view name)
+        : m_backing(backing)
+        , m_name(name)
+        , m_alive(std::make_shared<std::atomic<bool>>(true))
     {
-        RTC_CHECK(m_taskQueue);
+        RTC_CHECK(m_backing);
     }
+
     ~TaskQueueProxy() override = default;
 
-    // Implements webrtc::TaskQueueBase
+    absl::string_view queue_name() const override { return m_name; }
+
     void Delete() override
     {
-        // Clear the shared_ptr so related tasks won't be run
-        rtc::Event done;
-        m_taskQueue->PostTask(webrtc::ToQueuedTask([this, &done] {
-            m_sp.reset();
-            done.Set();
-        }));
-        done.Wait(rtc::Event::kForever);
+        auto alive = m_alive;
+        alive->store(false, std::memory_order_release);
+        if (!m_backing->IsCurrent()) {
+            webrtc::Event done;
+            m_backing->PostTask([&done]() { done.Set(); });
+            done.Wait(webrtc::Event::kForever);
+        }
+        delete this;
     }
-    // Implements webrtc::TaskQueueBase
-    void PostTask(std::unique_ptr<webrtc::QueuedTask> task) override
+
+protected:
+    void PostTaskImpl(absl::AnyInvocable<void() &&> task,
+                      const PostTaskTraits& /*traits*/,
+                      const webrtc::Location& location) override
     {
-        m_taskQueue->PostTask(
-            std::make_unique<QueuedTaskProxy>(std::move(task), m_sp, this));
+        std::weak_ptr<std::atomic<bool>> aliveWeak = m_alive;
+        TaskQueueProxy* self = this;
+        m_backing->PostTask(
+            [task = std::move(task), aliveWeak, self]() mutable {
+                auto alive = aliveWeak.lock();
+                if (!alive || !alive->load(std::memory_order_acquire)) {
+                    return;
+                }
+                webrtc::TaskQueueBase::CurrentTaskQueueSetter setCurrent(self);
+                std::move(task)();
+            },
+            location);
     }
-    // Implements webrtc::TaskQueueBase
-    void PostDelayedTask(std::unique_ptr<webrtc::QueuedTask> task,
-                         uint32_t milliseconds) override
+
+    void PostDelayedTaskImpl(absl::AnyInvocable<void() &&> task,
+                             webrtc::TimeDelta delay,
+                             const PostDelayedTaskTraits& traits,
+                             const webrtc::Location& location) override
     {
-        m_taskQueue->PostDelayedTask(
-            std::make_unique<QueuedTaskProxy>(std::move(task), m_sp, this), milliseconds);
+        std::weak_ptr<std::atomic<bool>> aliveWeak = m_alive;
+        TaskQueueProxy* self = this;
+        auto precision = traits.high_precision
+            ? webrtc::TaskQueueBase::DelayPrecision::kHigh
+            : webrtc::TaskQueueBase::DelayPrecision::kLow;
+        m_backing->PostDelayedTaskWithPrecision(
+            precision,
+            [task = std::move(task), aliveWeak, self]() mutable {
+                auto alive = aliveWeak.lock();
+                if (!alive || !alive->load(std::memory_order_acquire)) {
+                    return;
+                }
+                webrtc::TaskQueueBase::CurrentTaskQueueSetter setCurrent(self);
+                std::move(task)();
+            },
+            delay,
+            location);
     }
+
 private:
-    webrtc::TaskQueueBase* m_taskQueue;
-    // Use shared_ptr to track its tasks
-    std::shared_ptr<int> m_sp;
+    webrtc::TaskQueueBase* m_backing;
+    std::string m_name;
+    std::shared_ptr<std::atomic<bool>> m_alive;
 };
 
-// Provide static TaskQueues
 class StaticTaskQueueFactory final : public webrtc::TaskQueueFactory {
- public:
-    // Implements webrtc::TaskQueueFactory
+public:
+    StaticTaskQueueFactory()
+        : m_defaultFactory(webrtc::CreateDefaultTaskQueueFactory())
+        , m_workerQueue(m_defaultFactory->CreateTaskQueue(
+              "CallTaskQueue", webrtc::TaskQueueFactory::Priority::NORMAL))
+        , m_decodingQueue(m_defaultFactory->CreateTaskQueue(
+              "DecodingQueue", webrtc::TaskQueueFactory::Priority::HIGH))
+        , m_sendCtrlQueue(m_defaultFactory->CreateTaskQueue(
+              "rtp_send_controller", webrtc::TaskQueueFactory::Priority::NORMAL))
+        , m_pacerQueue(m_defaultFactory->CreateTaskQueue(
+              "TaskQueuePacedSender", webrtc::TaskQueueFactory::Priority::NORMAL))
+    {
+    }
+
     std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter> CreateTaskQueue(
         absl::string_view name,
         webrtc::TaskQueueFactory::Priority priority) const override
     {
-        // Use a pool if following threads take too heavy load
-        static std::unique_ptr<webrtc::TaskQueueFactory> defaultTaskQueueFactory =
-            webrtc::CreateDefaultTaskQueueFactory();
-        static std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter> callTaskQueue =
-            defaultTaskQueueFactory->CreateTaskQueue(
-                "CallTaskQueue", webrtc::TaskQueueFactory::Priority::NORMAL);
-        static std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter> decodingQueue =
-            defaultTaskQueueFactory->CreateTaskQueue(
-                "DecodingQueue", webrtc::TaskQueueFactory::Priority::HIGH);
-        static std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter> rtpSendCtrlQueue =
-            defaultTaskQueueFactory->CreateTaskQueue(
-                "rtp_send_controller", webrtc::TaskQueueFactory::Priority::NORMAL);
-        static std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter> tempQueue =
-            defaultTaskQueueFactory->CreateTaskQueue(
-                "TaskQueuePacedSender", webrtc::TaskQueueFactory::Priority::NORMAL);
-        if (name == absl::string_view("CallTaskQueue")) {
-            return std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter>(
-                new TaskQueueProxy(callTaskQueue.get()));
-        } else if (name == absl::string_view("DecodingQueue")) {
-            return std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter>(
-                new TaskQueueProxy(decodingQueue.get()));
-        } else if (name == absl::string_view("rtp_send_controller")) {
-            return std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter>(
-                new TaskQueueProxy(rtpSendCtrlQueue.get()));
-        } else if (name == absl::string_view("TaskQueuePacedSender")) {
-            return std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter>(
-                new TaskQueueProxy(tempQueue.get()));
-        } else {
-            // Return dummy task queue for other names like "IncomingVideoStream"
-            RTC_DLOG(LS_INFO) << "Dummy TaskQueue for " << name;
-            return std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter>(
-                new TaskQueueDummy());
+        webrtc::TaskQueueBase* backing = m_workerQueue.get();
+        if (name == "DecodingQueue") {
+            backing = m_decodingQueue.get();
+        } else if (name == "rtp_send_controller") {
+            backing = m_sendCtrlQueue.get();
+        } else if (name == "TaskQueuePacedSender") {
+            backing = m_pacerQueue.get();
+        } else if (name != "CallTaskQueue") {
+            // Route auxiliary queues onto the shared worker queue so all
+            // Call/VideoReceiveStream internal tasks execute properly in M161.
+            backing = m_workerQueue.get();
         }
+        (void)priority;
+        return std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter>(
+            new TaskQueueProxy(backing, name));
     }
+
+private:
+    std::unique_ptr<webrtc::TaskQueueFactory> m_defaultFactory;
+    std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter> m_workerQueue;
+    std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter> m_decodingQueue;
+    std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter> m_sendCtrlQueue;
+    std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter> m_pacerQueue;
 };
 
 std::unique_ptr<webrtc::TaskQueueFactory> createStaticTaskQueueFactory()
 {
-    return std::unique_ptr<webrtc::TaskQueueFactory>(new StaticTaskQueueFactory());
+    return std::make_unique<StaticTaskQueueFactory>();
 }
 
 } // namespace rtc_adapter

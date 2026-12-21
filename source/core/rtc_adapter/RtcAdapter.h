@@ -5,22 +5,31 @@
 #ifndef RTC_ADAPTER_RTC_ADAPTER_H_
 #define RTC_ADAPTER_RTC_ADAPTER_H_
 
-#include <MediaFramePipeline.h>
+#include <MediaFrameDefs.h>
+
+#if defined(OWT_RTC_ADAPTER_EXPORTS)
+#define OWT_RTC_ADAPTER_API __attribute__((visibility("default")))
+#else
+#define OWT_RTC_ADAPTER_API
+#endif
 
 namespace rtc_adapter {
 
 class AdapterDataListener {
 public:
+    virtual ~AdapterDataListener() = default;
     virtual void onAdapterData(char* data, int len) = 0;
 };
 
 class AdapterFrameListener {
 public:
+    virtual ~AdapterFrameListener() = default;
     virtual void onAdapterFrame(const owt_base::Frame& frame) = 0;
 };
 
 class AdapterFeedbackListener {
 public:
+    virtual ~AdapterFeedbackListener() = default;
     virtual void onFeedback(const owt_base::FeedbackMsg& msg) = 0;
 };
 
@@ -32,11 +41,13 @@ struct AdapterStats {
 
 class AdapterStatsListener {
 public:
+    virtual ~AdapterStatsListener() = default;
     virtual void onAdapterStats(const AdapterStats& stat) = 0;
 };
 
 class VideoReceiveAdapter {
 public:
+    virtual ~VideoReceiveAdapter() = default;
     virtual int onRtpData(char* data, int len) = 0;
     virtual void requestKeyFrame() = 0;
     virtual void setPreferredLayers(int spatialId, int temporalId) = 0;
@@ -49,6 +60,7 @@ public:
         uint32_t retransmit_bitrate_bps = 0;
         uint32_t estimated_bandwidth = 0;
     };
+    virtual ~VideoSendAdapter() = default;
     virtual void onFrame(const owt_base::Frame&) = 0;
     virtual int onRtcpData(const char* data, int len) = 0;
     virtual uint32_t ssrc() = 0;
@@ -58,11 +70,13 @@ public:
 
 class AudioReceiveAdapter {
 public:
+    virtual ~AudioReceiveAdapter() = default;
     virtual int onRtpData(char* data, int len) = 0;
 };
 
 class AudioSendAdapter {
 public:
+    virtual ~AudioSendAdapter() = default;
     virtual void onFrame(const owt_base::Frame&) = 0;
     virtual int onRtcpData(const char* data, int len) = 0;
     virtual uint32_t ssrc() = 0;
@@ -78,7 +92,7 @@ public:
         int red_payload = 0;
         int ulpfec_payload = 0;
         // MID of target stream
-        char mid[32];
+        char mid[32] = {};
         // MID extension ID
         int mid_ext = 0;
         // Bandwidth estimation
@@ -97,13 +111,12 @@ public:
     virtual void destoryAudioReceiver(AudioReceiveAdapter*) = 0;
     virtual AudioSendAdapter* createAudioSender(const Config&) = 0;
     virtual void destoryAudioSender(AudioSendAdapter*) = 0;
-    virtual ~RtcAdapter(){}
+    virtual ~RtcAdapter() = default;
 };
 
-class RtcAdapterFactory {
+class OWT_RTC_ADAPTER_API RtcAdapterFactory {
 public:
     static RtcAdapter* CreateRtcAdapter();
-    // Use delete instead of this function
     static void DestroyRtcAdapter(RtcAdapter*);
 };
 

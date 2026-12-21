@@ -4,7 +4,7 @@ syntax = "proto3";
 
 import "format.proto";
 
-package owt;
+package owt.conference_agent;
 
 // The conference service definition.
 service ConferenceAgent {

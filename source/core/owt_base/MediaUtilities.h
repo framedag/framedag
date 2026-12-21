@@ -5,6 +5,8 @@
 #ifndef MediaUtilities_h
 #define MediaUtilities_h
 
+#include <cstdint>
+
 namespace owt_base {
 
 static int partial_linear_bitrate[][2] = {

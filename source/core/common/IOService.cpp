@@ -4,48 +4,53 @@
 
 #include "IOService.h"
 
+#include <mutex>
+#include <vector>
 
 namespace owt_base {
 
 static constexpr uint32_t kServiceNum = 4;
-static boost::mutex g_serviceMutex;
+static std::mutex g_serviceMutex;
 static std::vector<std::shared_ptr<IOService>> g_services;
+static std::atomic<size_t> g_nextService{0};
 
 IOService::IOService()
     : m_count(0)
     , m_service()
-    , m_work(m_service)
-    , m_thread(boost::bind(&boost::asio::io_service::run, &m_service))
+    , m_work(boost::asio::make_work_guard(m_service))
+    , m_thread([this]() { m_service.run(); })
 {
 }
 
 IOService::~IOService()
 {
+    m_work.reset();
     m_service.stop();
-    m_thread.join();
+    if (m_thread.joinable()) {
+        m_thread.join();
+    }
 }
 
 void IOService::post(std::function<void()> task)
 {
-    m_count.fetch_add(1);
-    m_service.post([this, task]()
-    {
+    m_count.fetch_add(1, std::memory_order_relaxed);
+    boost::asio::post(m_service, [this, task = std::move(task)]() {
         task();
-        m_count.fetch_sub(1);
+        m_count.fetch_sub(1, std::memory_order_relaxed);
     });
 }
 
 std::shared_ptr<IOService> getIOService()
 {
-    boost::mutex::scoped_lock lock(g_serviceMutex);
+    std::lock_guard<std::mutex> lock(g_serviceMutex);
     if (g_services.empty()) {
-        for (size_t i = 0; i < kServiceNum; i++) {
+        g_services.reserve(kServiceNum);
+        for (size_t i = 0; i < kServiceNum; ++i) {
             g_services.push_back(std::make_shared<IOService>());
         }
     }
-    int i = std::rand()/((RAND_MAX + 1u)/kServiceNum);
-    return g_services[i];
+    const size_t idx = g_nextService.fetch_add(1, std::memory_order_relaxed) % g_services.size();
+    return g_services[idx];
 }
 
-}
-/* namespace owt_base */
+} /* namespace owt_base */

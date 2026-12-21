@@ -1,155 +1,87 @@
-/**
- * Licensed to the Apache Software Foundation (ASF) under one
- * or more contributor license agreements.  See the NOTICE file
- * distributed with this work for additional information
- * regarding copyright ownership.  The ASF licenses this file
- * to you under the Apache License, Version 2.0 (the
- * "License"); you may not use this file except in compliance
- * with the License.  You may obtain a copy of the License at
- *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
 // Copyright (C) <2018> Intel Corporation
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// This file is borrowed from lynckia/licode
+// Modernized C++20 spdlog-based logger replacing legacy log4cxx.
 
 #ifndef ERIZO_SRC_ERIZO_LOGGER_H_
 #define ERIZO_SRC_ERIZO_LOGGER_H_
 
-#include <stdlib.h>
-#include <stdio.h>
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+#include <string>
 
-#include <log4cxx/logger.h>
-#include <log4cxx/helpers/exception.h>
+#include <spdlog/sinks/stdout_color_sinks.h>
+#include <spdlog/spdlog.h>
 
- #define DECLARE_LOGGER() \
- static log4cxx::LoggerPtr logger;
+namespace owt_common {
 
- #define DEFINE_LOGGER(namespace, logName) \
- log4cxx::LoggerPtr namespace::logger = log4cxx::Logger::getLogger( logName );
+inline std::shared_ptr<spdlog::logger> getOrCreateLogger(const std::string& name) {
+    if (auto existing = spdlog::get(name)) {
+        return existing;
+    }
+    try {
+        return spdlog::stdout_color_mt(name);
+    } catch (const spdlog::spdlog_ex&) {
+        if (auto existing = spdlog::get(name)) {
+            return existing;
+        }
+        return spdlog::default_logger();
+    }
+}
 
- #define DEFINE_TEMPLATE_LOGGER(templateArg, namespace, logName) \
- templateArg log4cxx::LoggerPtr namespace::logger = log4cxx::Logger::getLogger( logName );
+} // namespace owt_common
+
+#define DECLARE_LOGGER() \
+    static std::shared_ptr<spdlog::logger> logger;
+
+#define DEFINE_LOGGER(ns, logName) \
+    std::shared_ptr<spdlog::logger> ns::logger = owt_common::getOrCreateLogger(logName);
+
+#define DEFINE_TEMPLATE_LOGGER(templateArg, ns, logName) \
+    templateArg std::shared_ptr<spdlog::logger> ns::logger = owt_common::getOrCreateLogger(logName);
 
 #define ELOG_MAX_BUFFER_SIZE 30000
 
-#define SPRINTF_ELOG_MSG(buffer, fmt, args...) \
+#define SPRINTF_ELOG_MSG(buffer, fmt, ...) \
     char buffer[ELOG_MAX_BUFFER_SIZE]; \
-    snprintf( buffer, ELOG_MAX_BUFFER_SIZE, fmt, ##args );
+    std::snprintf(buffer, ELOG_MAX_BUFFER_SIZE, fmt, ##__VA_ARGS__);
 
-// older versions of log4cxx don't support tracing
-#ifdef LOG4CXX_TRACE
-#define ELOG_TRACE2(logger, fmt, args...) \
-    if (logger->isTraceEnabled()) { \
-        SPRINTF_ELOG_MSG( __tmp, fmt, ##args ); \
-        LOG4CXX_TRACE( logger, __tmp ); \
-    }
-#else
-#define ELOG_TRACE2(logger, fmt, args...) \
-    if (logger->isDebugEnabled()) { \
-        SPRINTF_ELOG_MSG( __tmp, fmt, ##args ); \
-        LOG4CXX_DEBUG( logger, __tmp ); \
-    }
-#endif
+#define ELOG_LEVEL_LOG2(logObj, spdLevel, fmt, ...) \
+    do { \
+        if ((logObj) && (logObj)->should_log(spdLevel)) { \
+            SPRINTF_ELOG_MSG(__tmp, fmt, ##__VA_ARGS__); \
+            (logObj)->log(spdLevel, "{}", __tmp); \
+        } \
+    } while (0)
 
-#define ELOG_DEBUG2(logger, fmt, args...) \
-    if (logger->isDebugEnabled()) { \
-        SPRINTF_ELOG_MSG( __tmp, fmt, ##args ); \
-        LOG4CXX_DEBUG( logger, __tmp ); \
-    }
+#define ELOG_TRACE2(logObj, fmt, ...) ELOG_LEVEL_LOG2(logObj, spdlog::level::trace, fmt, ##__VA_ARGS__)
+#define ELOG_DEBUG2(logObj, fmt, ...) ELOG_LEVEL_LOG2(logObj, spdlog::level::debug, fmt, ##__VA_ARGS__)
+#define ELOG_INFO2(logObj, fmt, ...)  ELOG_LEVEL_LOG2(logObj, spdlog::level::info, fmt, ##__VA_ARGS__)
+#define ELOG_WARN2(logObj, fmt, ...)  ELOG_LEVEL_LOG2(logObj, spdlog::level::warn, fmt, ##__VA_ARGS__)
+#define ELOG_ERROR2(logObj, fmt, ...) ELOG_LEVEL_LOG2(logObj, spdlog::level::err, fmt, ##__VA_ARGS__)
+#define ELOG_FATAL2(logObj, fmt, ...) ELOG_LEVEL_LOG2(logObj, spdlog::level::critical, fmt, ##__VA_ARGS__)
 
-#define ELOG_INFO2(logger, fmt, args...) \
-    if (logger->isInfoEnabled()) { \
-        SPRINTF_ELOG_MSG( __tmp, fmt, ##args ); \
-        LOG4CXX_INFO( logger, __tmp ); \
-    }
+#define ELOG_TRACE(fmt, ...) ELOG_TRACE2(logger, fmt, ##__VA_ARGS__)
+#define ELOG_DEBUG(fmt, ...) ELOG_DEBUG2(logger, fmt, ##__VA_ARGS__)
+#define ELOG_INFO(fmt, ...)  ELOG_INFO2(logger, fmt, ##__VA_ARGS__)
+#define ELOG_WARN(fmt, ...)  ELOG_WARN2(logger, fmt, ##__VA_ARGS__)
+#define ELOG_ERROR(fmt, ...) ELOG_ERROR2(logger, fmt, ##__VA_ARGS__)
+#define ELOG_FATAL(fmt, ...) ELOG_FATAL2(logger, fmt, ##__VA_ARGS__)
 
-#define ELOG_WARN2(logger, fmt, args...) \
-    if (logger->isWarnEnabled()) { \
-        SPRINTF_ELOG_MSG( __tmp, fmt, ##args ); \
-        LOG4CXX_WARN( logger, __tmp ); \
-    }
+#define ELOG_TRACE_T(fmt, ...) ELOG_TRACE2(logger, "(%p)" fmt, static_cast<const void*>(this), ##__VA_ARGS__)
+#define ELOG_DEBUG_T(fmt, ...) ELOG_DEBUG2(logger, "(%p)" fmt, static_cast<const void*>(this), ##__VA_ARGS__)
+#define ELOG_INFO_T(fmt, ...)  ELOG_INFO2(logger, "(%p)" fmt, static_cast<const void*>(this), ##__VA_ARGS__)
+#define ELOG_WARN_T(fmt, ...)  ELOG_WARN2(logger, "(%p)" fmt, static_cast<const void*>(this), ##__VA_ARGS__)
+#define ELOG_ERROR_T(fmt, ...) ELOG_ERROR2(logger, "(%p)" fmt, static_cast<const void*>(this), ##__VA_ARGS__)
+#define ELOG_FATAL_T(fmt, ...) ELOG_FATAL2(logger, "(%p)" fmt, static_cast<const void*>(this), ##__VA_ARGS__)
 
-#define ELOG_ERROR2(logger, fmt, args...) \
-    if (logger->isErrorEnabled()) { \
-        SPRINTF_ELOG_MSG( __tmp, fmt, ##args ); \
-        LOG4CXX_ERROR( logger, __tmp ); \
-    }
+#define ELOG_IS_TRACE_ENABLED() (logger && logger->should_log(spdlog::level::trace))
+#define ELOG_IS_DEBUG_ENABLED() (logger && logger->should_log(spdlog::level::debug))
+#define ELOG_IS_INFO_ENABLED()  (logger && logger->should_log(spdlog::level::info))
+#define ELOG_IS_WARN_ENABLED()  (logger && logger->should_log(spdlog::level::warn))
+#define ELOG_IS_ERROR_ENABLED() (logger && logger->should_log(spdlog::level::err))
+#define ELOG_IS_FATAL_ENABLED() (logger && logger->should_log(spdlog::level::critical))
 
-#define ELOG_FATAL2(logger, fmt, args...) \
-    if (logger->isFatalEnabled()) { \
-        SPRINTF_ELOG_MSG( __tmp, fmt, ##args ); \
-        LOG4CXX_FATAL( logger, __tmp ); \
-    }
-
-
-#define ELOG_TRACE(fmt, args...) \
-    ELOG_TRACE2( logger, fmt, ##args );
-
-#define ELOG_DEBUG(fmt, args...) \
-    ELOG_DEBUG2( logger, fmt, ##args );
-
-#define ELOG_INFO(fmt, args...) \
-    ELOG_INFO2( logger, fmt, ##args );
-
-#define ELOG_WARN(fmt, args...) \
-    ELOG_WARN2( logger, fmt, ##args );
-
-#define ELOG_ERROR(fmt, args...) \
-    ELOG_ERROR2( logger, fmt, ##args );
-
-#define ELOG_FATAL(fmt, args...) \
-    ELOG_FATAL2( logger, fmt, ##args );
-
-//this
-#define ELOG_TRACE_T(fmt, args...) \
-    ELOG_TRACE2( logger, "(%p)" fmt, this, ##args );
-
-#define ELOG_DEBUG_T(fmt, args...) \
-    ELOG_DEBUG2( logger, "(%p)" fmt, this, ##args );
-
-#define ELOG_INFO_T(fmt, args...) \
-    ELOG_INFO2( logger, "(%p)" fmt, this, ##args );
-
-#define ELOG_WARN_T(fmt, args...) \
-    ELOG_WARN2( logger, "(%p)" fmt, this, ##args );
-
-#define ELOG_ERROR_T(fmt, args...) \
-    ELOG_ERROR2( logger, "(%p)" fmt, this, ##args );
-
-#define ELOG_FATAL_T(fmt, args...) \
-    ELOG_FATAL2( logger, "(%p)" fmt, this, ##args );
-
-#ifdef LOG4CXX_TRACE
-#define ELOG_IS_TRACE_ENABLED() \
-    logger->isTraceEnabled()
-#else
-#define ELOG_IS_TRACE_ENABLED() \
-    logger->isDebugEnabled()
-#endif
-
-#define ELOG_IS_DEBUG_ENABLED() \
-    logger->isDebugEnabled()
-
-#define ELOG_IS_INFO_ENABLED() \
-    logger->isInfoEnabled()
-
-#define ELOG_IS_WARN_ENABLED() \
-    logger->isWarnEnabled()
-
-#define ELOG_IS_ERROR_ENABLED() \
-    logger->isErrorEnabled()
-
-#define ELOG_IS_FATAL_ENABLED() \
-    logger->isFatalEnabled()
-
-#endif  /* __ELOG_H__ */
+#endif /* ERIZO_SRC_ERIZO_LOGGER_H_ */

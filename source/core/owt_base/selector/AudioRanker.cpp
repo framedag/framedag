@@ -310,7 +310,7 @@ AudioRanker::AudioLevelProcessor::~AudioLevelProcessor()
 
 void AudioRanker::AudioLevelProcessor::setLinkedOutput(FrameDestination* output)
 {
-    boost::mutex::scoped_lock lock(m_mutex);
+    std::lock_guard<std::mutex> lock(m_mutex);
     if (m_linkedOutput) {
         removeAudioDestination(m_linkedOutput);
     }
@@ -323,7 +323,7 @@ void AudioRanker::AudioLevelProcessor::setLinkedOutput(FrameDestination* output)
 
 FrameDestination* AudioRanker::AudioLevelProcessor::linkedOutput()
 {
-    boost::mutex::scoped_lock lock(m_mutex);
+    std::lock_guard<std::mutex> lock(m_mutex);
     return m_linkedOutput;
 }
 

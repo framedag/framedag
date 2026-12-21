@@ -13,8 +13,7 @@
 #include "MediaFramePipeline.h"
 #include "IOService.h"
 
-#include <boost/asio.hpp>
-#include <boost/thread.hpp>
+#include <mutex>
 #include <logger.h>
 
 namespace owt_base {
@@ -61,7 +60,7 @@ public:
         std::string m_ownerId;
         uint64_t m_lastUpdateTime;
         std::multimap<int, std::shared_ptr<AudioLevelProcessor>>::iterator m_iter;
-        boost::mutex m_mutex;
+        std::mutex m_mutex;
         FrameDestination* m_linkedOutput;
     };
 

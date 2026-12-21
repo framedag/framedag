@@ -121,7 +121,7 @@ void VideoQualitySwitch::setTargetBitrate(uint32_t targetBps)
             m_sources[m_current]->addVideoDestination(this);
             ELOG_DEBUG("Request key frame ");
             // Request key frame
-            FeedbackMsg feedback = {.type = VIDEO_FEEDBACK, .cmd = REQUEST_KEY_FRAME };
+            FeedbackMsg feedback(VIDEO_FEEDBACK, REQUEST_KEY_FRAME);
             deliverFeedbackMsg(feedback);
         }
     }

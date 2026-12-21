@@ -5,15 +5,17 @@
 #ifndef FFmpegFrameDecoder_h
 #define FFmpegFrameDecoder_h
 
-#include <boost/scoped_ptr.hpp>
-#include <boost/shared_ptr.hpp>
+#include <memory>
+
 #include <logger.h>
 
-#include "MediaFramePipeline.h"
+#include "I420Buffer.h"
 #include "I420BufferManager.h"
+#include "MediaFramePipeline.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
+#include <libswscale/swscale.h>
 }
 
 namespace owt_base {
@@ -23,30 +25,28 @@ class FFmpegFrameDecoder : public VideoFrameDecoder {
 
 public:
     FFmpegFrameDecoder();
-    ~FFmpegFrameDecoder();
+    ~FFmpegFrameDecoder() override;
 
-    static bool supportFormat(FrameFormat format) {return true;}
+    static bool supportFormat(FrameFormat format);
 
-    void onFrame(const Frame&);
-    bool init(FrameFormat);
-
-protected:
-    static int AVGetBuffer(AVCodecContext *s, AVFrame *frame, int flags);
-    static void AVFreeBuffer(void* opaque, uint8_t* data);
+    void onFrame(const Frame& frame) override;
+    bool init(FrameFormat format) override;
 
 private:
-    AVCodecContext *m_decCtx;
-    AVFrame *m_decFrame;
+    char* ff_err2str(int errRet);
 
-    AVPacket m_packet;
+    AVCodecContext* m_decCtx = nullptr;
+    AVFrame* m_decFrame = nullptr;
+    AVPacket* m_packet = nullptr;
+    SwsContext* m_swsCtx = nullptr;
+    int m_swsSrcWidth = 0;
+    int m_swsSrcHeight = 0;
+    AVPixelFormat m_swsSrcFmt = AV_PIX_FMT_NONE;
 
-    boost::scoped_ptr<owt_base::I420BufferManager> m_bufferManager;
-
-    char m_errbuff[500];
-    char *ff_err2str(int errRet);
+    std::unique_ptr<I420BufferManager> m_bufferManager;
+    char m_errbuff[500] = {};
 };
 
 } /* namespace owt_base */
 
 #endif /* FFmpegFrameDecoder_h */
-

@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef RTC_ADAPTER_THREAD_STATIC_TASK_QUEUE_FACTORY_
-#define RTC_ADAPTER_THREAD_STATIC_TASK_QUEUE_FACTORY_
+#ifndef RTC_ADAPTER_THREAD_STATIC_TASK_QUEUE_FACTORY_H_
+#define RTC_ADAPTER_THREAD_STATIC_TASK_QUEUE_FACTORY_H_
 
 #include <memory>
 
@@ -13,6 +13,6 @@ namespace rtc_adapter {
 
 std::unique_ptr<webrtc::TaskQueueFactory> createStaticTaskQueueFactory();
 
-}  // namespace webrtc
+} // namespace rtc_adapter
 
-#endif  // RTC_ADAPTER_THREAD_STATIC_TASK_QUEUE_FACTORY_
+#endif /* RTC_ADAPTER_THREAD_STATIC_TASK_QUEUE_FACTORY_H_ */

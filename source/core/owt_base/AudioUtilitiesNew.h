@@ -5,6 +5,9 @@
 #ifndef AudioUtilities_h
 #define AudioUtilities_h
 
+#include <cstddef>
+#include <sys/time.h>
+
 #include "MediaFramePipeline.h"
 
 namespace owt_base {

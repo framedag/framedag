@@ -4,189 +4,216 @@
 
 #include "FFmpegFrameDecoder.h"
 
+#include <cstring>
+
+#include <libyuv/convert.h>
+#include <libyuv/planar_functions.h>
+
 namespace owt_base {
 
 DEFINE_LOGGER(FFmpegFrameDecoder, "owt.FFmpegFrameDecoder");
 
-int FFmpegFrameDecoder::AVGetBuffer(AVCodecContext *s, AVFrame *frame, int flags)
+namespace {
+
+AVCodecID toAVCodecId(FrameFormat format)
 {
-    FFmpegFrameDecoder *FFmpegDecoder = static_cast<FFmpegFrameDecoder *>(s->opaque);
-    int width = frame->width;
-    int height = frame->height;
-
-    avcodec_align_dimensions(s, &width, &height);
-
-    rtc::scoped_refptr<webrtc::I420Buffer> frame_buffer = FFmpegDecoder->m_bufferManager->getFreeBuffer(width, height);
-    if (!frame_buffer) {
-        ELOG_ERROR("No free video buffer");
-        return -1;
+    switch (format) {
+        case FRAME_FORMAT_H264:
+            return AV_CODEC_ID_H264;
+        case FRAME_FORMAT_H265:
+            return AV_CODEC_ID_HEVC;
+        case FRAME_FORMAT_VP8:
+            return AV_CODEC_ID_VP8;
+        case FRAME_FORMAT_VP9:
+            return AV_CODEC_ID_VP9;
+        case FRAME_FORMAT_AV1:
+            return AV_CODEC_ID_AV1;
+        default:
+            return AV_CODEC_ID_NONE;
     }
-
-    int y_size = width * height;
-    int uv_size = ((width + 1) / 2) * ((height + 1) / 2);
-    int total_size = y_size + 2 * uv_size;
-
-    frame->format = s->pix_fmt;
-    frame->reordered_opaque = s->reordered_opaque;
-
-    frame->data[0]       = frame_buffer->MutableDataY();
-    frame->linesize[0]   = frame_buffer->StrideY();
-    frame->data[1]       = frame_buffer->MutableDataU();
-    frame->linesize[1]   = frame_buffer->StrideU();
-    frame->data[2]       = frame_buffer->MutableDataV();
-    frame->linesize[2]   = frame_buffer->StrideV();
-
-    frame->buf[0] = av_buffer_create(
-            frame->data[0],
-            total_size,
-            AVFreeBuffer,
-            static_cast<void*>(new webrtc::VideoFrame(frame_buffer,
-                    0 /* timestamp */,
-                    0 /* render_time_ms */,
-                    webrtc::kVideoRotation_0)),
-            0);
-
-    return 0;
 }
 
-void FFmpegFrameDecoder::AVFreeBuffer(void* opaque, uint8_t* data)
+} // namespace
+
+bool FFmpegFrameDecoder::supportFormat(FrameFormat format)
 {
-    webrtc::VideoFrame* video_frame = static_cast<webrtc::VideoFrame*>(opaque);
-    delete video_frame;
-
-    return;
+    const AVCodecID id = toAVCodecId(format);
+    return id != AV_CODEC_ID_NONE && avcodec_find_decoder(id) != nullptr;
 }
 
-FFmpegFrameDecoder::FFmpegFrameDecoder()
-    : m_decCtx(NULL)
-    , m_decFrame(NULL)
-{
-}
+FFmpegFrameDecoder::FFmpegFrameDecoder() = default;
 
 FFmpegFrameDecoder::~FFmpegFrameDecoder()
 {
+    if (m_swsCtx) {
+        sws_freeContext(m_swsCtx);
+        m_swsCtx = nullptr;
+    }
+    if (m_packet) {
+        av_packet_free(&m_packet);
+    }
     if (m_decFrame) {
         av_frame_free(&m_decFrame);
-        m_decFrame = NULL;
     }
-
     if (m_decCtx) {
         avcodec_free_context(&m_decCtx);
-        m_decCtx = NULL;
     }
 }
 
 bool FFmpegFrameDecoder::init(FrameFormat format)
 {
-    int ret = 0;
-    AVCodecID codec_id = AV_CODEC_ID_NONE;
-    AVCodec* dec = NULL;
-
-    switch (format) {
-        case FRAME_FORMAT_H264:
-            codec_id = AV_CODEC_ID_H264;
-            break;
-
-        case FRAME_FORMAT_H265:
-            codec_id = AV_CODEC_ID_H265;
-            break;
-
-        case FRAME_FORMAT_VP8:
-            codec_id = AV_CODEC_ID_VP8;
-            break;
-
-        case FRAME_FORMAT_VP9:
-            codec_id = AV_CODEC_ID_VP9;
-            break;
-
-        default:
-            ELOG_ERROR_T("Unspported video frame format %s(%d)", getFormatStr(format), format);
-            return false;
+    const AVCodecID codecId = toAVCodecId(format);
+    if (codecId == AV_CODEC_ID_NONE) {
+        ELOG_ERROR_T("Unsupported video frame format %s(%d)", getFormatStr(format), format);
+        return false;
     }
 
-    ELOG_DEBUG_T("Created %s decoder.", getFormatStr(format));
-
-    dec = avcodec_find_decoder(codec_id);
+    const AVCodec* dec = avcodec_find_decoder(codecId);
     if (!dec) {
-        ELOG_ERROR_T("Could not find ffmpeg decoder %s", avcodec_get_name(codec_id));
+        ELOG_ERROR_T("Could not find ffmpeg decoder %s", avcodec_get_name(codecId));
         return false;
     }
 
     m_decCtx = avcodec_alloc_context3(dec);
-    if (!m_decCtx ) {
+    if (!m_decCtx) {
         ELOG_ERROR_T("Could not alloc ffmpeg decoder context");
         return false;
     }
 
-    m_decCtx->get_buffer2 = AVGetBuffer;
-    m_decCtx->opaque = this;
-    ret = avcodec_open2(m_decCtx, dec , NULL);
+    m_decCtx->thread_count = 1;
+    int ret = avcodec_open2(m_decCtx, dec, nullptr);
     if (ret < 0) {
         ELOG_ERROR_T("Could not open ffmpeg decoder context, %s", ff_err2str(ret));
+        avcodec_free_context(&m_decCtx);
         return false;
     }
 
     m_decFrame = av_frame_alloc();
     if (!m_decFrame) {
         ELOG_ERROR_T("Could not allocate dec frame");
+        avcodec_free_context(&m_decCtx);
         return false;
     }
 
-    memset(&m_packet, 0, sizeof(m_packet));
+    m_packet = av_packet_alloc();
+    if (!m_packet) {
+        ELOG_ERROR_T("Could not allocate AVPacket");
+        av_frame_free(&m_decFrame);
+        avcodec_free_context(&m_decCtx);
+        return false;
+    }
 
-    m_bufferManager.reset(new I420BufferManager(50));
-
+    m_bufferManager = std::make_unique<I420BufferManager>(50);
+    ELOG_DEBUG_T("Created %s decoder (%s).", getFormatStr(format), dec->name);
     return true;
 }
 
 void FFmpegFrameDecoder::onFrame(const Frame& frame)
 {
-    int ret;
+    if (!m_decCtx || !m_decFrame || !m_packet || !frame.payload || frame.length == 0) {
+        return;
+    }
 
-    av_init_packet(&m_packet);
-    m_packet.data = frame.payload;
-    m_packet.size = frame.length;
+    av_packet_unref(m_packet);
+    int ret = av_new_packet(m_packet, static_cast<int>(frame.length));
+    if (ret < 0) {
+        ELOG_ERROR_T("Failed to allocate packet payload, %s", ff_err2str(ret));
+        return;
+    }
+    std::memcpy(m_packet->data, frame.payload, frame.length);
+    m_packet->pts = static_cast<int64_t>(frame.timeStamp);
+    m_packet->dts = static_cast<int64_t>(frame.timeStamp);
 
-    ret = avcodec_send_packet(m_decCtx, &m_packet);
+    ret = avcodec_send_packet(m_decCtx, m_packet);
+    av_packet_unref(m_packet);
     if (ret < 0) {
         ELOG_ERROR_T("Error while send packet, %s", ff_err2str(ret));
         return;
     }
 
-    ret = avcodec_receive_frame(m_decCtx, m_decFrame);
-    if (ret == AVERROR(EAGAIN)) {
-        ELOG_DEBUG_T("Retry receive frame, %s", ff_err2str(ret));
-        return;
-    }else if (ret < 0) {
-        ELOG_ERROR_T("Error while receive frame, %s", ff_err2str(ret));
-        return;
-    }
+    while (true) {
+        ret = avcodec_receive_frame(m_decCtx, m_decFrame);
+        if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) {
+            break;
+        }
+        if (ret < 0) {
+            ELOG_ERROR_T("Error while receive frame, %s", ff_err2str(ret));
+            break;
+        }
 
-    webrtc::VideoFrame *video_frame = static_cast<webrtc::VideoFrame*>(
-            av_buffer_get_opaque(m_decFrame->buf[0]));
+        const int width = m_decFrame->width;
+        const int height = m_decFrame->height;
+        auto i420 = m_bufferManager->getFreeBuffer(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
+        if (!i420) {
+            ELOG_ERROR_T("No free I420 buffer for %dx%d", width, height);
+            av_frame_unref(m_decFrame);
+            continue;
+        }
 
-    {
-        Frame frame;
-        memset(&frame, 0, sizeof(frame));
-        frame.format = FRAME_FORMAT_I420;
-        frame.payload = reinterpret_cast<uint8_t*>(video_frame);
-        frame.length = 0;
-        frame.timeStamp = video_frame->timestamp();
-        frame.additionalInfo.video.width = video_frame->width();
-        frame.additionalInfo.video.height = video_frame->height();
+        const auto pixFmt = static_cast<AVPixelFormat>(m_decFrame->format);
+        if (pixFmt == AV_PIX_FMT_YUV420P || pixFmt == AV_PIX_FMT_YUVJ420P) {
+            libyuv::I420Copy(
+                m_decFrame->data[0], m_decFrame->linesize[0],
+                m_decFrame->data[1], m_decFrame->linesize[1],
+                m_decFrame->data[2], m_decFrame->linesize[2],
+                i420->MutableDataY(), i420->StrideY(),
+                i420->MutableDataU(), i420->StrideU(),
+                i420->MutableDataV(), i420->StrideV(),
+                width, height);
+        } else {
+            if (!m_swsCtx || m_swsSrcWidth != width || m_swsSrcHeight != height || m_swsSrcFmt != pixFmt) {
+                if (m_swsCtx) {
+                    sws_freeContext(m_swsCtx);
+                }
+                m_swsCtx = sws_getContext(
+                    width, height, pixFmt,
+                    width, height, AV_PIX_FMT_YUV420P,
+                    SWS_BILINEAR, nullptr, nullptr, nullptr);
+                m_swsSrcWidth = width;
+                m_swsSrcHeight = height;
+                m_swsSrcFmt = pixFmt;
+            }
+            if (!m_swsCtx) {
+                ELOG_ERROR_T("Failed to create SwsContext for pix_fmt=%d", static_cast<int>(pixFmt));
+                av_frame_unref(m_decFrame);
+                continue;
+            }
+            uint8_t* dstData[3] = {
+                i420->MutableDataY(),
+                i420->MutableDataU(),
+                i420->MutableDataV()
+            };
+            int dstStride[3] = {
+                i420->StrideY(),
+                i420->StrideU(),
+                i420->StrideV()
+            };
+            sws_scale(m_swsCtx, m_decFrame->data, m_decFrame->linesize, 0, height, dstData, dstStride);
+        }
 
-        ELOG_TRACE_T("deliverFrame, %dx%d, timeStamp %d",
-                frame.additionalInfo.video.width,
-                frame.additionalInfo.video.height,
-                frame.timeStamp);
-        deliverFrame(frame);
+        RawVideoFrame rawFrame;
+        rawFrame.buffer = i420;
+        rawFrame.timestamp = static_cast<uint32_t>(
+            m_decFrame->pts != AV_NOPTS_VALUE ? m_decFrame->pts : frame.timeStamp);
+
+        Frame outFrame{};
+        outFrame.format = FRAME_FORMAT_I420;
+        outFrame.payload = reinterpret_cast<uint8_t*>(&rawFrame);
+        outFrame.length = 0;
+        outFrame.timeStamp = rawFrame.timestamp;
+        outFrame.additionalInfo.video.width = static_cast<uint16_t>(width);
+        outFrame.additionalInfo.video.height = static_cast<uint16_t>(height);
+        outFrame.additionalInfo.video.isKeyFrame = ((m_decFrame->flags & AV_FRAME_FLAG_KEY) != 0);
+
+        av_frame_unref(m_decFrame);
+        deliverFrame(outFrame);
     }
 }
 
-char *FFmpegFrameDecoder::ff_err2str(int errRet)
+char* FFmpegFrameDecoder::ff_err2str(int errRet)
 {
-    av_strerror(errRet, (char*)(&m_errbuff), 500);
+    av_strerror(errRet, m_errbuff, sizeof(m_errbuff));
     return m_errbuff;
 }
 
-}//namespace owt_base
+} // namespace owt_base

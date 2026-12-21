@@ -5,35 +5,40 @@
 #ifndef IOService_h
 #define IOService_h
 
-#include <boost/asio.hpp>
-#include <boost/thread.hpp>
-#include <boost/thread/mutex.hpp>
-#include <logger.h>
+#include <atomic>
+#include <functional>
 #include <memory>
+#include <thread>
+
+#include <boost/asio/executor_work_guard.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
+
+#include <logger.h>
 
 namespace owt_base {
 
-// Wrapped io_service for transport usage
+// Wrapped io_context for transport and async task usage.
 class IOService {
 public:
     IOService();
     virtual ~IOService();
 
-    // Get in-process counted tasks number
-    int getInProcessCount() const { return m_count; }
-    // Post counted tasks
+    // Get in-process counted tasks number.
+    int getInProcessCount() const { return m_count.load(std::memory_order_relaxed); }
+    // Post counted tasks.
     void post(std::function<void()> task);
-    // Get raw io_service
-    boost::asio::io_service& service() { return m_service; }
+    // Get raw io_context.
+    boost::asio::io_context& service() { return m_service; }
 
 private:
     std::atomic<int> m_count;
-    boost::asio::io_service m_service;
-    boost::asio::io_service::work m_work;
-    boost::thread m_thread;
+    boost::asio::io_context m_service;
+    boost::asio::executor_work_guard<boost::asio::io_context::executor_type> m_work;
+    std::thread m_thread;
 };
 
-// Get a IOService from service pool
+// Get an IOService from the service pool.
 std::shared_ptr<IOService> getIOService();
 
 } /* namespace owt_base */
