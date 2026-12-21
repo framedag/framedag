@@ -1,0 +1,109 @@
+// Copyright (C) <2026> OWT C++20 Refactor
+//
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef OWT_WEBRTC_ICE_TRANSPORT_H_
+#define OWT_WEBRTC_ICE_TRANSPORT_H_
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include <nice/agent.h>
+
+#include <logger.h>
+
+namespace owt_webrtc {
+
+enum class IceState {
+    Disconnected,
+    Gathering,
+    Connecting,
+    Connected,
+    Ready,
+    Failed,
+};
+
+class IceTransport {
+    DECLARE_LOGGER();
+
+public:
+    struct Config {
+        bool controlling = false;
+        uint16_t minPort = 0;
+        uint16_t maxPort = 0;
+        std::string stunServer;
+        uint16_t stunPort = 0;
+        bool includeLoopback = false;
+        std::vector<std::string> networkInterfaces;
+    };
+
+    struct Callbacks {
+        std::function<void(const std::string& candidateSdp)> onLocalCandidate;
+        std::function<void()> onGatheringDone;
+        std::function<void(IceState state)> onStateChanged;
+        std::function<void(const uint8_t* data, size_t len)> onDataReceived;
+    };
+
+    IceTransport(Config config, Callbacks callbacks);
+    ~IceTransport();
+
+    IceTransport(const IceTransport&) = delete;
+    IceTransport& operator=(const IceTransport&) = delete;
+
+    bool start();
+    void close();
+
+    std::string getLocalUfrag() const;
+    std::string getLocalPwd() const;
+    bool setRemoteCredentials(const std::string& ufrag, const std::string& pwd);
+    bool addRemoteCandidate(const std::string& candidateSdp);
+    int sendPacket(const uint8_t* data, size_t len);
+    IceState state() const { return m_state.load(std::memory_order_acquire); }
+
+private:
+    static void onCandidateGathered(NiceAgent* agent,
+                                    guint streamId,
+                                    guint componentId,
+                                    gchar* foundation,
+                                    gpointer userData);
+    static void onGatheringDone(NiceAgent* agent,
+                                guint streamId,
+                                gpointer userData);
+    static void onComponentStateChanged(NiceAgent* agent,
+                                        guint streamId,
+                                        guint componentId,
+                                        NiceComponentState state,
+                                        gpointer userData);
+    static void onRecv(NiceAgent* agent,
+                       guint streamId,
+                       guint componentId,
+                       guint len,
+                       gchar* buf,
+                       gpointer userData);
+
+    void handleNewCandidate(guint streamId, guint componentId, const gchar* foundation);
+    void handleGatheringDone();
+    void handleStateChanged(NiceComponentState niceState);
+    void handleRecv(const uint8_t* data, size_t len);
+
+    Config m_config;
+    Callbacks m_callbacks;
+
+    mutable std::mutex m_mutex;
+    NiceAgent* m_agent = nullptr;
+    guint m_streamId = 0;
+    std::string m_localUfrag;
+    std::string m_localPwd;
+    std::atomic<bool> m_alive{false};
+    std::atomic<IceState> m_state{IceState::Disconnected};
+};
+
+} // namespace owt_webrtc
+
+#endif // OWT_WEBRTC_ICE_TRANSPORT_H_

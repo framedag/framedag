@@ -1,5 +1,6 @@
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
+find_package(OpenSSL REQUIRED)
 
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavutil libswscale)
 
@@ -20,12 +21,18 @@ add_library(owt_base STATIC
   SsrcGenerator.cc
   selector/AudioRanker.cpp
   selector/VideoQualitySwitch.cpp
+  internal/TransportBase.cpp
+  internal/TransportServer.cpp
+  internal/TransportClient.cpp
+  internal/InternalServer.cpp
+  internal/InternalClient.cpp
 )
 
 target_include_directories(owt_base
   PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/selector"
+    "${CMAKE_CURRENT_SOURCE_DIR}/internal"
     "${LIBYUV_INCLUDE_DIR}"
 )
 
@@ -34,6 +41,8 @@ target_link_libraries(owt_base
     owt_common
     owt_rtc_adapter
     PkgConfig::FFMPEG
+    OpenSSL::SSL
+    OpenSSL::Crypto
     "${LIBYUV_LIBRARY}"
     Threads::Threads
 )

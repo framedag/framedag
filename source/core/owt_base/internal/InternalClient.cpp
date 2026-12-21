@@ -3,29 +3,27 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "InternalClient.h"
-#include "RawTransport.h"
+
+#include <cstring>
 
 namespace owt_base {
 
 DEFINE_LOGGER(InternalClient, "owt.InternalClient");
 
-InternalClient::InternalClient(
-    const std::string& streamId,
-    const std::string& protocol,
-    Listener* listener)
-    : m_client(new TransportClient(this))
+InternalClient::InternalClient(const std::string& streamId,
+                               const std::string& /*protocol*/,
+                               Listener* listener)
+    : m_client(std::make_shared<TransportClient>(this))
     , m_streamId(streamId)
-    , m_ready(false)
     , m_listener(listener)
 {
 }
 
-InternalClient::InternalClient(
-    const std::string& streamId,
-    const std::string& protocol,
-    const std::string& ip,
-    unsigned int port,
-    Listener* listener)
+InternalClient::InternalClient(const std::string& streamId,
+                               const std::string& protocol,
+                               const std::string& ip,
+                               unsigned int port,
+                               Listener* listener)
     : InternalClient(streamId, protocol, listener)
 {
     if (!TransportSecret::getPassphrase().empty()) {
@@ -36,6 +34,7 @@ InternalClient::InternalClient(
 
 InternalClient::~InternalClient()
 {
+    m_ready.store(false, std::memory_order_release);
     m_client->close();
     m_client.reset();
 }
@@ -47,58 +46,67 @@ void InternalClient::connect(const std::string& ip, unsigned int port)
 
 void InternalClient::onFeedback(const FeedbackMsg& msg)
 {
-    if (!m_ready && msg.cmd != INIT_STREAM_ID) {
+    if (!m_ready.load(std::memory_order_acquire) && msg.cmd != INIT_STREAM_ID) {
         return;
     }
-    ELOG_DEBUG("onFeedback ");
-
-    uint8_t sendBuffer[512];
+    uint8_t sendBuffer[1 + sizeof(FeedbackMsg)];
     sendBuffer[0] = TDT_FEEDBACK_MSG;
-    memcpy(&sendBuffer[1],
-           reinterpret_cast<uint8_t*>(const_cast<FeedbackMsg*>(&msg)),
-           sizeof(FeedbackMsg));
-    m_client->sendData((uint8_t*)sendBuffer, sizeof(FeedbackMsg) + 1);
+    std::memcpy(sendBuffer + 1, &msg, sizeof(FeedbackMsg));
+    m_client->sendData(sendBuffer, static_cast<uint32_t>(sizeof(sendBuffer)));
 }
 
 void InternalClient::onConnected()
 {
-    ELOG_DEBUG("On Connected %s", m_streamId.c_str());
+    if (!m_streamId.empty()) {
+        FeedbackMsg msg(VIDEO_FEEDBACK, INIT_STREAM_ID);
+        if (m_streamId.length() > FeedbackMsg::kMaxBufferByteLength) {
+            ELOG_WARN("Too long streamId:%s, will be resized", m_streamId.c_str());
+            m_streamId.resize(FeedbackMsg::kMaxBufferByteLength);
+        }
+        std::memcpy(msg.buffer.data, m_streamId.c_str(), m_streamId.length());
+        msg.buffer.len = static_cast<uint32_t>(m_streamId.length());
+        onFeedback(msg);
+    }
+    m_ready.store(true, std::memory_order_release);
     if (m_listener) {
         m_listener->onConnected();
     }
-    if (!m_streamId.empty()) {
-        FeedbackMsg msg(VIDEO_FEEDBACK, INIT_STREAM_ID);
-        if (m_streamId.length() > 128) {
-            ELOG_WARN("Too long streamId:%s, will be resized",
-                      m_streamId.c_str());
-            m_streamId.resize(128);
-        }
-        memcpy(&msg.buffer.data[0], m_streamId.c_str(), m_streamId.length());
-        msg.buffer.len = m_streamId.length();
-        onFeedback(msg);
-    }
-    m_ready = true;
 }
 
 void InternalClient::onData(uint8_t* buf, uint32_t len)
 {
-    Frame* frame = nullptr;
-    MetaData* metadata = nullptr;
-    if (len <= 1) {
-        ELOG_DEBUG("Skip onData len: %u", (unsigned int)len);
+    if (!buf || len <= 1) {
         return;
     }
-    switch ((char) buf[0]) {
-        case TDT_MEDIA_FRAME:
-            frame = reinterpret_cast<Frame*>(buf + 1);
-            frame->payload = reinterpret_cast<uint8_t*>(buf + 1 + sizeof(Frame));
-            deliverFrame(*frame);
+    switch (buf[0]) {
+        case TDT_MEDIA_FRAME: {
+            if (len < 1 + sizeof(Frame)) {
+                return;
+            }
+            Frame frame{};
+            std::memcpy(&frame, buf + 1, sizeof(Frame));
+            const uint32_t payloadLen = len - static_cast<uint32_t>(1 + sizeof(Frame));
+            if (frame.length > payloadLen) {
+                return;
+            }
+            frame.payload = payloadLen > 0 ? (buf + 1 + sizeof(Frame)) : nullptr;
+            deliverFrame(frame);
             break;
-        case TDT_MEDIA_METADATA:
-            metadata = reinterpret_cast<MetaData*>(buf + 1);
-            metadata->payload = reinterpret_cast<uint8_t*>(buf + 1 + sizeof(MetaData));
-            deliverMetaData(*metadata);
+        }
+        case TDT_MEDIA_METADATA: {
+            if (len < 1 + sizeof(MetaData)) {
+                return;
+            }
+            MetaData metadata{};
+            std::memcpy(&metadata, buf + 1, sizeof(MetaData));
+            const uint32_t payloadLen = len - static_cast<uint32_t>(1 + sizeof(MetaData));
+            if (metadata.length > payloadLen) {
+                return;
+            }
+            metadata.payload = payloadLen > 0 ? (buf + 1 + sizeof(MetaData)) : nullptr;
+            deliverMetaData(metadata);
             break;
+        }
         default:
             break;
     }
@@ -106,11 +114,10 @@ void InternalClient::onData(uint8_t* buf, uint32_t len)
 
 void InternalClient::onDisconnected()
 {
+    m_ready.store(false, std::memory_order_release);
     if (m_listener) {
         m_listener->onDisconnected();
     }
 }
 
-
 } /* namespace owt_base */
-

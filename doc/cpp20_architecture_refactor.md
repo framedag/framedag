@@ -126,7 +126,11 @@ flowchart TB
   - 将 `rtc_adapter` 升级到 WebRTC M161，构建 ABI 隔离的 `libowt_rtc_adapter.so`（通过 `nm -D` 验证仅导出 `rtc_adapter::*`）。
   - 剥离 M59，现代化 `owt_base`（`MediaFrameDefs.h`、原生 `I420Buffer`/`I420BufferManager`、`FrameConverter`、`FFmpegFrameDecoder`、新增 `FFmpegFrameEncoder`、`SsrcGenerator`、`AudioRanker`、`VideoQualitySwitch`）。
   - 通过 GoogleTest 验证流水线、FFmpeg 6 编解码闭环、跨 ABI 边界的 WebRTC M161 真实 RTP 收发帧重组与 Protobuf/gRPC。
-- **Phase 2（WebRTC 接入层）**：实现纯 C++20 `webrtc_agent`（`libnice` + OpenSSL DTLS + `libsrtp2` 或 libwebrtc 传输封装 + SDP 协商引擎 + `WebRTCAgent` gRPC 服务）。
+- **Phase 2（WebRTC 接入层 — 当前已落地）**：
+  - 现代化 `source/core/owt_base/internal/`（`TransportBase`, `TransportServer`, `TransportClient`, `InternalServer`, `InternalClient`）至纯 C++20 `io_context`/TLS/TCP。
+  - 在 `source/agent/webrtc/cpp/` 实现去 Licode/Node.js 的纯 C++20 栈：`DtlsSrtpTransport`（OpenSSL 3 DTLS 1.2 + ECDSA P-256 指纹校验 + `libsrtp2`）、`IceTransport`（`libnice` + 共享 GLib `GMainLoop`）、`SdpEngine`（Unified Plan 解析/协商/序列化）、`WebRtcTransport`（动态 PT 映射 + WebRTC M161 `rtc_adapter` 媒体桥接）。
+  - 实现 `WebRtcAgentService`（全部 12 个 `owt.webrtc_agent.WebRTCAgent` gRPC 接口与流式通知）、`WebRtcAgentConfig`（`toml++`）与独立可执行文件 `owt_webrtc_agent`。
+  - 通过 `tests/webrtc/` 5 个测试套验证 SDP、DTLS-SRTP、Internal TCP、真实 UDP/ICE/DTLS/SRTP/VP8/Opus 端到端回环与 gRPC 全生命周期。
 - **Phase 3（MCU 媒体处理）**：实现 `audio_agent`（原生 PCM 混音、`libopus`/FFmpeg 编解码）与 `video_agent`（软件合屏 `SoftVideoCompositor`、FFmpeg 6 转码），以及内部 TCP/SCTP 媒体转发。
 - **Phase 4（控制面服务）**：实现 `cluster_manager`、`conference_agent`、`management_api`（HTTP REST + SQLite/MongoDB）。
 - **Phase 5（信令网关与清理）**：实现 `portal`（WebSocket + OWT JSON 协议）、端到端 SFU+MCU 浏览器集成测试、容器化/systemd 打包，并清理全部遗留 JS、`node-gyp` 与旧版补丁。

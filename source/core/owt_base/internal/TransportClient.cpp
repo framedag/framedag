@@ -3,164 +3,125 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "TransportClient.h"
-#include <fstream>
+
+#include <boost/asio/connect.hpp>
 
 namespace owt_base {
 
-using boost::asio::ip::tcp;
-
 DEFINE_LOGGER(TransportClient, "owt.TransportClient");
-
-static constexpr const char kServerCrt[] = "cert/server.crt";
-static constexpr const char kServerKey[] = "cert/server.key";
 
 TransportClient::TransportClient(Listener* listener)
     : m_service(getIOService())
-    , m_socket(m_service->service())
-    , m_isSecure(false)
+    , m_resolver(std::make_shared<tcp::resolver>(m_service->service()))
     , m_listener(listener)
-{}
+{
+}
 
 TransportClient::~TransportClient()
 {
     close();
 }
 
-bool TransportClient::enableSecure()
+void TransportClient::enableSecure()
 {
-    if (m_isSecure) {
-        return true;
-    }
-    if (m_session) {
-        ELOG_WARN("Failed to enable secure, client already start");
-        return false;
-    }
-    if (!std::fstream{kServerCrt} ||
-        !std::fstream{kServerKey}) {
-        ELOG_WARN("Failed to enable secure, missing cert files");
-        return false;
-    }
-
-    ELOG_DEBUG("Client enable secure");
-    m_isSecure = true;
-
-    m_sslContext.reset(new boost::asio::ssl::context(boost::asio::ssl::context::sslv23));
-    m_sslContext->set_verify_mode(boost::asio::ssl::context::verify_peer);
-    m_sslContext->use_certificate_file(kServerCrt, boost::asio::ssl::context::pem);
-    m_sslContext->set_password_callback(boost::bind(&TransportSecret::getPassphrase));
-    m_sslContext->use_private_key_file(kServerKey, boost::asio::ssl::context::pem);
-    m_sslContext->load_verify_file(kServerCrt);
-
-    return true;
+    m_enableSecure.store(true, std::memory_order_release);
 }
 
-void TransportClient::onData(uint32_t id, TransportData data)
+void TransportClient::createConnection(const std::string& ip, unsigned int port)
 {
+    if (m_isClosed.load(std::memory_order_acquire)) {
+        return;
+    }
+    const std::string portStr = std::to_string(port);
+    m_resolver->async_resolve(
+        ip, portStr,
+        [this](const boost::system::error_code& ec, tcp::resolver::results_type results) {
+            if (ec || m_isClosed.load(std::memory_order_acquire)) {
+                if (ec) {
+                    ELOG_ERROR("Resolve failed: %s", ec.message().c_str());
+                }
+                return;
+            }
+            auto socket = std::make_shared<tcp::socket>(m_service->service());
+            boost::asio::async_connect(
+                *socket, results,
+                [this, socket](const boost::system::error_code& connEc, const tcp::endpoint&) {
+                    if (connEc || m_isClosed.load(std::memory_order_acquire)) {
+                        if (connEc) {
+                            ELOG_ERROR("Connect failed: %s", connEc.message().c_str());
+                        }
+                        return;
+                    }
+                    boost::system::error_code optEc;
+                    socket->set_option(tcp::no_delay(true), optEc);
+                    auto session = std::make_shared<TransportSession>(
+                        1, m_service, std::move(*socket), this);
+                    {
+                        std::lock_guard<std::mutex> lock(m_sessionMutex);
+                        m_session = session;
+                    }
+                    session->start();
+                    std::lock_guard<std::mutex> lock(m_listenerMutex);
+                    if (m_listener) {
+                        m_listener->onConnected();
+                    }
+                });
+        });
+}
+
+void TransportClient::sendData(const uint8_t* data, uint32_t len)
+{
+    std::shared_ptr<TransportSession> session;
+    {
+        std::lock_guard<std::mutex> lock(m_sessionMutex);
+        session = m_session;
+    }
+    if (session) {
+        session->sendData(TransportData(data, len));
+    }
+}
+
+void TransportClient::close()
+{
+    bool expected = false;
+    if (!m_isClosed.compare_exchange_strong(expected, true)) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_listenerMutex);
+        m_listener = nullptr;
+    }
+    if (m_resolver) {
+        m_resolver->cancel();
+    }
+    std::shared_ptr<TransportSession> session;
+    {
+        std::lock_guard<std::mutex> lock(m_sessionMutex);
+        session.swap(m_session);
+    }
+    if (session) {
+        session->close();
+    }
+}
+
+void TransportClient::onData(uint32_t /*id*/, TransportData data)
+{
+    std::lock_guard<std::mutex> lock(m_listenerMutex);
     if (m_listener) {
         m_listener->onData(data.buffer.get(), data.length);
     }
 }
 
-void TransportClient::onClose(uint32_t id)
+void TransportClient::onClose(uint32_t /*id*/)
 {
+    {
+        std::lock_guard<std::mutex> lock(m_sessionMutex);
+        m_session.reset();
+    }
+    std::lock_guard<std::mutex> lock(m_listenerMutex);
     if (m_listener) {
         m_listener->onDisconnected();
     }
 }
 
-void TransportClient::createConnection(const std::string& ip, uint32_t port)
-{
-    if (m_session || m_sslSocket) {
-        return;
-    }
-    tcp::resolver resolver(m_service->service());
-    tcp::resolver::query query(ip.c_str(), boost::to_string(port).c_str());
-    tcp::resolver::iterator iterator = resolver.resolve(query);
-    if (m_isSecure) {
-        m_sslSocket.reset(new SSLSocket(m_service->service(), *m_sslContext));
-        m_sslSocket->lowest_layer().open(tcp::v4());
-        m_sslSocket->lowest_layer().async_connect(*iterator,
-            boost::bind(&TransportClient::connectHandler, this,
-                boost::asio::placeholders::error));
-    } else {
-        // TODO: Accept IPv6.
-        m_socket.open(tcp::v4());
-        m_socket.async_connect(*iterator,
-            boost::bind(&TransportClient::connectHandler, this,
-                boost::asio::placeholders::error));
-    }
-}
-
-void TransportClient::connectHandler(const boost::system::error_code& ec)
-{
-    if (!ec) {
-        if (m_isSecure) {
-            ELOG_DEBUG("Client start handshake");
-            // Perform handkshake for secured session
-            m_sslSocket->lowest_layer().set_option(tcp::no_delay(true));
-            m_sslSocket->async_handshake(
-                boost::asio::ssl::stream_base::client,
-                boost::bind(&TransportClient::handshakeHandler, this,
-                    boost::asio::placeholders::error));
-        } else {
-            m_socket.set_option(tcp::no_delay(true));
-            m_session = std::make_shared<TransportSession>(
-                0, m_service, std::move(m_socket), this);
-            m_session->start();
-            if (m_listener) {
-                m_listener->onConnected();
-            }
-        }
-    } else {
-        ELOG_WARN("Connect error: %s", ec.message().c_str());
-    }
-}
-
-void TransportClient::handshakeHandler(const boost::system::error_code& ec)
-{
-    if (!ec) {
-        ELOG_DEBUG("Handshake completed");
-        m_session = std::make_shared<TransportSession>(
-            0, m_service, m_sslSocket, this);
-        m_session->start();
-        m_sslSocket.reset();
-        if (m_listener) {
-            m_listener->onConnected();
-        }
-    } else {
-        ELOG_WARN("Error during handshake: %s", ec.message().c_str());
-    }
-}
-
-void TransportClient::sendData(const uint8_t* data, uint32_t len)
-{
-    TransportData tData{data, (uint32_t)len};
-    m_session->sendData(tData);
-}
-
-void TransportClient::sendData(const uint8_t* header, uint32_t headerLength,
-                               const uint8_t* payload, uint32_t payloadLength)
-{
-    TransportData data;
-    data.buffer.reset(new uint8_t[headerLength + payloadLength]);
-    memcpy(data.buffer.get(), header, headerLength);
-    memcpy(data.buffer.get() + headerLength, payload, payloadLength);
-    data.length = headerLength + payloadLength;
-    m_session->sendData(data);
-}
-
-void TransportClient::close()
-{
-    ELOG_DEBUG("Closing...");
-    m_listener = nullptr;
-    boost::system::error_code ec;
-    if (m_socket.is_open()) {
-        m_socket.cancel();
-        m_socket.shutdown(boost::asio::ip::tcp::socket::shutdown_both, ec);
-        m_socket.close();
-    }
-    ELOG_DEBUG("Closed");
-}
-
-}
-/* namespace owt_base */
+} /* namespace owt_base */

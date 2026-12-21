@@ -5,24 +5,29 @@
 #ifndef InternalClient_h
 #define InternalClient_h
 
-#include "TransportClient.h"
+#include <atomic>
+#include <memory>
+#include <string>
+
 #include <logger.h>
+
 #include "MediaFramePipeline.h"
+#include "TransportClient.h"
 
 namespace owt_base {
 
-/*
- * InternalClient
- */
 class InternalClient : public FrameSource,
                        public TransportClient::Listener {
     DECLARE_LOGGER();
+
 public:
     class Listener {
     public:
+        virtual ~Listener() = default;
         virtual void onConnected() = 0;
         virtual void onDisconnected() = 0;
     };
+
     InternalClient(const std::string& streamId,
                    const std::string& protocol,
                    Listener* listener);
@@ -31,24 +36,25 @@ public:
                    const std::string& ip,
                    unsigned int port,
                    Listener* listener);
-    virtual ~InternalClient();
+    ~InternalClient() override;
 
     void connect(const std::string& ip, unsigned int port);
 
-    // Implements FrameSource
-    void onFeedback(const FeedbackMsg&) override;
+    // FrameSource
+    void onFeedback(const FeedbackMsg& msg) override;
 
-    // Implements TransportClient::Listener
+    // TransportClient::Listener
     void onConnected() override;
     void onData(uint8_t* data, uint32_t len) override;
     void onDisconnected() override;
 
 private:
-    boost::shared_ptr<TransportClient> m_client;
+    std::shared_ptr<TransportClient> m_client;
     std::string m_streamId;
-    bool m_ready;
+    std::atomic<bool> m_ready{false};
     Listener* m_listener;
 };
 
 } /* namespace owt_base */
+
 #endif /* InternalClient_h */

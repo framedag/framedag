@@ -5,86 +5,66 @@
 #ifndef TransportServer_h
 #define TransportServer_h
 
-#include "IOService.h"
-#include "RawTransport.h"
-#include "TransportBase.h"
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
 
-#include <boost/asio.hpp>
-#include <boost/shared_array.hpp>
-#include <boost/thread.hpp>
-#include <boost/thread/mutex.hpp>
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ssl/context.hpp>
+#include <boost/asio/ssl/stream.hpp>
+
 #include <logger.h>
 
-#include <memory>
-#include <unordered_map>
-#include <vector>
+#include "IOService.h"
+#include "TransportBase.h"
 
 namespace owt_base {
 
-// const char TDT_FEEDBACK_MSG = 0x5A;
-// const char TDT_MEDIA_FRAME = 0x8F;
-
-using boost::asio::ip::tcp;
-
-/*
- * TransportServer
- */
 class TransportServer : public TransportSession::Listener {
     DECLARE_LOGGER();
+
 public:
     class Listener {
     public:
+        virtual ~Listener() = default;
         virtual void onSessionAdded(int id) = 0;
         virtual void onSessionData(int id, uint8_t* data, uint32_t len) = 0;
         virtual void onSessionRemoved(int id) = 0;
     };
-    TransportServer(Listener* listener);
-    ~TransportServer();
 
-    bool enableSecure();
+    explicit TransportServer(Listener* listener);
+    ~TransportServer() override;
 
-    // Follow RawTransportInterface
-    void listenTo(uint32_t port);
-    void listenTo(uint32_t minPort, uint32_t maxPort);
-    void sendData(const uint8_t* data, uint32_t len);
-    void sendData(const uint8_t* header, uint32_t headerLength,
-                  const uint8_t* payload, uint32_t payloadLength);
+    void enableSecure();
+    unsigned int getListeningPort() const;
+    void listenTo(unsigned int minPort, unsigned int maxPort);
+    void sendSessionData(int id, const uint8_t* data, uint32_t len);
+    void closeSession(int id);
     void close();
-    bool initTicket(const std::string& ticket) { return true; }
 
-    unsigned short getListeningPort();
-
-    // Implements TransportSession::Listener
+    // TransportSession::Listener
     void onData(uint32_t id, TransportData data) override;
     void onClose(uint32_t id) override;
 
-    void sendSessionData(int id, const uint8_t* data, uint32_t len);
-    void closeSession(int id);
-
 private:
-    typedef boost::asio::ssl::stream<boost::asio::ip::tcp::socket> SSLSocket;
-
-    void doAccept();
-    void acceptHandler(const boost::system::error_code&);
-    void handshakeHandler(std::shared_ptr<SSLSocket> sock,
-                          const boost::system::error_code& ec);
-    void onSessionRemoved(int id);
-
-    int m_nextSessionId;
-    std::unordered_map<int, std::shared_ptr<TransportSession>> m_sessions;
+    void startAccept();
 
     std::shared_ptr<IOService> m_service;
-
-    bool m_isSecure;
-    std::string m_pass;
     std::unique_ptr<boost::asio::ssl::context> m_sslContext;
-    std::shared_ptr<SSLSocket> m_sslSocket;
+    tcp::acceptor m_acceptor;
+    std::atomic<bool> m_isClosed{false};
+    std::atomic<bool> m_enableSecure{false};
+    std::atomic<uint32_t> m_nextSessionId{1};
+    unsigned int m_port = 0;
 
-    boost::asio::ip::tcp::socket m_socket;
-    boost::asio::ip::tcp::acceptor m_acceptor;
-    std::atomic<bool> m_isClosed;
+    std::mutex m_sessionMutex;
+    std::unordered_map<uint32_t, std::shared_ptr<TransportSession>> m_sessions;
+    std::mutex m_listenerMutex;
     Listener* m_listener;
 };
 
 } /* namespace owt_base */
+
 #endif /* TransportServer_h */
