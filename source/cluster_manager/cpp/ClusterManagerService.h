@@ -1,0 +1,87 @@
+// Copyright (C) <2026> OWT C++20 Refactor
+//
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef OWT_CLUSTER_MANAGER_SERVICE_H_
+#define OWT_CLUSTER_MANAGER_SERVICE_H_
+
+#include <atomic>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <thread>
+
+#include <grpcpp/grpcpp.h>
+
+#include <logger.h>
+
+#include "ClusterManagerConfig.h"
+#include "ClusterScheduler.h"
+#include "cluster_manager.grpc.pb.h"
+
+namespace owt_cluster {
+
+class ClusterManagerService final : public owt::cluster_manager::ClusterManager::Service {
+    DECLARE_LOGGER();
+
+public:
+    explicit ClusterManagerService(ClusterManagerConfig config);
+    ~ClusterManagerService() override;
+
+    void shutdown();
+
+    // All 13 RPCs from owt.cluster_manager.ClusterManager
+    grpc::Status Join(grpc::ServerContext* context,
+                      const owt::cluster_manager::JoinInfo* request,
+                      owt::cluster_manager::JoinReply* response) override;
+    grpc::Status Quit(grpc::ServerContext* context,
+                      const owt::cluster_manager::TaskRequest* request,
+                      owt::SimpleReply* response) override;
+    grpc::Status KeepAlive(grpc::ServerContext* context,
+                           const owt::cluster_manager::TaskRequest* request,
+                           owt::SimpleReply* response) override;
+    grpc::Status ReportLoad(grpc::ServerContext* context,
+                            const owt::cluster_manager::ReportRequest* request,
+                            owt::SimpleReply* response) override;
+    grpc::Status ReportState(grpc::ServerContext* context,
+                             const owt::cluster_manager::ReportRequest* request,
+                             owt::SimpleReply* response) override;
+    grpc::Status PickUpTasks(grpc::ServerContext* context,
+                             const owt::cluster_manager::TaskRequest* request,
+                             owt::SimpleReply* response) override;
+    grpc::Status LayDownTask(grpc::ServerContext* context,
+                             const owt::cluster_manager::TaskRequest* request,
+                             owt::SimpleReply* response) override;
+    grpc::Status Schedule(grpc::ServerContext* context,
+                          const owt::cluster_manager::ScheduleRequest* request,
+                          owt::cluster_manager::JoinInfo* response) override;
+    grpc::Status Unschedule(grpc::ServerContext* context,
+                            const owt::cluster_manager::TaskRequest* request,
+                            owt::SimpleReply* response) override;
+    grpc::Status GetWorkerAttr(grpc::ServerContext* context,
+                               const owt::cluster_manager::TaskRequest* request,
+                               owt::cluster_manager::JoinInfo* response) override;
+    grpc::Status GetWorkers(grpc::ServerContext* context,
+                            const owt::cluster_manager::TaskRequest* request,
+                            owt::cluster_manager::ListReply* response) override;
+    grpc::Status GetTasks(grpc::ServerContext* context,
+                          const owt::cluster_manager::TaskRequest* request,
+                          owt::cluster_manager::ListReply* response) override;
+    grpc::Status GetScheduled(grpc::ServerContext* context,
+                              const owt::cluster_manager::TaskRequest* request,
+                              owt::SimpleReply* response) override;
+
+private:
+    void watchdogLoop();
+
+    ClusterManagerConfig m_config;
+    std::unique_ptr<ClusterScheduler> m_scheduler;
+    std::atomic<bool> m_running{true};
+    std::mutex m_watchdogMutex;
+    std::condition_variable m_watchdogCv;
+    std::thread m_watchdogThread;
+};
+
+} // namespace owt_cluster
+
+#endif // OWT_CLUSTER_MANAGER_SERVICE_H_

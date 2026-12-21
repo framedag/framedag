@@ -1,0 +1,86 @@
+// Copyright (C) <2026> OWT C++20 Refactor
+//
+// SPDX-License-Identifier: Apache-2.0
+
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <iostream>
+#include <string>
+#include <thread>
+
+#include "ManagementApiConfig.h"
+#include "ManagementApiServer.h"
+
+namespace {
+
+std::atomic<bool> g_stopRequested{false};
+
+void handleSignal(int /*sig*/)
+{
+    g_stopRequested.store(true, std::memory_order_release);
+}
+
+void printUsage(const char* prog)
+{
+    std::cout << "Usage: " << prog << " [options]\n"
+              << "  --config <path>      Path to management_api.toml\n"
+              << "  --ip <ip>            HTTP listen IP (default: 127.0.0.1)\n"
+              << "  --port <port>        HTTP listen port (default: 3000)\n"
+              << "  --db <path>          SQLite database path (default: owt_management.db)\n"
+              << "  --cluster <addr>     ClusterManager gRPC address (ip:port)\n"
+              << "  --conference <addr>  Direct ConferenceAgent gRPC address (ip:port)\n"
+              << "  --portal <host>      Default Portal host:port (default: 127.0.0.1:8080)\n"
+              << "  --help               Show this help message\n";
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    owt_mgmt::ManagementApiConfig cfg;
+
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--help" || arg == "-h") {
+            printUsage(argv[0]);
+            return 0;
+        } else if (arg == "--config" && i + 1 < argc) {
+            cfg = owt_mgmt::ManagementApiConfig::loadFromToml(argv[++i]);
+        } else if (arg == "--ip" && i + 1 < argc) {
+            cfg.httpIp = argv[++i];
+        } else if (arg == "--port" && i + 1 < argc) {
+            cfg.httpPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+        } else if (arg == "--db" && i + 1 < argc) {
+            cfg.dbPath = argv[++i];
+        } else if (arg == "--cluster" && i + 1 < argc) {
+            cfg.clusterManagerAddress = argv[++i];
+        } else if (arg == "--conference" && i + 1 < argc) {
+            cfg.conferenceAddress = argv[++i];
+        } else if (arg == "--portal" && i + 1 < argc) {
+            cfg.portalHost = argv[++i];
+        } else {
+            std::cerr << "Unknown option: " << arg << "\n";
+            printUsage(argv[0]);
+            return 1;
+        }
+    }
+
+    std::signal(SIGINT, handleSignal);
+    std::signal(SIGTERM, handleSignal);
+
+    owt_mgmt::ManagementApiServer server(cfg);
+    if (!server.start()) {
+        std::cerr << "Failed to start owt_management_api\n";
+        return 1;
+    }
+
+    std::cout << "owt_management_api listening on http://"
+              << cfg.httpIp << ":" << server.listeningPort() << std::endl;
+    while (!g_stopRequested.load(std::memory_order_acquire)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+
+    server.stop();
+    return 0;
+}

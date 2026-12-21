@@ -135,5 +135,9 @@ flowchart TB
   - 在 `source/agent/audio/cpp/` 实现纯 C++20 `audio_agent`：`AudioCodec`（`libopus` + G.711 PCMU/PCMA + PCM + FFmpeg 6 `AVChannelLayout`/`swr_alloc_set_opts2` 回退）、`AudioMixerEngine`（20ms 混音线程、基于 `ownerId` 的回声消除 mix-minus、VAD 能量检测）、`AudioAgentConfig`（`toml++`）、`AudioAgentService`（全部 17 个 `owt.audio_agent.AudioAgent` gRPC 接口与 `onAudioActiveness` 流式通知）及独立可执行文件 `owt_audio_agent`。
   - 在 `source/agent/video/cpp/` 实现纯 C++20 `video_agent`：`VideoLayoutEngine`（动态网格、模板、区域切换与 `setPrimary`）、`SoftVideoCompositor`（纯 C++20 + `I420Buffer` + `libyuv::I420Scale`，零 WebRTC/Boost 依赖，支持 Crop/Letterbox 与偶数对齐）、`VideoMixerEngine`（FFmpeg 6 解码/合屏/编码、`OutputFeedbackProxy` 关键帧与码率反馈透传）、`VideoAgentConfig`、`VideoAgentService`（全部 20 个 `owt.video_agent.VideoAgent` gRPC 接口与 `onVideoLayoutChange` 流式通知）及独立可执行文件 `owt_video_agent`。
   - 通过 `tests/mcu/` 5 个测试套验证 Opus/G.711 编解码、mix-minus 与 VAD、视频合屏色块与 VP8 闭环、Audio/Video gRPC 生命周期及三代理（Audio + Video + WebRTC）跨进程内部 TCP 媒体转发（全部 14/14 测试通过）。
-- **Phase 4（控制面服务）**：实现 `cluster_manager`、`conference_agent`、`management_api`（HTTP REST + SQLite/MongoDB）。
+- **Phase 4（控制面服务 — 当前已落地）**：
+  - 在 `source/cluster_manager/cpp/` 实现纯 C++20 `cluster_manager`：全部 13 个 `owt.cluster_manager.ClusterManager` gRPC 接口、6 种调度策略（`least-used`/`most-used`/`last-used`/`round-robin`/`randomly-pick`/`weight-robin`）、区域/ISP/视频编解码能力匹配、任务预留与可中断心跳超时驱逐，以及独立可执行文件 `owt_cluster_manager`。
+  - 在 `source/agent/conference/cpp/` 实现纯 C++20 `conference_agent`：房间/参与者/流/订阅/混流视图状态机、OAM gRPC 接口、基于 `MediaAgentBridge` 的 `ClusterManager`/`WebRtcAgent`/`AudioAgent`/`VideoAgent` 实时编排与 `onTransportProgress`/SDP/布局/VAD 通知中继，以及独立可执行文件 `owt_conference_agent`。
+  - 在 `source/management_api/cpp/` 实现纯 C++20 `management_api`：Boost.Beast HTTP/1.1 REST 服务、OpenSSL 3 HMAC-SHA256 `MAuth` 认证、SQLite 3 持久化（services/rooms/一次性签名 token）、通过 gRPC 代理至 `ConferenceAgent` 的房间实时 OAM 接口，以及独立可执行文件 `owt_management_api`。
+  - 通过 `tests/control/` 3 个测试套验证集群调度与心跳驱逐、五服务（ClusterManager + WebRTC + Audio + Video + Conference）全链路编排、MAuth/SQLite 与 HTTP REST → gRPC OAM 代理（全部 17/17 测试通过）。
 - **Phase 5（信令网关与清理）**：实现 `portal`（WebSocket + OWT JSON 协议）、端到端 SFU+MCU 浏览器集成测试、容器化/systemd 打包，并清理全部遗留 JS、`node-gyp` 与旧版补丁。

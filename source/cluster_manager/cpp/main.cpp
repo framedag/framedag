@@ -1,0 +1,87 @@
+// Copyright (C) <2026> OWT C++20 Refactor
+//
+// SPDX-License-Identifier: Apache-2.0
+
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <thread>
+
+#include <grpcpp/grpcpp.h>
+
+#include "ClusterManagerConfig.h"
+#include "ClusterManagerService.h"
+
+namespace {
+
+std::atomic<bool> g_stopRequested{false};
+
+void handleSignal(int /*sig*/)
+{
+    g_stopRequested.store(true, std::memory_order_release);
+}
+
+void printUsage(const char* prog)
+{
+    std::cout << "Usage: " << prog << " [options]\n"
+              << "  --config <path>          Path to cluster_manager.toml\n"
+              << "  --ip <ip>                gRPC listen IP (default: 127.0.0.1)\n"
+              << "  --grpc-port <port>       gRPC listen port (default: 10080)\n"
+              << "  --check-alive-ms <ms>    Heartbeat check period in ms (default: 1000)\n"
+              << "  --help                   Show this help message\n";
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    owt_cluster::ClusterManagerConfig cfg;
+
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--help" || arg == "-h") {
+            printUsage(argv[0]);
+            return 0;
+        } else if (arg == "--config" && i + 1 < argc) {
+            cfg = owt_cluster::ClusterManagerConfig::loadFromToml(argv[++i]);
+        } else if (arg == "--ip" && i + 1 < argc) {
+            cfg.grpcIp = argv[++i];
+        } else if (arg == "--grpc-port" && i + 1 < argc) {
+            cfg.grpcPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+        } else if (arg == "--check-alive-ms" && i + 1 < argc) {
+            cfg.checkAlivePeriodMs = std::stoi(argv[++i]);
+        } else {
+            std::cerr << "Unknown option: " << arg << "\n";
+            printUsage(argv[0]);
+            return 1;
+        }
+    }
+
+    std::signal(SIGINT, handleSignal);
+    std::signal(SIGTERM, handleSignal);
+
+    const std::string serverAddress = cfg.grpcIp + ":" + std::to_string(cfg.grpcPort);
+    owt_cluster::ClusterManagerService service(cfg);
+
+    grpc::ServerBuilder builder;
+    builder.AddListeningPort(serverAddress, grpc::InsecureServerCredentials());
+    builder.RegisterService(&service);
+
+    std::unique_ptr<grpc::Server> server(builder.BuildAndStart());
+    if (!server) {
+        std::cerr << "Failed to start ClusterManager gRPC server on " << serverAddress << "\n";
+        return 1;
+    }
+
+    std::cout << "owt_cluster_manager listening on " << serverAddress << std::endl;
+    while (!g_stopRequested.load(std::memory_order_acquire)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+
+    service.shutdown();
+    server->Shutdown();
+    return 0;
+}
