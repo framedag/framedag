@@ -50,18 +50,29 @@ InternalClient::InternalClient(const std::string& streamId,
 InternalClient::~InternalClient()
 {
     m_ready.store(false, std::memory_order_release);
-    m_client->close();
-    m_client.reset();
+    {
+        std::lock_guard<std::mutex> lock(m_listenerMutex);
+        m_listener = nullptr;
+    }
+    if (m_client) {
+        m_client->close();
+        m_client.reset();
+    }
 }
 
 void InternalClient::connect(const std::string& ip, unsigned int port)
 {
-    m_client->createConnection(ip, port);
+    if (m_client) {
+        m_client->createConnection(ip, port);
+    }
 }
 
 void InternalClient::onFeedback(const FeedbackMsg& msg)
 {
     if (!m_ready.load(std::memory_order_acquire) && msg.cmd != INIT_STREAM_ID) {
+        return;
+    }
+    if (!m_client) {
         return;
     }
     uint8_t sendBuffer[1 + sizeof(FeedbackMsg)];
@@ -78,13 +89,19 @@ void InternalClient::onConnected()
             ELOG_WARN("Too long streamId:%s, will be resized", m_streamId.c_str());
             m_streamId.resize(FeedbackMsg::kMaxBufferByteLength);
         }
-        std::memcpy(msg.buffer.data, m_streamId.c_str(), m_streamId.length());
+        std::memcpy(msg.buffer.data, m_streamId.data(), m_streamId.length());
         msg.buffer.len = static_cast<uint32_t>(m_streamId.length());
         onFeedback(msg);
     }
     m_ready.store(true, std::memory_order_release);
-    if (m_listener) {
-        m_listener->onConnected();
+
+    Listener* listener = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(m_listenerMutex);
+        listener = m_listener;
+    }
+    if (listener) {
+        listener->onConnected();
     }
 }
 
@@ -130,9 +147,14 @@ void InternalClient::onData(uint8_t* buf, uint32_t len)
 void InternalClient::onDisconnected()
 {
     m_ready.store(false, std::memory_order_release);
-    if (m_listener) {
-        m_listener->onDisconnected();
+    Listener* listener = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(m_listenerMutex);
+        listener = m_listener;
+    }
+    if (listener) {
+        listener->onDisconnected();
     }
 }
 
-} /* namespace owt_base */
+} // namespace owt_base

@@ -5,75 +5,69 @@
 #ifndef OWT_BASE_SELECTOR_VIDEO_QUALITY_SWITCH_H
 #define OWT_BASE_SELECTOR_VIDEO_QUALITY_SWITCH_H
 
-#include "MediaFramePipeline.h"
-#include <logger.h>
-
+#include <atomic>
+#include <cstdint>
 #include <deque>
 #include <memory>
+#include <mutex>
 #include <vector>
+
+#include <logger.h>
+
+#include "MediaFramePipeline.h"
 
 namespace owt_base {
 
-class VideoQualitySwitch : public FrameSource,
-                           public FrameDestination {
+class VideoQualitySwitch final : public FrameSource,
+                                 public FrameDestination {
     DECLARE_LOGGER();
+
 public:
-    VideoQualitySwitch(std::vector<FrameSource*> sources);
-    ~VideoQualitySwitch();
+    explicit VideoQualitySwitch(std::vector<FrameSource*> sources);
+    ~VideoQualitySwitch() override;
+
+    VideoQualitySwitch(const VideoQualitySwitch&) = delete;
+    VideoQualitySwitch& operator=(const VideoQualitySwitch&) = delete;
+    VideoQualitySwitch(VideoQualitySwitch&&) = delete;
+    VideoQualitySwitch& operator=(VideoQualitySwitch&&) = delete;
 
     // Implements FrameDestination
     void onFrame(const Frame&) override;
     void onMetaData(const MetaData&) override;
 
-    // Implements FrameDestination
-    void onFeedback(const owt_base::FeedbackMsg& msg) override;
+    // Implements FrameSource
+    void onFeedback(const FeedbackMsg& msg) override;
 
     void setTargetBitrate(uint32_t targetBps);
 
-    class BitrateCounter : public FrameDestination {
+    class BitrateCounter final : public FrameDestination {
     public:
-        BitrateCounter(): m_totalBits  (0) {}
-        BitrateCounter(VideoQualitySwitch* parent)
-            : m_totalBits(0)
-            , m_parent(parent) {}
-        ~BitrateCounter() = default;
+        BitrateCounter() = default;
+        ~BitrateCounter() override = default;
 
-        // Implements FrameDestination
+        BitrateCounter(const BitrateCounter&) = delete;
+        BitrateCounter& operator=(const BitrateCounter&) = delete;
+
         void onFrame(const Frame&) override;
+        [[nodiscard]] uint32_t bitrate() const;
 
-        uint32_t bitrate();
     private:
         struct Bucket {
-            Bucket(uint64_t ts) : timeStamp(ts), total(0) {}
-            uint64_t timeStamp;
-            uint32_t total;
+            uint64_t timeStamp = 0;
+            uint64_t totalBits = 0;
         };
+        mutable std::mutex m_mutex;
         std::deque<Bucket> m_timeFrames;
-        uint32_t m_totalBits;
-
-        VideoQualitySwitch* m_parent;
+        uint64_t m_totalBits = 0;
     };
-
-    // class KeyFrameDetector : public FrameDestination {
-    // public:
-    //     KeyFrameDetector(VideoQualitySwitch* parent)
-    //         : m_targetIdx(-1)
-    //         , m_parent(parent) {}
-    //     ~KeyFrameDetector() = default;
-
-    //     // Implements FrameDestination
-    //     void onFrame(const Frame&) override;
-    // private:
-    //     int m_targetIdx;
-    //     VideoQualitySwitch* m_parent;
-    // };
 
 private:
     std::vector<FrameSource*> m_sources;
     std::vector<std::shared_ptr<BitrateCounter>> m_bitrateCounters;
-    int m_current;
-    bool m_keyFrameArrived;
-    uint64_t m_lastUpdateTime;
+    std::mutex m_switchMutex;
+    int m_current = -1;
+    std::atomic<bool> m_keyFrameArrived{false};
+    uint64_t m_lastUpdateTime = 0;
 };
 
 } // namespace owt_base

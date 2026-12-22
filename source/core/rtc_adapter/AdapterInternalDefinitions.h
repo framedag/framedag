@@ -5,10 +5,12 @@
 #ifndef RTC_ADAPTER_ADAPTER_INTERNAL_DEFINITIONS_H_
 #define RTC_ADAPTER_ADAPTER_INTERNAL_DEFINITIONS_H_
 
+#include <concepts>
 #include <cstdint>
 #include <memory>
 #include <mutex>
-#include <set>
+#include <unordered_set>
+#include <utility>
 
 #include <api/environment/environment.h>
 #include <api/task_queue/task_queue_base.h>
@@ -21,8 +23,9 @@
 
 namespace rtc_adapter {
 
-template <typename Fn>
-void runSyncOnQueue(webrtc::TaskQueueBase* queue, Fn&& fn) {
+template <std::invocable Fn>
+void runSyncOnQueue(webrtc::TaskQueueBase* queue, Fn&& fn)
+{
     if (!queue || queue->IsCurrent()) {
         fn();
         return;
@@ -35,24 +38,32 @@ void runSyncOnQueue(webrtc::TaskQueueBase* queue, Fn&& fn) {
     done.Wait(webrtc::Event::kForever);
 }
 
-class LocalSsrcGenerator {
+class LocalSsrcGenerator final {
 public:
-    static LocalSsrcGenerator& instance() {
+    [[nodiscard]] static LocalSsrcGenerator& instance()
+    {
         static LocalSsrcGenerator gen;
         return gen;
     }
 
-    uint32_t create() {
+    LocalSsrcGenerator(const LocalSsrcGenerator&) = delete;
+    LocalSsrcGenerator& operator=(const LocalSsrcGenerator&) = delete;
+    LocalSsrcGenerator(LocalSsrcGenerator&&) = delete;
+    LocalSsrcGenerator& operator=(LocalSsrcGenerator&&) = delete;
+
+    [[nodiscard]] uint32_t create()
+    {
         std::lock_guard<std::mutex> lock(m_mutex);
         while (true) {
-            uint32_t ssrc = m_random.Rand(1u, 0xfffffffeu);
+            const uint32_t ssrc = m_random.Rand(1u, 0xfffffffeu);
             if (m_used.insert(ssrc).second) {
                 return ssrc;
             }
         }
     }
 
-    void release(uint32_t ssrc) {
+    void release(uint32_t ssrc)
+    {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_used.erase(ssrc);
     }
@@ -61,7 +72,7 @@ private:
     LocalSsrcGenerator() : m_random(webrtc::TimeMicros()) {}
     std::mutex m_mutex;
     webrtc::Random m_random;
-    std::set<uint32_t> m_used;
+    std::unordered_set<uint32_t> m_used;
 };
 
 class CallOwner {

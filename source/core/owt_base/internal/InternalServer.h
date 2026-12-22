@@ -18,7 +18,7 @@
 
 namespace owt_base {
 
-class InternalServer : public TransportServer::Listener {
+class InternalServer final : public TransportServer::Listener {
     DECLARE_LOGGER();
 
 public:
@@ -41,9 +41,14 @@ public:
                    const std::string& tlsKeyFile);
     ~InternalServer() override;
 
+    InternalServer(const InternalServer&) = delete;
+    InternalServer& operator=(const InternalServer&) = delete;
+    InternalServer(InternalServer&&) = delete;
+    InternalServer& operator=(InternalServer&&) = delete;
+
     bool addSource(const std::string& streamId, FrameSource* src);
     bool removeSource(const std::string& streamId);
-    unsigned int getListeningPort() const;
+    [[nodiscard]] unsigned int getListeningPort() const noexcept;
 
     // TransportServer::Listener
     void onSessionAdded(int id) override;
@@ -54,17 +59,29 @@ private:
     class InternalSession final : public FrameDestination {
     public:
         InternalSession(int id, InternalServer* p)
-            : m_id(id), m_parent(p) {}
+            : m_id(id)
+            , m_parent(p)
+        {
+        }
 
         void onFrame(const Frame& frame) override;
         void onMetaData(const MetaData& metadata) override;
 
-        int id() const { return m_id; }
-        std::string streamId() const { return m_streamId; }
-        void setStreamId(const std::string& streamId) { m_streamId = streamId; }
+        [[nodiscard]] int id() const noexcept { return m_id; }
+        [[nodiscard]] std::string streamId() const
+        {
+            std::lock_guard<std::mutex> lock(m_streamIdMutex);
+            return m_streamId;
+        }
+        void setStreamId(std::string streamId)
+        {
+            std::lock_guard<std::mutex> lock(m_streamIdMutex);
+            m_streamId = std::move(streamId);
+        }
 
     private:
         int m_id;
+        mutable std::mutex m_streamIdMutex;
         std::string m_streamId;
         InternalServer* m_parent;
     };
@@ -77,6 +94,6 @@ private:
     Listener* m_listener;
 };
 
-} /* namespace owt_base */
+} // namespace owt_base
 
 #endif /* InternalServer_h */

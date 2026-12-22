@@ -4,7 +4,6 @@
 
 #include "TransportServer.h"
 
-#include <boost/asio/post.hpp>
 #include <boost/system/error_code.hpp>
 
 namespace owt_base {
@@ -14,6 +13,7 @@ DEFINE_LOGGER(TransportServer, "owt.TransportServer");
 TransportServer::TransportServer(Listener* listener)
     : m_service(getIOService())
     , m_acceptor(m_service->service())
+    , m_alive(std::make_shared<std::atomic<bool>>(true))
     , m_listener(listener)
 {
 }
@@ -48,9 +48,9 @@ bool TransportServer::enableSecure(const std::string& certFile, const std::strin
     }
 }
 
-unsigned int TransportServer::getListeningPort() const
+unsigned int TransportServer::getListeningPort() const noexcept
 {
-    return m_port;
+    return m_port.load(std::memory_order_acquire);
 }
 
 void TransportServer::listenTo(unsigned int minPort, unsigned int maxPort)
@@ -93,32 +93,36 @@ void TransportServer::listenTo(unsigned int minPort, unsigned int maxPort)
         return;
     }
 
-    m_port = m_acceptor.local_endpoint(ec).port();
+    m_port.store(m_acceptor.local_endpoint(ec).port(), std::memory_order_release);
     ELOG_INFO("TransportServer listening on port %u (tls=%d)",
-              m_port, m_sslContext ? 1 : 0);
+              m_port.load(std::memory_order_acquire), m_sslContext ? 1 : 0);
     startAccept();
 }
 
 void TransportServer::startAccept()
 {
-    if (m_isClosed.load(std::memory_order_acquire)) {
+    if (!m_alive->load(std::memory_order_acquire) || m_isClosed.load(std::memory_order_acquire)) {
         return;
     }
+    auto alive = m_alive;
     auto socket = std::make_shared<tcp::socket>(m_service->service());
-    m_acceptor.async_accept(*socket, [this, socket](const boost::system::error_code& ec) {
-        if (ec || m_isClosed.load(std::memory_order_acquire)) {
+    m_acceptor.async_accept(*socket, [this, alive, socket](const boost::system::error_code& ec) {
+        if (!alive->load(std::memory_order_acquire) || ec ||
+            m_isClosed.load(std::memory_order_acquire)) {
             return;
         }
         boost::system::error_code optEc;
         socket->set_option(tcp::no_delay(true), optEc);
 
         if (m_enableSecure.load(std::memory_order_acquire) && m_sslContext) {
-            auto sslSocket = std::make_shared<TransportSession::SSLSocket>(std::move(*socket), *m_sslContext);
+            auto sslSocket = std::make_shared<TransportSession::SSLSocket>(
+                std::move(*socket), *m_sslContext);
             sslSocket->async_handshake(
                 boost::asio::ssl::stream_base::server,
-                [this, sslSocket](const boost::system::error_code& hsEc) {
-                    if (hsEc || m_isClosed.load(std::memory_order_acquire)) {
-                        if (hsEc) {
+                [this, alive, sslSocket](const boost::system::error_code& hsEc) {
+                    if (!alive->load(std::memory_order_acquire) || hsEc ||
+                        m_isClosed.load(std::memory_order_acquire)) {
+                        if (hsEc && alive->load(std::memory_order_acquire)) {
                             ELOG_WARN("TransportServer TLS handshake failed: %s",
                                       hsEc.message().c_str());
                         }
@@ -129,6 +133,9 @@ void TransportServer::startAccept()
                         id, m_service, sslSocket, this);
                     {
                         std::lock_guard<std::mutex> lock(m_sessionMutex);
+                        if (m_isClosed.load(std::memory_order_acquire)) {
+                            return;
+                        }
                         m_sessions.emplace(id, session);
                     }
                     {
@@ -147,6 +154,9 @@ void TransportServer::startAccept()
         auto session = std::make_shared<TransportSession>(id, m_service, std::move(*socket), this);
         {
             std::lock_guard<std::mutex> lock(m_sessionMutex);
+            if (m_isClosed.load(std::memory_order_acquire)) {
+                return;
+            }
             m_sessions.emplace(id, session);
         }
         {
@@ -194,17 +204,22 @@ void TransportServer::closeSession(int id)
 void TransportServer::close()
 {
     bool expected = false;
-    if (!m_isClosed.compare_exchange_strong(expected, true)) {
+    if (!m_isClosed.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
         return;
     }
+    m_alive->store(false, std::memory_order_release);
     {
         std::lock_guard<std::mutex> lock(m_listenerMutex);
         m_listener = nullptr;
     }
-    boost::system::error_code ec;
-    if (m_acceptor.is_open()) {
-        m_acceptor.cancel(ec);
-        m_acceptor.close(ec);
+    if (m_service) {
+        m_service->sync([this]() {
+            boost::system::error_code ec;
+            if (m_acceptor.is_open()) {
+                m_acceptor.cancel(ec);
+                m_acceptor.close(ec);
+            }
+        });
     }
     std::unordered_map<uint32_t, std::shared_ptr<TransportSession>> sessions;
     {
@@ -219,6 +234,9 @@ void TransportServer::close()
 
 void TransportServer::onData(uint32_t id, TransportData data)
 {
+    if (!m_alive->load(std::memory_order_acquire)) {
+        return;
+    }
     std::lock_guard<std::mutex> lock(m_listenerMutex);
     if (m_listener) {
         m_listener->onSessionData(static_cast<int>(id), data.buffer.get(), data.length);
@@ -231,10 +249,13 @@ void TransportServer::onClose(uint32_t id)
         std::lock_guard<std::mutex> lock(m_sessionMutex);
         m_sessions.erase(id);
     }
+    if (!m_alive->load(std::memory_order_acquire)) {
+        return;
+    }
     std::lock_guard<std::mutex> lock(m_listenerMutex);
     if (m_listener) {
         m_listener->onSessionRemoved(static_cast<int>(id));
     }
 }
 
-} /* namespace owt_base */
+} // namespace owt_base

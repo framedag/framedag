@@ -167,3 +167,57 @@ TEST(InternalTransportTest, TlsLoopbackFrameAndFeedback) {
     std::remove(keyPath.c_str());
 }
 
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+TEST(InternalTransportTest, OversizedLengthHeaderClosesSessionAndRapidClientCloseIsSafe) {
+    class CountingServerListener : public TransportServer::Listener {
+    public:
+        void onSessionAdded(int) override { added.fetch_add(1); }
+        void onSessionData(int, uint8_t*, uint32_t) override { dataHits.fetch_add(1); }
+        void onSessionRemoved(int) override {
+            std::lock_guard<std::mutex> lock(mtx);
+            removed.fetch_add(1);
+            cv.notify_all();
+        }
+        std::atomic<int> added{0};
+        std::atomic<int> dataHits{0};
+        std::atomic<int> removed{0};
+        std::mutex mtx;
+        std::condition_variable cv;
+    };
+
+    CountingServerListener srvListener;
+    TransportServer server(&srvListener);
+    server.listenTo(0, 0);
+    const unsigned int port = server.getListeningPort();
+    ASSERT_GT(port, 0u);
+
+    // Send a 32 MB length header (> 16 MB limit) and verify server closes the session.
+    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(fd, 0);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = ::inet_addr("127.0.0.1");
+    addr.sin_port = htons(static_cast<uint16_t>(port));
+    ASSERT_EQ(::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)), 0);
+    const uint32_t badLen = htonl(32u * 1024u * 1024u);
+    ASSERT_EQ(::send(fd, &badLen, sizeof(badLen), 0), static_cast<ssize_t>(sizeof(badLen)));
+    {
+        std::unique_lock<std::mutex> lock(srvListener.mtx);
+        ASSERT_TRUE(srvListener.cv.wait_for(lock, std::chrono::seconds(3), [&]() {
+            return srvListener.removed.load() >= 1;
+        }));
+    }
+    EXPECT_EQ(srvListener.dataHits.load(), 0);
+    ::close(fd);
+
+    // Rapid connect + destroy stress (must not UAF inside async_resolve/async_connect).
+    for (int i = 0; i < 16; ++i) {
+        TransportClient client(nullptr);
+        client.createConnection("127.0.0.1", port);
+    }
+    server.close();
+}
+

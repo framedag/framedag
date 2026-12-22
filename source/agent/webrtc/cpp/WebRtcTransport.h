@@ -118,7 +118,7 @@ private:
 
     std::unique_ptr<IceTransport> m_ice;
     std::unique_ptr<DtlsSrtpTransport> m_dtls;
-    rtc_adapter::RtcAdapter* m_rtcAdapter = nullptr;
+    rtc_adapter::UniqueRtcAdapter m_rtcAdapter;
 
     mutable std::mutex m_mutex;
     bool m_closed = false;

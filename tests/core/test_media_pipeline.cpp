@@ -194,3 +194,167 @@ TEST(SelectorTest, AudioRankerAndVideoQualitySwitchConstruct) {
     vqs.removeVideoDestination(&vout);
     SUCCEED();
 }
+
+#include <arpa/inet.h>
+#include <thread>
+#include "JobTimer.h"
+#include "rtputils.h"
+
+TEST(JobTimerTest, DoesNotFireBeforeStartAndStopsCleanly) {
+    class CountingListener : public JobTimerListener {
+    public:
+        void onTimeout() override { count.fetch_add(1, std::memory_order_relaxed); }
+        std::atomic<int> count{0};
+    };
+
+    CountingListener listener;
+    {
+        JobTimer timer(50, &listener);
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        EXPECT_EQ(listener.count.load(), 0);
+        timer.start();
+        std::this_thread::sleep_for(std::chrono::milliseconds(90));
+        EXPECT_GE(listener.count.load(), 1);
+        timer.stop();
+        const int afterStop = listener.count.load();
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        EXPECT_EQ(listener.count.load(), afterStop);
+    }
+
+    // SharedJobTimer concurrent add/remove stress test.
+    auto shared = SharedJobTimer::GetSharedFrequencyTimer(50);
+    std::vector<std::unique_ptr<CountingListener>> listeners;
+    for (int i = 0; i < 8; ++i) {
+        listeners.push_back(std::make_unique<CountingListener>());
+        shared->addListener(listeners.back().get());
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    for (auto& l : listeners) {
+        shared->removeListener(l.get());
+    }
+    listeners.clear();
+}
+
+TEST(MediaPipelineTest, DestinationAutoDetachReentrancyAndNullGuard) {
+    TestFrameSource src1;
+    TestFrameSource src2;
+
+    src1.addVideoDestination(nullptr);
+
+    {
+        TestFrameDest dest;
+        src1.addVideoDestination(&dest);
+        src1.addVideoDestination(&dest); // duplicate ignored
+        uint8_t dummy[4] = {};
+        Frame vf{};
+        vf.format = FRAME_FORMAT_H264;
+        vf.payload = dummy;
+        vf.length = sizeof(dummy);
+        src1.push(vf);
+        EXPECT_EQ(dest.frameCount, 1);
+
+        // Switching to src2 and detaching expected=src1 must keep src2 attached.
+        src2.addVideoDestination(&dest);
+        dest.unsetVideoSource(&src1);
+        EXPECT_TRUE(dest.hasVideoSource());
+    } // dest auto-detaches from src2
+
+    uint8_t dummy[4] = {};
+    Frame vf{};
+    vf.format = FRAME_FORMAT_H264;
+    vf.payload = dummy;
+    vf.length = sizeof(dummy);
+    src1.push(vf);
+    src2.push(vf);
+
+    // Re-entrant remove inside onFrame must not deadlock or crash.
+    class SelfRemovingDest : public FrameDestination {
+    public:
+        explicit SelfRemovingDest(FrameSource* s) : src(s) {}
+        void onFrame(const Frame&) override {
+            ++hits;
+            if (src) src->removeVideoDestination(this);
+        }
+        FrameSource* src;
+        int hits = 0;
+    };
+    SelfRemovingDest selfRm(&src1);
+    src1.addVideoDestination(&selfRm);
+    src1.push(vf);
+    src1.push(vf);
+    EXPECT_EQ(selfRm.hits, 1);
+}
+
+TEST(SelectorTest, VideoQualitySwitchHandlesNullAndHighBitrateWithoutOverflow) {
+    TestFrameSource v1;
+    VideoQualitySwitch vqs({nullptr, &v1, nullptr});
+    vqs.setTargetBitrate(10'000'000u);
+
+    VideoQualitySwitch::BitrateCounter counter;
+    // Push 600 KB (~4.8 Mbit) in a single bucket window -> must not overflow 32-bit bits*1000.
+    std::vector<uint8_t> big(600 * 1024, 0);
+    Frame f{};
+    f.format = FRAME_FORMAT_H264;
+    f.payload = big.data();
+    f.length = static_cast<uint32_t>(big.size());
+    counter.onFrame(f);
+    const uint32_t bps = counter.bitrate();
+    EXPECT_GT(bps, 40'000'000u);
+}
+
+TEST(SelectorTest, AudioRankerConcurrentUpdateRemoveDestroy) {
+    class NullVisitor : public AudioRanker::Visitor {
+    public:
+        void onRankChange(std::vector<std::pair<std::string, std::string>>) override {}
+    };
+    NullVisitor visitor;
+    TestFrameSource a1;
+    TestFrameDest out1;
+    {
+        AudioRanker ranker(&visitor, true, 0);
+        ranker.addOutput(&out1);
+        ranker.addInput(&a1, "s1", "u1");
+        std::thread t([&]() {
+            for (int i = 0; i < 50; ++i) {
+                ranker.updateInput("s1", i % 100);
+            }
+        });
+        t.join();
+        ranker.removeInput("s1");
+    }
+    SUCCEED();
+}
+
+TEST(RtpUtilsTest, RedHeaderLengthRtpExtAndSpanBoundsChecks) {
+    // redheader: payloadtype=100, follow=1, tsOffset=0x123, length=0x2AB
+    redheader rh{};
+    const uint32_t val24 = ((0x123u & 0x3FFFu) << 18) | ((0x2ABu & 0x3FFu) << 8);
+    rh.tsLength = htonl(val24) & 0xFFFFFFu;
+    // Note: ntohl(tsLength) expects full 32-bit big-endian word matching legacy struct layout.
+    redheader rhFull{};
+    rhFull.tsLength = htonl(val24);
+    EXPECT_EQ(rhFull.getLength(), 0x2ABu);
+    (void)rh;
+
+    // RTP packet with V=2, CC=1, X=1, extLen=2 words (8 bytes) -> total header = 12 + 4 + 4 + 8 = 28 bytes.
+    std::vector<uint8_t> pkt(32, 0);
+    pkt[0] = 0x91; // V=2, X=1, CC=1
+    pkt[1] = 96;
+    pkt[16] = 0xBE;
+    pkt[17] = 0xDE;
+    pkt[18] = 0x00;
+    pkt[19] = 0x02;
+    auto hdrLen = parseRtpHeaderLength(pkt);
+    ASSERT_TRUE(hdrLen.has_value());
+    EXPECT_EQ(*hdrLen, 28u);
+    EXPECT_FALSE(parseRtpHeaderLength(std::span<const uint8_t>(pkt.data(), 10)).has_value());
+    EXPECT_FALSE(parseRtpHeaderLength(std::span<const uint8_t>(pkt.data(), 20)).has_value());
+
+    std::vector<uint8_t> sdes = {0x81, RTCP_SDES_PT, 0x00, 0x01};
+    std::vector<uint8_t> bye = {0x81, RTCP_BYE, 0x00, 0x01};
+    std::vector<uint8_t> shortBuf = {0x80};
+    EXPECT_TRUE(isRtcpPacket(sdes));
+    EXPECT_TRUE(isRtcpPacket(bye));
+    EXPECT_FALSE(isRtcpPacket(shortBuf));
+    EXPECT_FALSE(isFeedbackPacket(sdes));
+}

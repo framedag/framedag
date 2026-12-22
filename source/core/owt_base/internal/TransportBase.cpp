@@ -21,38 +21,45 @@ namespace {
 
 constexpr uint32_t kHeaderSize = 4;
 constexpr uint32_t kInitialReadBufSize = 4096;
-constexpr uint32_t kMaxMessageSize = 16 * 1024 * 1024;
+constexpr uint32_t kMaxMessageSize = 16u * 1024u * 1024u;
 
-std::mutex g_secretMutex;
-std::string g_passphrase;
+struct SecretState {
+    std::mutex mutex;
+    std::string passphrase;
+};
+
+SecretState& secretState()
+{
+    static SecretState state;
+    return state;
+}
 
 } // namespace
 
 TransportMessage::TransportMessage()
-    : m_buffer(new uint8_t[kHeaderSize]())
+    : m_buffer(std::make_shared<uint8_t[]>(kHeaderSize))
     , m_bufferSize(kHeaderSize)
-    , m_receivedBytes(0)
 {
 }
 
 TransportMessage::TransportMessage(const uint8_t* data, uint32_t length)
-    : m_buffer(new uint8_t[kHeaderSize + length])
+    : m_buffer(std::make_shared<uint8_t[]>(kHeaderSize + length))
     , m_bufferSize(kHeaderSize + length)
     , m_receivedBytes(kHeaderSize + length)
 {
-    uint32_t netLen = htonl(length);
+    const uint32_t netLen = htonl(length);
     std::memcpy(m_buffer.get(), &netLen, kHeaderSize);
     if (data && length > 0) {
         std::memcpy(m_buffer.get() + kHeaderSize, data, length);
     }
 }
 
-bool TransportMessage::isComplete() const
+bool TransportMessage::isComplete() const noexcept
 {
     return m_receivedBytes >= kHeaderSize && missingBytes() == 0;
 }
 
-uint32_t TransportMessage::missingBytes() const
+uint32_t TransportMessage::missingBytes() const noexcept
 {
     if (m_receivedBytes < kHeaderSize) {
         return kHeaderSize - m_receivedBytes;
@@ -61,12 +68,14 @@ uint32_t TransportMessage::missingBytes() const
     return expected > m_receivedBytes ? (expected - m_receivedBytes) : 0;
 }
 
-uint32_t TransportMessage::fillData(const uint8_t* data, uint32_t length)
+TransportMessage::FillStatus TransportMessage::fillData(const uint8_t* data,
+                                                        uint32_t length,
+                                                        uint32_t& consumed)
 {
+    consumed = 0;
     if (!data || length == 0) {
-        return 0;
+        return FillStatus::Ok;
     }
-    uint32_t consumed = 0;
     if (m_receivedBytes < kHeaderSize) {
         const uint32_t headerNeed = kHeaderSize - m_receivedBytes;
         const uint32_t copyLen = std::min(headerNeed, length);
@@ -77,11 +86,11 @@ uint32_t TransportMessage::fillData(const uint8_t* data, uint32_t length)
             const uint32_t pLen = payloadLength();
             if (pLen > kMaxMessageSize) {
                 clear();
-                return length;
+                return FillStatus::OversizedError;
             }
             const uint32_t totalSize = kHeaderSize + pLen;
             if (totalSize > m_bufferSize) {
-                std::shared_ptr<uint8_t[]> newBuf(new uint8_t[totalSize]);
+                auto newBuf = std::make_shared<uint8_t[]>(totalSize);
                 std::memcpy(newBuf.get(), m_buffer.get(), kHeaderSize);
                 m_buffer = std::move(newBuf);
                 m_bufferSize = totalSize;
@@ -97,24 +106,24 @@ uint32_t TransportMessage::fillData(const uint8_t* data, uint32_t length)
             consumed += copyLen;
         }
     }
-    return consumed;
+    return FillStatus::Ok;
 }
 
 void TransportMessage::clear()
 {
     m_receivedBytes = 0;
     if (m_bufferSize < kHeaderSize) {
-        m_buffer.reset(new uint8_t[kHeaderSize]());
+        m_buffer = std::make_shared<uint8_t[]>(kHeaderSize);
         m_bufferSize = kHeaderSize;
     }
 }
 
-uint8_t* TransportMessage::payloadData() const
+uint8_t* TransportMessage::payloadData() const noexcept
 {
     return m_buffer.get() + kHeaderSize;
 }
 
-uint32_t TransportMessage::payloadLength() const
+uint32_t TransportMessage::payloadLength() const noexcept
 {
     if (m_receivedBytes < kHeaderSize) {
         return 0;
@@ -124,23 +133,36 @@ uint32_t TransportMessage::payloadLength() const
     return ntohl(netLen);
 }
 
-uint8_t* TransportMessage::messageData() const
+uint8_t* TransportMessage::messageData() const noexcept
 {
     return m_buffer.get();
 }
 
-uint32_t TransportMessage::messageLength() const
+uint32_t TransportMessage::messageLength() const noexcept
 {
     return kHeaderSize + payloadLength();
 }
 
 TransportData::TransportData(const uint8_t* data, uint32_t len)
-    : buffer(len > 0 ? new uint8_t[len] : nullptr)
+    : buffer(len > 0 ? std::make_shared<uint8_t[]>(len) : nullptr)
     , length(len)
 {
     if (data && len > 0) {
         std::memcpy(buffer.get(), data, len);
     }
+}
+
+TransportData TransportData::makeFramed(const uint8_t* data, uint32_t len)
+{
+    TransportData framed;
+    framed.length = kHeaderSize + len;
+    framed.buffer = std::make_shared<uint8_t[]>(framed.length);
+    const uint32_t netLen = htonl(len);
+    std::memcpy(framed.buffer.get(), &netLen, kHeaderSize);
+    if (data && len > 0) {
+        std::memcpy(framed.buffer.get() + kHeaderSize, data, len);
+    }
+    return framed;
 }
 
 TransportSession::TransportSession(uint32_t id,
@@ -172,7 +194,10 @@ TransportSession::~TransportSession() = default;
 
 void TransportSession::start()
 {
-    receiveData();
+    auto self = shared_from_this();
+    boost::asio::post(m_service->service(), [self]() {
+        self->receiveData();
+    });
 }
 
 void TransportSession::close()
@@ -201,6 +226,11 @@ void TransportSession::handleClose()
         m_socket.shutdown(tcp::socket::shutdown_both, ec);
         m_socket.close(ec);
     }
+    while (!m_sendQueue.empty()) {
+        m_sendQueue.pop();
+    }
+    m_queuedBytes = 0;
+
     Listener* listener = nullptr;
     {
         std::lock_guard<std::mutex> lock(m_listenerMutex);
@@ -214,22 +244,46 @@ void TransportSession::handleClose()
 
 void TransportSession::sendData(TransportData data)
 {
+    if (data.length > kMaxMessageSize) {
+        ELOG_WARN("Dropping oversized outbound transport frame (%u bytes)", data.length);
+        return;
+    }
+    // Frame once into a single buffer (avoids double allocation/memcpy).
+    TransportData framed = TransportData::makeFramed(data.buffer.get(), data.length);
     auto self = shared_from_this();
-    boost::asio::post(m_service->service(), [self, data = std::move(data)]() mutable {
-        self->prepareSend(std::move(data));
+    boost::asio::post(m_service->service(), [self, framed = std::move(framed)]() mutable {
+        self->prepareSend(std::move(framed));
     });
 }
 
-void TransportSession::prepareSend(TransportData data)
+void TransportSession::prepareSend(TransportData framed)
 {
     if (m_isClosed) {
         return;
     }
-    TransportMessage msg(data.buffer.get(), data.length);
-    TransportData framed;
-    framed.length = msg.messageLength();
-    framed.buffer.reset(new uint8_t[framed.length]);
-    std::memcpy(framed.buffer.get(), msg.messageData(), framed.length);
+    // Backpressure: drop oldest queued frames if the peer stalls (never drop the in-flight front).
+    while (m_sendQueue.size() > (m_sending ? 1u : 0u) &&
+           (m_sendQueue.size() >= kMaxQueuedMessages ||
+            m_queuedBytes + framed.length > kMaxQueuedBytes)) {
+        if (m_sending) {
+            // Keep index 0 alive because async_write holds a raw pointer to front.buffer.
+            TransportData inFlight = std::move(m_sendQueue.front());
+            m_sendQueue.pop();
+            m_queuedBytes -= m_sendQueue.front().length;
+            m_sendQueue.pop();
+            std::queue<TransportData> rebuilt;
+            rebuilt.push(std::move(inFlight));
+            while (!m_sendQueue.empty()) {
+                rebuilt.push(std::move(m_sendQueue.front()));
+                m_sendQueue.pop();
+            }
+            m_sendQueue.swap(rebuilt);
+        } else {
+            m_queuedBytes -= m_sendQueue.front().length;
+            m_sendQueue.pop();
+        }
+    }
+    m_queuedBytes += framed.length;
     m_sendQueue.push(std::move(framed));
     if (!m_sending) {
         sendHandler();
@@ -266,6 +320,7 @@ void TransportSession::writeHandler(const boost::system::error_code& ec, std::si
         return;
     }
     if (!m_sendQueue.empty()) {
+        m_queuedBytes -= m_sendQueue.front().length;
         m_sendQueue.pop();
     }
     sendHandler();
@@ -301,9 +356,18 @@ void TransportSession::readHandler(const boost::system::error_code& ec, std::siz
         return;
     }
     uint32_t offset = 0;
-    const uint32_t total = static_cast<uint32_t>(bytes);
+    const auto total = static_cast<uint32_t>(bytes);
     while (offset < total) {
-        offset += m_receivedMessage.fillData(m_receivedBuffer.data() + offset, total - offset);
+        uint32_t consumed = 0;
+        const auto status = m_receivedMessage.fillData(
+            m_receivedBuffer.data() + offset, total - offset, consumed);
+        if (status == TransportMessage::FillStatus::OversizedError) {
+            ELOG_WARN("Closing session %u due to oversized transport message (>%u bytes)",
+                      m_id, kMaxMessageSize);
+            handleClose();
+            return;
+        }
+        offset += consumed;
         if (m_receivedMessage.isComplete()) {
             TransportData payload(m_receivedMessage.payloadData(), m_receivedMessage.payloadLength());
             m_receivedMessage.clear();
@@ -322,14 +386,16 @@ void TransportSession::readHandler(const boost::system::error_code& ec, std::siz
 
 void TransportSecret::setPassphrase(std::string p)
 {
-    std::lock_guard<std::mutex> lock(g_secretMutex);
-    g_passphrase = std::move(p);
+    auto& state = secretState();
+    std::lock_guard<std::mutex> lock(state.mutex);
+    state.passphrase = std::move(p);
 }
 
 std::string TransportSecret::getPassphrase()
 {
-    std::lock_guard<std::mutex> lock(g_secretMutex);
-    return g_passphrase;
+    auto& state = secretState();
+    std::lock_guard<std::mutex> lock(state.mutex);
+    return state.passphrase;
 }
 
-} /* namespace owt_base */
+} // namespace owt_base

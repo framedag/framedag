@@ -5,9 +5,12 @@
 #ifndef RTC_ADAPTER_VIDEO_SEND_ADAPTER_
 #define RTC_ADAPTER_VIDEO_SEND_ADAPTER_
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <shared_mutex>
+#include <vector>
 
 #include <AdapterInternalDefinitions.h>
 #include <RtcAdapter.h>
@@ -16,9 +19,7 @@
 #include <modules/rtp_rtcp/include/rtp_rtcp_defines.h>
 #include <modules/rtp_rtcp/source/rtp_rtcp_impl2.h>
 #include <modules/rtp_rtcp/source/rtp_sender_video.h>
-#include <rtc_base/random.h>
 #include <rtc_base/rate_limiter.h>
-#include <rtc_base/time_utils.h>
 
 namespace rtc_adapter {
 
@@ -40,6 +41,9 @@ public:
                          const RtcAdapter::Config& config,
                          SendBitrateObserver* bitrateObserver);
     ~VideoSendAdapterImpl() override;
+
+    VideoSendAdapterImpl(const VideoSendAdapterImpl&) = delete;
+    VideoSendAdapterImpl& operator=(const VideoSendAdapterImpl&) = delete;
 
     // Implement VideoSendAdapter
     void onFrame(const owt_base::Frame&) override;
@@ -66,7 +70,7 @@ private:
     bool init();
 
     RtcAdapter::Config m_config;
-    bool m_keyFrameArrived = false;
+    std::atomic<bool> m_keyFrameArrived{false};
     std::unique_ptr<webrtc::RateLimiter> m_retransmissionRateLimiter;
     std::unique_ptr<webrtc::ModuleRtpRtcpImpl2> m_rtpRtcp;
     std::shared_mutex m_rtpRtcpMutex;
@@ -82,8 +86,11 @@ private:
     std::unique_ptr<webrtc::RTPSenderVideo> m_senderVideo;
     CallOwner* m_owner = nullptr;
     std::shared_ptr<webrtc::RtpTransportControllerSendInterface> m_transportControllerSend;
+    mutable std::mutex m_statsMutex;
     VideoSendAdapter::Stats m_stats{};
     SendBitrateObserver* m_bitrateObserver = nullptr;
+
+    std::vector<uint8_t> m_filteredPayload;
 
     // Listeners
     AdapterFeedbackListener* m_feedbackListener = nullptr;

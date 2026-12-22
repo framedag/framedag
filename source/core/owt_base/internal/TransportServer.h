@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 
 #include <boost/asio/ip/tcp.hpp>
@@ -22,7 +23,7 @@
 
 namespace owt_base {
 
-class TransportServer : public TransportSession::Listener {
+class TransportServer final : public TransportSession::Listener {
     DECLARE_LOGGER();
 
 public:
@@ -37,9 +38,14 @@ public:
     explicit TransportServer(Listener* listener);
     ~TransportServer() override;
 
+    TransportServer(const TransportServer&) = delete;
+    TransportServer& operator=(const TransportServer&) = delete;
+    TransportServer(TransportServer&&) = delete;
+    TransportServer& operator=(TransportServer&&) = delete;
+
     void enableSecure();
     bool enableSecure(const std::string& certFile, const std::string& keyFile);
-    unsigned int getListeningPort() const;
+    [[nodiscard]] unsigned int getListeningPort() const noexcept;
     void listenTo(unsigned int minPort, unsigned int maxPort);
     void sendSessionData(int id, const uint8_t* data, uint32_t len);
     void closeSession(int id);
@@ -55,10 +61,11 @@ private:
     std::shared_ptr<IOService> m_service;
     std::unique_ptr<boost::asio::ssl::context> m_sslContext;
     tcp::acceptor m_acceptor;
+    std::shared_ptr<std::atomic<bool>> m_alive;
     std::atomic<bool> m_isClosed{false};
     std::atomic<bool> m_enableSecure{false};
     std::atomic<uint32_t> m_nextSessionId{1};
-    unsigned int m_port = 0;
+    std::atomic<unsigned int> m_port{0};
 
     std::mutex m_sessionMutex;
     std::unordered_map<uint32_t, std::shared_ptr<TransportSession>> m_sessions;
@@ -66,6 +73,6 @@ private:
     Listener* m_listener;
 };
 
-} /* namespace owt_base */
+} // namespace owt_base
 
 #endif /* TransportServer_h */

@@ -15,15 +15,20 @@
 
 namespace owt_base {
 
-class I420BufferManager {
+class I420BufferManager final {
     DECLARE_LOGGER();
 
 public:
     explicit I420BufferManager(uint32_t maxFrames);
     ~I420BufferManager() = default;
 
-    std::shared_ptr<I420Buffer> getFreeBuffer(uint32_t width, uint32_t height);
-    size_t poolSize() const;
+    I420BufferManager(const I420BufferManager&) = delete;
+    I420BufferManager& operator=(const I420BufferManager&) = delete;
+    I420BufferManager(I420BufferManager&&) = delete;
+    I420BufferManager& operator=(I420BufferManager&&) = delete;
+
+    [[nodiscard]] std::shared_ptr<I420Buffer> getFreeBuffer(uint32_t width, uint32_t height);
+    [[nodiscard]] size_t poolSize() const;
 
 private:
     uint32_t m_maxFrames;

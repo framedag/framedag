@@ -140,7 +140,7 @@ public:
 } // namespace
 
 TEST(RtcAdapterTest, VideoSendReceiveAndDecodeRoundTrip) {
-    RtcAdapter* adapter = RtcAdapterFactory::CreateRtcAdapter();
+    auto adapter = RtcAdapterFactory::CreateUnique();
     ASSERT_NE(adapter, nullptr);
 
     RtpCollector rtpCollector;
@@ -148,7 +148,7 @@ TEST(RtcAdapterTest, VideoSendReceiveAndDecodeRoundTrip) {
     sendCfg.rtp_listener = &rtpCollector;
     sendCfg.bandwidth_estimation = false;
 
-    VideoSendAdapter* sender = adapter->createVideoSender(sendCfg);
+    auto sender = adapter->makeVideoSender(sendCfg);
     ASSERT_NE(sender, nullptr);
     const uint32_t ssrc = sender->ssrc();
     ASSERT_NE(ssrc, 0u);
@@ -161,11 +161,11 @@ TEST(RtcAdapterTest, VideoSendReceiveAndDecodeRoundTrip) {
     recvCfg.frame_listener = &frameWaiter;
     recvCfg.stats_listener = &frameWaiter;
 
-    VideoReceiveAdapter* receiver = adapter->createVideoReceiver(recvCfg);
+    auto receiver = adapter->makeVideoReceiver(recvCfg);
     ASSERT_NE(receiver, nullptr);
 
     FFmpegFrameEncoder encoder(FRAME_FORMAT_VP8);
-    EncoderToSender bridge(sender);
+    EncoderToSender bridge(sender.get());
     const int32_t streamId = encoder.generateStream(320, 240, 30, 500, 1, &bridge);
     ASSERT_GT(streamId, 0);
 
@@ -219,20 +219,17 @@ TEST(RtcAdapterTest, VideoSendReceiveAndDecodeRoundTrip) {
     EXPECT_EQ(decodedSink.lastHeight, 240);
 
     encoder.degenerateStream(streamId);
-    adapter->destoryVideoReceiver(receiver);
-    adapter->destoryVideoSender(sender);
-    RtcAdapterFactory::DestroyRtcAdapter(adapter);
 }
 
 TEST(RtcAdapterTest, AudioSendProducesRtpPacket) {
-    RtcAdapter* adapter = RtcAdapterFactory::CreateRtcAdapter();
+    auto adapter = RtcAdapterFactory::CreateUnique();
     ASSERT_NE(adapter, nullptr);
 
     RtpCollector rtpCollector;
     RtcAdapter::Config sendCfg{};
     sendCfg.rtp_listener = &rtpCollector;
 
-    AudioSendAdapter* audioSender = adapter->createAudioSender(sendCfg);
+    auto audioSender = adapter->makeAudioSender(sendCfg);
     ASSERT_NE(audioSender, nullptr);
     const uint32_t ssrc = audioSender->ssrc();
     ASSERT_NE(ssrc, 0u);
@@ -258,7 +255,82 @@ TEST(RtcAdapterTest, AudioSendProducesRtpPacket) {
         (static_cast<uint32_t>(pkts[0][10]) << 8) |
         static_cast<uint32_t>(pkts[0][11]);
     EXPECT_EQ(pktSsrc, ssrc);
+}
 
-    adapter->destoryAudioSender(audioSender);
-    RtcAdapterFactory::DestroyRtcAdapter(adapter);
+TEST(RtcAdapterTest, AudioSendRtpPassthroughSeqNoAndImmutability) {
+    auto adapter = RtcAdapterFactory::CreateUnique();
+    ASSERT_NE(adapter, nullptr);
+
+    RtpCollector rtpCollector;
+    RtcAdapter::Config sendCfg{};
+    sendCfg.rtp_listener = &rtpCollector;
+
+    auto audioSender = adapter->makeAudioSender(sendCfg);
+    ASSERT_NE(audioSender, nullptr);
+
+    auto makeRtp = [](uint16_t seq) {
+        std::vector<uint8_t> pkt(20, 0x42);
+        pkt[0] = 0x80; // V=2
+        pkt[1] = 120;  // Opus
+        pkt[2] = static_cast<uint8_t>((seq >> 8) & 0xFF);
+        pkt[3] = static_cast<uint8_t>(seq & 0xFF);
+        return pkt;
+    };
+
+    for (uint16_t seq : {uint16_t{255}, uint16_t{256}, uint16_t{257}}) {
+        auto pkt = makeRtp(seq);
+        const auto original = pkt;
+        Frame af{};
+        af.format = FRAME_FORMAT_OPUS;
+        af.payload = pkt.data();
+        af.length = static_cast<uint32_t>(pkt.size());
+        af.additionalInfo.audio.isRtpPacket = 1;
+        audioSender->onFrame(af);
+        // Caller buffer must remain untouched.
+        EXPECT_EQ(pkt, original);
+    }
+
+    auto out = rtpCollector.takeAll();
+    ASSERT_EQ(out.size(), 3u);
+    auto readSeq = [](const std::vector<uint8_t>& p) -> uint16_t {
+        return static_cast<uint16_t>((static_cast<uint16_t>(p[2]) << 8) | p[3]);
+    };
+    EXPECT_EQ(readSeq(out[0]), 255u);
+    EXPECT_EQ(readSeq(out[1]), 256u);
+    EXPECT_EQ(readSeq(out[2]), 257u);
+}
+
+TEST(RtcAdapterTest, VideoSendAudSeiFilterDoesNotMutateCallerBuffer) {
+    auto adapter = RtcAdapterFactory::CreateUnique();
+    ASSERT_NE(adapter, nullptr);
+
+    RtpCollector rtpCollector;
+    RtcAdapter::Config sendCfg{};
+    sendCfg.rtp_listener = &rtpCollector;
+
+    auto sender = adapter->makeVideoSender(sendCfg);
+    ASSERT_NE(sender, nullptr);
+
+    // Annex-B H.264 buffer with AUD (type 9), SEI (type 6), SPS (type 7), PPS (type 8), IDR (type 5).
+    std::vector<uint8_t> h264 = {
+        0, 0, 0, 1, 0x09, 0xF0,
+        0, 0, 0, 1, 0x06, 0x05, 0x01, 0xAA,
+        0, 0, 0, 1, 0x67, 0x42, 0xE0, 0x1E,
+        0, 0, 0, 1, 0x68, 0xCE, 0x3C, 0x80,
+        0, 0, 0, 1, 0x65, 0x88, 0x84, 0x00, 0x11, 0x22,
+    };
+    const auto original = h264;
+
+    Frame vf{};
+    vf.format = FRAME_FORMAT_H264;
+    vf.payload = h264.data();
+    vf.length = static_cast<uint32_t>(h264.size());
+    vf.timeStamp = 90000;
+    vf.additionalInfo.video.width = 160;
+    vf.additionalInfo.video.height = 120;
+    vf.additionalInfo.video.isKeyFrame = true;
+    sender->onFrame(vf);
+
+    EXPECT_EQ(h264, original);
+    EXPECT_FALSE(rtpCollector.takeAll().empty());
 }

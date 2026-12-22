@@ -5,33 +5,43 @@
 #ifndef MediaFrameMulticaster_h
 #define MediaFrameMulticaster_h
 
-#include "MediaFramePipeline.h"
+#include <atomic>
+#include <cstdint>
+#include <memory>
+
 #include <JobTimer.h>
+
+#include "MediaFramePipeline.h"
 
 namespace owt_base {
 
-class MediaFrameMulticaster : public FrameSource, public FrameDestination, public JobTimerListener {
+class MediaFrameMulticaster : public FrameSource,
+                              public FrameDestination,
+                              public JobTimerListener {
 public:
     MediaFrameMulticaster();
-    virtual ~MediaFrameMulticaster();
+    ~MediaFrameMulticaster() override;
+
+    MediaFrameMulticaster(const MediaFrameMulticaster&) = delete;
+    MediaFrameMulticaster& operator=(const MediaFrameMulticaster&) = delete;
+    MediaFrameMulticaster(MediaFrameMulticaster&&) = delete;
+    MediaFrameMulticaster& operator=(MediaFrameMulticaster&&) = delete;
 
     // Implements FrameSource.
-    void onFeedback(const FeedbackMsg&);
+    void onFeedback(const FeedbackMsg&) override;
 
     // Implements FrameDestination.
-    void onFrame(const Frame&);
-
-    // Implements FrameDestination.
-    void onMetaData(const MetaData&);
+    void onFrame(const Frame&) override;
+    void onMetaData(const MetaData&) override;
 
     // Implements JobTimerListener.
-    void onTimeout();
+    void onTimeout() override;
 
 private:
     std::shared_ptr<SharedJobTimer> m_feedbackTimer;
-    uint32_t m_pendingKeyFrameRequests;
+    std::atomic<uint32_t> m_pendingKeyFrameRequests{0};
 };
 
-} /* namespace owt_base */
+} // namespace owt_base
 
 #endif /* MediaFrameMulticaster_h */

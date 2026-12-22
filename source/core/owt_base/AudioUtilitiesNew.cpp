@@ -3,155 +3,73 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "AudioUtilitiesNew.h"
+
+#include <array>
+
 #include "rtputils.h"
-#include "MediaFramePipeline.h"
 
 namespace owt_base {
+
+namespace {
 
 struct AudioCodecInsMap {
     FrameFormat format;
     CodecInst codec;
 };
 
-static const AudioCodecInsMap codecInsDB[] = {
-    {
-        FRAME_FORMAT_PCMU,
-        {
-            PCMU_8000_PT,
-            "PCMU",
-            8000,
-            160,
-            1,
-            64000
-        }
-    },
-    {
-        FRAME_FORMAT_PCMA,
-        {
-            PCMA_8000_PT,
-            "PCMA",
-            8000,
-            160,
-            1,
-            64000
-        }
-    },
-    {
-        FRAME_FORMAT_ISAC16,
-        {
-            ISAC_16000_PT,
-            "ISAC",
-            16000,
-            480,
-            1,
-            32000
-        }
-    },
-    {
-        FRAME_FORMAT_ISAC32,
-        {
-            ISAC_32000_PT,
-            "ISAC",
-            32000,
-            960,
-            1,
-            56000
-        }
-    },
-    {
-        FRAME_FORMAT_OPUS,
-        {
-            OPUS_48000_PT,
-            "opus",
-            48000,
-            960,
-            2,
-            64000
-        }
-    },
-    {
-        FRAME_FORMAT_PCM_48000_2,
-        {
-            L16_48000_PT,
-            "L16",
-            48000,
-            480,
-            2,
-            768000
-        }
-    },
-    {
-        FRAME_FORMAT_ILBC,
-        {
-            ILBC_8000_PT,
-            "ILBC",
-            8000,
-            240,
-            1,
-            13300
-        }
-    },
-    {
-        FRAME_FORMAT_G722_16000_1,
-        {
-            G722_16000_1_PT,
-            "G722",
-            16000,
-            320,
-            1,
-            64000
-        }
-    },
-    {
-        FRAME_FORMAT_G722_16000_2,
-        {
-            G722_16000_2_PT,
-            "G722",
-            16000,
-            320,
-            2,
-            64000
-        }
-    },
-};
+constexpr std::array<AudioCodecInsMap, 9> kCodecInsDB{{
+    {FRAME_FORMAT_PCMU,         {PCMU_8000_PT,    "PCMU", 8000,  160, 1, 64000}},
+    {FRAME_FORMAT_PCMA,         {PCMA_8000_PT,    "PCMA", 8000,  160, 1, 64000}},
+    {FRAME_FORMAT_ISAC16,       {ISAC_16000_PT,   "ISAC", 16000, 480, 1, 32000}},
+    {FRAME_FORMAT_ISAC32,       {ISAC_32000_PT,   "ISAC", 32000, 960, 1, 56000}},
+    {FRAME_FORMAT_OPUS,         {OPUS_48000_PT,   "opus", 48000, 960, 2, 64000}},
+    {FRAME_FORMAT_PCM_48000_2,  {L16_48000_PT,    "L16",  48000, 480, 2, 768000}},
+    {FRAME_FORMAT_ILBC,         {ILBC_8000_PT,    "ILBC", 8000,  240, 1, 13300}},
+    {FRAME_FORMAT_G722_16000_1, {G722_16000_1_PT, "G722", 16000, 320, 1, 64000}},
+    {FRAME_FORMAT_G722_16000_2, {G722_16000_2_PT, "G722", 16000, 320, 2, 64000}},
+}};
 
-static const int numCodecIns = sizeof(codecInsDB) / sizeof(codecInsDB[0]);
+} // namespace
 
-bool getAudioCodecInst(FrameFormat format, CodecInst& audioCodec)
+std::optional<CodecInst> findAudioCodecInst(FrameFormat format) noexcept
 {
-    for (size_t i = 0; i < numCodecIns; i++) {
-        if (codecInsDB[i].format == format) {
-            audioCodec = codecInsDB[i].codec;
-            return true;
+    for (const auto& entry : kCodecInsDB) {
+        if (entry.format == format) {
+            return entry.codec;
         }
     }
+    return std::nullopt;
+}
 
+bool getAudioCodecInst(FrameFormat format, CodecInst& audioCodec) noexcept
+{
+    if (auto found = findAudioCodecInst(format)) {
+        audioCodec = *found;
+        return true;
+    }
     return false;
 }
 
-int getAudioPltype(FrameFormat format)
+int getAudioPltype(FrameFormat format) noexcept
 {
-    for (size_t i = 0; i < numCodecIns; i++) {
-        if (codecInsDB[i].format == format) {
-            return codecInsDB[i].codec.pltype;
-        }
+    if (auto found = findAudioCodecInst(format)) {
+        return found->pltype;
     }
-
     return INVALID_PT;
 }
 
-FrameFormat getAudioFrameFormat(int pltype)
+FrameFormat getAudioFrameFormat(int pltype) noexcept
 {
-    for (size_t i = 0; i < numCodecIns; i++) {
-        if (codecInsDB[i].codec.pltype == pltype) {
-            return codecInsDB[i].format;
+    for (const auto& entry : kCodecInsDB) {
+        if (entry.codec.pltype == pltype) {
+            return entry.format;
         }
     }
-
     return FRAME_FORMAT_UNKNOWN;
 }
 
-int32_t getAudioSampleRate(const FrameFormat format) {
+int32_t getAudioSampleRate(FrameFormat format) noexcept
+{
     switch (format) {
         case FRAME_FORMAT_AAC_48000_2:
             return 48000;
@@ -162,17 +80,14 @@ int32_t getAudioSampleRate(const FrameFormat format) {
         default:
             break;
     }
-
-    for (size_t i = 0; i < numCodecIns; i++) {
-        if (codecInsDB[i].format == format) {
-            return codecInsDB[i].codec.plfreq;
-        }
+    if (auto found = findAudioCodecInst(format)) {
+        return found->plfreq;
     }
-
     return 0;
 }
 
-uint32_t getAudioChannels(const FrameFormat format) {
+uint32_t getAudioChannels(FrameFormat format) noexcept
+{
     switch (format) {
         case FRAME_FORMAT_AAC_48000_2:
             return 2;
@@ -183,14 +98,10 @@ uint32_t getAudioChannels(const FrameFormat format) {
         default:
             break;
     }
-
-    for (size_t i = 0; i < numCodecIns; i++) {
-        if (codecInsDB[i].format == format) {
-            return codecInsDB[i].codec.channels;
-        }
+    if (auto found = findAudioCodecInst(format)) {
+        return static_cast<uint32_t>(found->channels);
     }
-
     return 0;
 }
 
-} /* namespace owt_base */
+} // namespace owt_base

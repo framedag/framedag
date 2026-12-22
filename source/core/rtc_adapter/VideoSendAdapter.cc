@@ -28,17 +28,17 @@ constexpr int kMaxRtpPacketSize = 1200;
 constexpr double kBitrateNotifyDiffer = 0.2;
 constexpr int kMaxNalsPerFrame = 128;
 
-int getNextNaluPosition(uint8_t* buffer, int buffer_size, bool& is_aud_or_sei, int& sc_len)
+int getNextNaluPosition(const uint8_t* buffer, size_t bufferSize, bool& isAudOrSei, size_t& scLen)
 {
-    if (buffer_size < 4) {
+    if (!buffer || bufferSize < 4) {
         return -1;
     }
-    is_aud_or_sei = false;
-    uint8_t* head = buffer;
-    uint8_t* end = buffer + buffer_size - 3;
+    isAudOrSei = false;
+    const uint8_t* head = buffer;
+    const uint8_t* end = buffer + bufferSize - 3;
     while (head < end) {
         if (head[0]) {
-            head++;
+            ++head;
             continue;
         }
         if (head[1]) {
@@ -47,78 +47,84 @@ int getNextNaluPosition(uint8_t* buffer, int buffer_size, bool& is_aud_or_sei, i
         }
         if (head[2]) {
             if (head[2] == 0x01) {
-                if (((head[3] & 0x1F) == 9) || ((head[3] & 0x1F) == 6)) {
-                    is_aud_or_sei = true;
+                const uint8_t nalType = head[3] & 0x1F;
+                if (nalType == 9 || nalType == 6) {
+                    isAudOrSei = true;
                 }
-                sc_len = 3;
+                scLen = 3;
                 return static_cast<int>(head - buffer);
             }
             head += 3;
             continue;
         }
         if (head[3] != 0x01) {
-            head++;
+            ++head;
             continue;
         }
         if (head + 1 >= end) {
             break;
         }
-        if (((head[4] & 0x1F) == 9) || ((head[4] & 0x1F) == 6)) {
-            is_aud_or_sei = true;
+        const uint8_t nalType = head[4] & 0x1F;
+        if (nalType == 9 || nalType == 6) {
+            isAudOrSei = true;
         }
-        sc_len = 4;
+        scLen = 4;
         return static_cast<int>(head - buffer);
     }
     return -1;
 }
 
-int dropAUDandSEI(uint8_t* framePayload, int frameLength)
+// Returns original span (zero-copy) when no AUD/SEI NALUs are present,
+// otherwise writes filtered NALUs into `scratch` without mutating caller memory.
+std::span<const uint8_t> filterAudAndSei(std::span<const uint8_t> payload,
+                                         std::vector<uint8_t>& scratch)
 {
-    uint8_t* head = framePayload;
-    std::vector<int> nal_offset;
-    std::vector<bool> nal_type_is_aud_or_sei;
-    std::vector<int> nal_size;
-    bool is_aud_or_sei = false;
-    bool has_aud_or_sei = false;
+    struct NalSpan {
+        size_t offset;
+        size_t size;
+        bool drop;
+    };
 
-    int sc_positions_length = 0;
-    int sc_position = 0;
-    int sc_len = 4;
-    while (sc_positions_length < kMaxNalsPerFrame) {
-        int nalu_position = getNextNaluPosition(framePayload + sc_position,
-                                                frameLength - sc_position,
-                                                is_aud_or_sei,
-                                                sc_len);
-        if (nalu_position < 0) {
+    std::vector<NalSpan> nals;
+    nals.reserve(8);
+    bool hasDropped = false;
+    size_t pos = 0;
+
+    while (static_cast<int>(nals.size()) < kMaxNalsPerFrame && pos < payload.size()) {
+        bool isAudOrSei = false;
+        size_t scLen = 4;
+        const int rel = getNextNaluPosition(payload.data() + pos, payload.size() - pos, isAudOrSei, scLen);
+        if (rel < 0) {
             break;
         }
-        sc_position += nalu_position;
-        nal_offset.push_back(sc_position);
-        sc_position += sc_len;
-        ++sc_positions_length;
-        if (is_aud_or_sei) {
-            has_aud_or_sei = true;
+        const size_t nalStart = pos + static_cast<size_t>(rel);
+        nals.push_back(NalSpan{.offset = nalStart, .size = 0, .drop = isAudOrSei});
+        if (isAudOrSei) {
+            hasDropped = true;
         }
-        nal_type_is_aud_or_sei.push_back(is_aud_or_sei);
+        pos = nalStart + scLen;
     }
-    if (sc_positions_length == 0 || !has_aud_or_sei) {
-        return frameLength;
+
+    if (nals.empty() || !hasDropped) {
+        return payload;
     }
-    for (size_t i = 0; i < nal_offset.size(); ++i) {
-        if (i + 1 == nal_offset.size()) {
-            nal_size.push_back(frameLength - nal_offset[i]);
-        } else {
-            nal_size.push_back(nal_offset[i + 1] - nal_offset[i]);
+
+    for (size_t i = 0; i < nals.size(); ++i) {
+        nals[i].size = (i + 1 == nals.size())
+                           ? (payload.size() - nals[i].offset)
+                           : (nals[i + 1].offset - nals[i].offset);
+    }
+
+    scratch.clear();
+    scratch.reserve(payload.size());
+    for (const auto& nal : nals) {
+        if (!nal.drop && nal.size > 0) {
+            scratch.insert(scratch.end(),
+                           payload.data() + nal.offset,
+                           payload.data() + nal.offset + nal.size);
         }
     }
-    int new_size = 0;
-    for (size_t i = 0; i < nal_offset.size(); ++i) {
-        if (!nal_type_is_aud_or_sei[i]) {
-            std::memmove(head + new_size, head + nal_offset[i], static_cast<size_t>(nal_size[i]));
-            new_size += nal_size[i];
-        }
-    }
-    return new_size;
+    return {scratch.data(), scratch.size()};
 }
 
 } // namespace
@@ -157,6 +163,9 @@ VideoSendAdapterImpl::~VideoSendAdapterImpl()
 
 bool VideoSendAdapterImpl::init()
 {
+    if (!m_owner) {
+        return false;
+    }
     runSyncOnQueue(m_owner->taskQueue(), [this]() {
         m_clock = &m_owner->env().clock();
         m_retransmissionRateLimiter = std::make_unique<webrtc::RateLimiter>(m_clock, 1000);
@@ -225,17 +234,17 @@ bool VideoSendAdapterImpl::init()
 
 void VideoSendAdapterImpl::reset()
 {
-    m_keyFrameArrived = false;
+    m_keyFrameArrived.store(false, std::memory_order_release);
     m_timeStampOffset = 0;
 }
 
 void VideoSendAdapterImpl::onFrame(const Frame& frame)
 {
-    if (!frame.payload || frame.length == 0) {
+    if (!frame.payload || frame.length == 0 || !m_clock) {
         return;
     }
 
-    if (!m_keyFrameArrived) {
+    if (!m_keyFrameArrived.load(std::memory_order_acquire)) {
         if (!frame.additionalInfo.video.isKeyFrame) {
             RTC_DLOG(LS_INFO) << "Key frame has not arrived, send key-frame-request.";
             if (m_feedbackListener) {
@@ -244,11 +253,11 @@ void VideoSendAdapterImpl::onFrame(const Frame& frame)
             }
             return;
         }
-        const uint32_t kMsToRtpTimestamp = 90;
+        constexpr uint32_t kMsToRtpTimestamp = 90;
         m_timeStampOffset =
             static_cast<int64_t>(kMsToRtpTimestamp) * m_clock->TimeInMilliseconds() -
             static_cast<int64_t>(frame.timeStamp);
-        m_keyFrameArrived = true;
+        m_keyFrameArrived.store(true, std::memory_order_release);
     }
 
     const uint32_t timeStamp = static_cast<uint32_t>(
@@ -276,6 +285,7 @@ void VideoSendAdapterImpl::onFrame(const Frame& frame)
             return;
         }
         const webrtc::TimeDelta expectedRetx = m_rtpRtcp->ExpectedRetransmissionTime();
+        const std::span<const uint8_t> rawPayload(frame.payload, frame.length);
 
         switch (frame.format) {
             case FRAME_FORMAT_VP8: {
@@ -283,15 +293,8 @@ void VideoSendAdapterImpl::onFrame(const Frame& frame)
                 auto& vp8Header = h.video_type_header.emplace<webrtc::RTPVideoHeaderVP8>();
                 vp8Header.InitRTPVideoHeaderVP8();
                 m_senderVideo->SendVideo(
-                    VP8_90000_PT,
-                    webrtc::kVideoCodecVP8,
-                    timeStamp,
-                    captureTime,
-                    std::span<const uint8_t>(frame.payload, frame.length),
-                    frame.length,
-                    std::move(h),
-                    expectedRetx,
-                    {});
+                    VP8_90000_PT, webrtc::kVideoCodecVP8, timeStamp, captureTime,
+                    rawPayload, rawPayload.size(), std::move(h), expectedRetx, {});
                 break;
             }
             case FRAME_FORMAT_VP9: {
@@ -300,59 +303,31 @@ void VideoSendAdapterImpl::onFrame(const Frame& frame)
                 vp9Header.InitRTPVideoHeaderVP9();
                 vp9Header.inter_pic_predicted = !frame.additionalInfo.video.isKeyFrame;
                 m_senderVideo->SendVideo(
-                    VP9_90000_PT,
-                    webrtc::kVideoCodecVP9,
-                    timeStamp,
-                    captureTime,
-                    std::span<const uint8_t>(frame.payload, frame.length),
-                    frame.length,
-                    std::move(h),
-                    expectedRetx,
-                    {});
+                    VP9_90000_PT, webrtc::kVideoCodecVP9, timeStamp, captureTime,
+                    rawPayload, rawPayload.size(), std::move(h), expectedRetx, {});
                 break;
             }
             case FRAME_FORMAT_H264: {
-                const int frameLength = dropAUDandSEI(frame.payload, static_cast<int>(frame.length));
+                const auto filtered = filterAudAndSei(rawPayload, m_filteredPayload);
                 h.codec = webrtc::VideoCodecType::kVideoCodecH264;
                 h.video_type_header.emplace<webrtc::RTPVideoHeaderH264>();
                 m_senderVideo->SendVideo(
-                    H264_90000_PT,
-                    webrtc::kVideoCodecH264,
-                    timeStamp,
-                    captureTime,
-                    std::span<const uint8_t>(frame.payload, static_cast<size_t>(frameLength)),
-                    static_cast<size_t>(frameLength),
-                    std::move(h),
-                    expectedRetx,
-                    {});
+                    H264_90000_PT, webrtc::kVideoCodecH264, timeStamp, captureTime,
+                    filtered, filtered.size(), std::move(h), expectedRetx, {});
                 break;
             }
             case FRAME_FORMAT_H265: {
                 h.codec = webrtc::VideoCodecType::kVideoCodecH265;
                 m_senderVideo->SendVideo(
-                    H265_90000_PT,
-                    webrtc::kVideoCodecH265,
-                    timeStamp,
-                    captureTime,
-                    std::span<const uint8_t>(frame.payload, frame.length),
-                    frame.length,
-                    std::move(h),
-                    expectedRetx,
-                    {});
+                    H265_90000_PT, webrtc::kVideoCodecH265, timeStamp, captureTime,
+                    rawPayload, rawPayload.size(), std::move(h), expectedRetx, {});
                 break;
             }
             case FRAME_FORMAT_AV1: {
                 h.codec = webrtc::VideoCodecType::kVideoCodecAV1;
                 m_senderVideo->SendVideo(
-                    AV1_90000_PT,
-                    webrtc::kVideoCodecAV1,
-                    timeStamp,
-                    captureTime,
-                    std::span<const uint8_t>(frame.payload, frame.length),
-                    frame.length,
-                    std::move(h),
-                    expectedRetx,
-                    {});
+                    AV1_90000_PT, webrtc::kVideoCodecAV1, timeStamp, captureTime,
+                    rawPayload, rawPayload.size(), std::move(h), expectedRetx, {});
                 break;
             }
             default:
@@ -432,27 +407,33 @@ void VideoSendAdapterImpl::Notify(uint32_t total_bitrate_bps,
     if (m_ssrc != ssrc) {
         return;
     }
-    double diff = std::abs(static_cast<double>(m_stats.total_bitrate_bps) -
-                           static_cast<double>(total_bitrate_bps));
-    if (m_stats.total_bitrate_bps > 0) {
-        diff /= static_cast<double>(m_stats.total_bitrate_bps);
-    }
-    if (diff > kBitrateNotifyDiffer) {
-        m_stats.total_bitrate_bps = total_bitrate_bps;
-        m_stats.retransmit_bitrate_bps = retransmit_bitrate_bps;
-        if (m_bitrateObserver) {
-            bool adjustBitrate = (m_stats.estimated_bandwidth > 0);
-            m_bitrateObserver->notifyBitrate(
-                total_bitrate_bps, retransmit_bitrate_bps, adjustBitrate, m_ssrc);
+    bool notify = false;
+    bool adjustBitrate = false;
+    {
+        std::lock_guard<std::mutex> lock(m_statsMutex);
+        double diff = std::abs(static_cast<double>(m_stats.total_bitrate_bps) -
+                               static_cast<double>(total_bitrate_bps));
+        if (m_stats.total_bitrate_bps > 0) {
+            diff /= static_cast<double>(m_stats.total_bitrate_bps);
         }
+        if (diff > kBitrateNotifyDiffer) {
+            m_stats.total_bitrate_bps = total_bitrate_bps;
+            m_stats.retransmit_bitrate_bps = retransmit_bitrate_bps;
+            adjustBitrate = (m_stats.estimated_bandwidth > 0);
+            notify = true;
+        }
+    }
+    if (notify && m_bitrateObserver) {
+        m_bitrateObserver->notifyBitrate(
+            total_bitrate_bps, retransmit_bitrate_bps, adjustBitrate, m_ssrc);
     }
 }
 
 VideoSendAdapter::Stats VideoSendAdapterImpl::getStats()
 {
-    if (m_owner) {
-        m_stats.estimated_bandwidth = m_owner->estimatedBandwidth(m_ssrc);
-    }
+    const uint32_t bw = m_owner ? m_owner->estimatedBandwidth(m_ssrc) : 0;
+    std::lock_guard<std::mutex> lock(m_statsMutex);
+    m_stats.estimated_bandwidth = bw;
     return m_stats;
 }
 

@@ -12,19 +12,15 @@ namespace owt_base {
 
 DEFINE_LOGGER(FrameConverter, "owt.FrameConverter");
 
-FrameConverter::FrameConverter(bool /*useMsdkVpp*/)
-    : m_bufferManager(std::make_unique<I420BufferManager>(2))
-{
-}
-
-bool FrameConverter::convert(const I420Buffer* srcBuffer, I420Buffer* dstI420Buffer)
+bool FrameConverter::convert(const I420Buffer* srcBuffer, I420Buffer* dstI420Buffer) const
 {
     if (!srcBuffer || !dstI420Buffer) {
         return false;
     }
 
     int ret = 0;
-    if (srcBuffer->width() == dstI420Buffer->width() && srcBuffer->height() == dstI420Buffer->height()) {
+    if (srcBuffer->width() == dstI420Buffer->width() &&
+        srcBuffer->height() == dstI420Buffer->height()) {
         ret = libyuv::I420Copy(
             srcBuffer->DataY(), srcBuffer->StrideY(),
             srcBuffer->DataU(), srcBuffer->StrideU(),

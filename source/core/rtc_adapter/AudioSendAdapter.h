@@ -9,6 +9,7 @@
 #include <memory>
 #include <shared_mutex>
 #include <string>
+#include <vector>
 
 #include <AdapterInternalDefinitions.h>
 #include <RtcAdapter.h>
@@ -25,6 +26,9 @@ public:
     AudioSendAdapterImpl(CallOwner* owner, const RtcAdapter::Config& config);
     ~AudioSendAdapterImpl() override;
 
+    AudioSendAdapterImpl(const AudioSendAdapterImpl&) = delete;
+    AudioSendAdapterImpl& operator=(const AudioSendAdapterImpl&) = delete;
+
     // Implement AudioSendAdapter
     void onFrame(const owt_base::Frame&) override;
     int onRtcpData(const char* data, int len) override;
@@ -39,13 +43,14 @@ public:
 private:
     bool init();
     bool setSendCodec(owt_base::FrameFormat format);
-    void updateSeqNo(uint8_t* rtp);
+    void updateSeqNo(uint8_t* rtp, size_t len);
 
     CallOwner* m_owner = nullptr;
     std::shared_mutex m_rtpRtcpMutex;
     std::unique_ptr<webrtc::ModuleRtpRtcpImpl2> m_rtpRtcp;
 
     owt_base::FrameFormat m_frameFormat = owt_base::FRAME_FORMAT_UNKNOWN;
+    bool m_hasOriginSeqNo = false;
     uint16_t m_lastOriginSeqNo = 0;
     uint16_t m_seqNo = 0;
     uint32_t m_ssrc = 0;
@@ -57,6 +62,7 @@ private:
     AdapterDataListener* m_rtpListener = nullptr;
     webrtc::RtpHeaderExtensionMap m_extensions;
     std::string m_mid;
+    std::vector<uint8_t> m_rtpScratch;
 };
 
 } // namespace rtc_adapter

@@ -7,62 +7,50 @@
 
 #include "MediaFrameDefs.h"
 
-#include <list>
-#include <map>
-#include <shared_mutex>
-#include <stdint.h>
+#include <atomic>
+#include <cstdint>
+#include <mutex>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace owt_base {
 
-inline FrameFormat getFormat(const std::string& codec) {
-    if (codec == "vp8") {
-        return owt_base::FRAME_FORMAT_VP8;
-    } else if (codec == "h264") {
-        return owt_base::FRAME_FORMAT_H264;
-    } else if (codec == "vp9") {
-        return owt_base::FRAME_FORMAT_VP9;
-    } else if (codec == "h265") {
-        return owt_base::FRAME_FORMAT_H265;
-    } else if (codec == "av1") {
-        return owt_base::FRAME_FORMAT_AV1;
-    } else if (codec == "pcm_48000_2" || codec == "pcm_raw") {
-        return owt_base::FRAME_FORMAT_PCM_48000_2;
-    } else if (codec == "pcmu") {
-        return owt_base::FRAME_FORMAT_PCMU;
-    } else if (codec == "pcma") {
-        return owt_base::FRAME_FORMAT_PCMA;
-    } else if (codec == "isac_16000") {
-        return owt_base::FRAME_FORMAT_ISAC16;
-    } else if (codec == "isac_32000") {
-        return owt_base::FRAME_FORMAT_ISAC32;
-    } else if (codec == "ilbc") {
-        return owt_base::FRAME_FORMAT_ILBC;
-    } else if (codec == "g722_16000_1") {
-        return owt_base::FRAME_FORMAT_G722_16000_1;
-    } else if (codec == "g722_16000_2") {
-        return owt_base::FRAME_FORMAT_G722_16000_2;
-    } else if (codec == "opus_48000_2") {
-        return owt_base::FRAME_FORMAT_OPUS;
-    } else if (codec.compare(0, 3, "aac") == 0) {
-        if (codec == "aac_48000_2")
-            return owt_base::FRAME_FORMAT_AAC_48000_2;
-        else
-            return owt_base::FRAME_FORMAT_AAC;
-    } else if (codec.compare(0, 3, "ac3") == 0) {
-        return owt_base::FRAME_FORMAT_AC3;
-    } else if (codec.compare(0, 10, "nellymoser") == 0) {
-        return owt_base::FRAME_FORMAT_NELLYMOSER;
-    } else {
-        return owt_base::FRAME_FORMAT_UNKNOWN;
+[[nodiscard]] inline FrameFormat getFormat(std::string_view codec) noexcept
+{
+    if (codec == "vp8") return FRAME_FORMAT_VP8;
+    if (codec == "h264") return FRAME_FORMAT_H264;
+    if (codec == "vp9") return FRAME_FORMAT_VP9;
+    if (codec == "h265") return FRAME_FORMAT_H265;
+    if (codec == "av1") return FRAME_FORMAT_AV1;
+    if (codec == "pcm_48000_2" || codec == "pcm_raw") return FRAME_FORMAT_PCM_48000_2;
+    if (codec == "pcmu") return FRAME_FORMAT_PCMU;
+    if (codec == "pcma") return FRAME_FORMAT_PCMA;
+    if (codec == "isac_16000") return FRAME_FORMAT_ISAC16;
+    if (codec == "isac_32000") return FRAME_FORMAT_ISAC32;
+    if (codec == "ilbc") return FRAME_FORMAT_ILBC;
+    if (codec == "g722_16000_1") return FRAME_FORMAT_G722_16000_1;
+    if (codec == "g722_16000_2") return FRAME_FORMAT_G722_16000_2;
+    if (codec == "opus" || codec == "opus_48000_2") return FRAME_FORMAT_OPUS;
+    if (codec.starts_with("aac")) {
+        return codec == "aac_48000_2" ? FRAME_FORMAT_AAC_48000_2 : FRAME_FORMAT_AAC;
     }
+    if (codec.starts_with("ac3")) return FRAME_FORMAT_AC3;
+    if (codec.starts_with("nellymoser")) return FRAME_FORMAT_NELLYMOSER;
+    return FRAME_FORMAT_UNKNOWN;
 }
 
 class FrameDestination;
+
 class FrameSource {
 public:
     FrameSource() = default;
     virtual ~FrameSource();
+
+    FrameSource(const FrameSource&) = delete;
+    FrameSource& operator=(const FrameSource&) = delete;
+    FrameSource(FrameSource&&) = delete;
+    FrameSource& operator=(FrameSource&&) = delete;
 
     virtual void onFeedback(const FeedbackMsg&) {}
 
@@ -80,46 +68,57 @@ protected:
     void deliverMetaData(const MetaData&);
 
 private:
-    std::list<FrameDestination*> m_audio_dests;
-    std::shared_mutex m_audio_dests_mutex;
-    std::list<FrameDestination*> m_video_dests;
-    std::shared_mutex m_video_dests_mutex;
-    std::list<FrameDestination*> m_data_dests;
-    std::shared_mutex m_data_dests_mutex;
+    std::vector<FrameDestination*> m_audio_dests;
+    std::recursive_mutex m_audio_dests_mutex;
+    std::vector<FrameDestination*> m_video_dests;
+    std::recursive_mutex m_video_dests_mutex;
+    std::vector<FrameDestination*> m_data_dests;
+    std::recursive_mutex m_data_dests_mutex;
 };
 
 class FrameDestination {
 public:
-    FrameDestination() : m_audio_src(nullptr), m_video_src(nullptr), m_data_src(nullptr) {}
-    virtual ~FrameDestination() = default;
+    FrameDestination() = default;
+    virtual ~FrameDestination();
+
+    FrameDestination(const FrameDestination&) = delete;
+    FrameDestination& operator=(const FrameDestination&) = delete;
+    FrameDestination(FrameDestination&&) = delete;
+    FrameDestination& operator=(FrameDestination&&) = delete;
 
     virtual void onFrame(const Frame&) = 0;
     virtual void onMetaData(const MetaData&) {}
     virtual void onVideoSourceChanged() {}
 
     void setAudioSource(FrameSource*);
-    void unsetAudioSource();
+    void unsetAudioSource(FrameSource* expected = nullptr);
 
     void setVideoSource(FrameSource*);
-    void unsetVideoSource();
+    void unsetVideoSource(FrameSource* expected = nullptr);
 
     void setDataSource(FrameSource*);
-    void unsetDataSource();
+    void unsetDataSource(FrameSource* expected = nullptr);
 
-    bool hasAudioSource() const { return m_audio_src != nullptr; }
-    bool hasVideoSource() const { return m_video_src != nullptr; }
-    bool hasDataSource() const { return m_data_src != nullptr; }
+    [[nodiscard]] bool hasAudioSource() const noexcept
+    {
+        return m_audio_src.load(std::memory_order_acquire) != nullptr;
+    }
+    [[nodiscard]] bool hasVideoSource() const noexcept
+    {
+        return m_video_src.load(std::memory_order_acquire) != nullptr;
+    }
+    [[nodiscard]] bool hasDataSource() const noexcept
+    {
+        return m_data_src.load(std::memory_order_acquire) != nullptr;
+    }
 
 protected:
     void deliverFeedbackMsg(const FeedbackMsg& msg);
 
 private:
-    FrameSource* m_audio_src;
-    mutable std::shared_mutex m_audio_src_mutex;
-    FrameSource* m_video_src;
-    mutable std::shared_mutex m_video_src_mutex;
-    FrameSource* m_data_src;
-    mutable std::shared_mutex m_data_src_mutex;
+    std::atomic<FrameSource*> m_audio_src{nullptr};
+    std::atomic<FrameSource*> m_video_src{nullptr};
+    std::atomic<FrameSource*> m_data_src{nullptr};
 };
 
 class VideoFrameDecoder : public FrameSource, public FrameDestination {
@@ -131,15 +130,17 @@ public:
 class VideoFrameProcesser : public FrameSource, public FrameDestination {
 public:
     ~VideoFrameProcesser() override = default;
-    virtual bool init(FrameFormat format, const uint32_t width, const uint32_t height, const uint32_t frameRate) = 0;
+    virtual bool init(FrameFormat format, uint32_t width, uint32_t height, uint32_t frameRate) = 0;
     virtual void drawText(const std::string& textSpec) = 0;
     virtual void clearText() = 0;
 };
 
+using VideoFrameProcessor = VideoFrameProcesser;
+
 class VideoFrameAnalyzer : public FrameSource, public FrameDestination {
 public:
     ~VideoFrameAnalyzer() override = default;
-    virtual bool init(FrameFormat format, const uint32_t width, const uint32_t height, const uint32_t frameRate, const std::string& pluginName) = 0;
+    virtual bool init(FrameFormat format, uint32_t width, uint32_t height, uint32_t frameRate, const std::string& pluginName) = 0;
 };
 
 class VideoFrameEncoder : public FrameDestination {

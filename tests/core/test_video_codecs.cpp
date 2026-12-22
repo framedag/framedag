@@ -164,3 +164,44 @@ TEST(FFmpegCodecRoundTripTest, Vp8EncodeDecode) {
     encoder.degenerateStream(streamId);
     EXPECT_TRUE(encoder.isIdle());
 }
+
+TEST(FFmpegCodecRoundTripTest, ReinitDecoderAndReentrantEncoderCallbacks) {
+    class ReentrantDest : public FrameDestination {
+    public:
+        FFmpegFrameEncoder* enc = nullptr;
+        int32_t sid = -1;
+        int packets = 0;
+        void onFrame(const Frame&) override {
+            ++packets;
+            if (enc && sid > 0 && packets == 1) {
+                enc->requestKeyFrame(sid);
+                enc->setBitrate(600, sid);
+            }
+        }
+    };
+
+    FFmpegFrameEncoder encoder(FRAME_FORMAT_VP8);
+    ReentrantDest dest;
+    dest.enc = &encoder;
+    const int32_t sid = encoder.generateStream(160, 120, 30, 400, 2, &dest);
+    ASSERT_GT(sid, 0);
+    dest.sid = sid;
+
+    for (int i = 0; i < 3; ++i) {
+        auto buf = makePatternI420(160, 120, static_cast<uint8_t>(i * 20));
+        RawVideoFrame raw{buf, static_cast<uint32_t>(i * 3000)};
+        Frame f{};
+        f.format = FRAME_FORMAT_I420;
+        f.payload = reinterpret_cast<uint8_t*>(&raw);
+        f.timeStamp = raw.timestamp;
+        f.additionalInfo.video.width = 160;
+        f.additionalInfo.video.height = 120;
+        encoder.onFrame(f);
+    }
+    EXPECT_GE(dest.packets, 1);
+    encoder.degenerateStream(sid);
+
+    FFmpegFrameDecoder decoder;
+    ASSERT_TRUE(decoder.init(FRAME_FORMAT_VP8));
+    ASSERT_TRUE(decoder.init(FRAME_FORMAT_H264)); // must cleanly release prior context
+}

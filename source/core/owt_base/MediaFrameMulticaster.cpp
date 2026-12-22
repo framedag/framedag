@@ -7,25 +7,25 @@
 namespace owt_base {
 
 MediaFrameMulticaster::MediaFrameMulticaster()
-    : m_pendingKeyFrameRequests(0)
+    : m_feedbackTimer(SharedJobTimer::GetSharedFrequencyTimer(1))
 {
-    m_feedbackTimer = SharedJobTimer::GetSharedFrequencyTimer(1);
     m_feedbackTimer->addListener(this);
 }
 
 MediaFrameMulticaster::~MediaFrameMulticaster()
 {
-    m_feedbackTimer->removeListener(this);
+    if (m_feedbackTimer) {
+        m_feedbackTimer->removeListener(this);
+    }
 }
 
 void MediaFrameMulticaster::onFeedback(const FeedbackMsg& msg)
 {
     if (msg.type == VIDEO_FEEDBACK && msg.cmd == REQUEST_KEY_FRAME) {
-        if (!m_pendingKeyFrameRequests) {
-            FeedbackMsg msg = {VIDEO_FEEDBACK, REQUEST_KEY_FRAME};
-            deliverFeedbackMsg(msg);
+        if (m_pendingKeyFrameRequests.fetch_add(1u, std::memory_order_acq_rel) == 0u) {
+            FeedbackMsg keyReq(VIDEO_FEEDBACK, REQUEST_KEY_FRAME);
+            deliverFeedbackMsg(keyReq);
         }
-        ++m_pendingKeyFrameRequests;
     } else if (msg.type == AUDIO_FEEDBACK) {
         deliverFeedbackMsg(msg);
     }
@@ -43,12 +43,10 @@ void MediaFrameMulticaster::onMetaData(const MetaData& metadata)
 
 void MediaFrameMulticaster::onTimeout()
 {
-    if (m_pendingKeyFrameRequests > 1) {
-        FeedbackMsg msg = {VIDEO_FEEDBACK, REQUEST_KEY_FRAME};
-        deliverFeedbackMsg(msg);
+    if (m_pendingKeyFrameRequests.exchange(0u, std::memory_order_acq_rel) > 1u) {
+        FeedbackMsg keyReq(VIDEO_FEEDBACK, REQUEST_KEY_FRAME);
+        deliverFeedbackMsg(keyReq);
     }
-    m_pendingKeyFrameRequests = 0;
 }
 
-} /* namespace owt_base */
-
+} // namespace owt_base

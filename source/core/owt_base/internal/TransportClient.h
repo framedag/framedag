@@ -22,7 +22,7 @@
 
 namespace owt_base {
 
-class TransportClient : public TransportSession::Listener {
+class TransportClient final : public TransportSession::Listener {
     DECLARE_LOGGER();
 
 public:
@@ -36,6 +36,11 @@ public:
 
     explicit TransportClient(Listener* listener);
     ~TransportClient() override;
+
+    TransportClient(const TransportClient&) = delete;
+    TransportClient& operator=(const TransportClient&) = delete;
+    TransportClient(TransportClient&&) = delete;
+    TransportClient& operator=(TransportClient&&) = delete;
 
     void enableSecure();
     bool enableSecure(const std::string& caFile, bool verifyPeer = false);
@@ -52,6 +57,7 @@ private:
     std::unique_ptr<boost::asio::ssl::context> m_sslContext;
     std::shared_ptr<tcp::resolver> m_resolver;
     std::shared_ptr<TransportSession> m_session;
+    std::shared_ptr<std::atomic<bool>> m_alive;
     std::mutex m_sessionMutex;
     std::mutex m_listenerMutex;
     Listener* m_listener;
@@ -59,6 +65,6 @@ private:
     std::atomic<bool> m_enableSecure{false};
 };
 
-} /* namespace owt_base */
+} // namespace owt_base
 
 #endif /* TransportClient_h */

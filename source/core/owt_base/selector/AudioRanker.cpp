@@ -3,72 +3,100 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "AudioRanker.h"
+
 #include <chrono>
-#include <future>
 
 namespace owt_base {
 
-using std::string;
-using std::vector;
+namespace {
 
-// Treat streams without frames in a certain period as muted
-static constexpr uint64_t kNoFrameThresholdMs = 600;
-static constexpr int kRankChangeInterval = 200;
+// Treat streams without frames in a certain period as muted.
+constexpr uint64_t kNoFrameThresholdMs = 600;
+
+[[nodiscard]] uint64_t steadyNowMs() noexcept
+{
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count());
+}
+
+} // namespace
 
 DEFINE_LOGGER(AudioRanker, "owt.AudioRanker");
 
-AudioRanker::AudioRanker(AudioRanker::Visitor* visitor, bool detectMute, uint32_t minChangeInterval)
+AudioRanker::AudioRanker(Visitor* visitor, bool detectMute, uint32_t minChangeInterval)
     : m_detectMute(detectMute)
-    , m_stashChange(false)
     , m_minChangeInterval(minChangeInterval)
-    , m_lastChangeTime(0)
-    , m_service(new IOService())
+    , m_alive(std::make_shared<std::atomic<bool>>(true))
+    , m_service(std::make_shared<IOService>())
     , m_visitor(visitor)
 {
 }
 
 AudioRanker::~AudioRanker()
 {
-    m_service->service().dispatch([this]() {
+    m_alive->store(false, std::memory_order_release);
+    // Synchronously drain queued state before member destruction to prevent UAF.
+    m_service->sync([this]() {
         m_processors.clear();
+        m_topK.clear();
+        m_others.clear();
+        m_unlinkedOutputs.clear();
+        m_outputIndexes.clear();
+        m_visitor = nullptr;
     });
 }
 
 void AudioRanker::addOutput(FrameDestination* output)
 {
+    if (!output) {
+        return;
+    }
     ELOG_DEBUG("addOutput");
-    m_service->service().dispatch([this, output]() {
-        ELOG_DEBUG("addOutput %p %zu", output, m_outputIndexes.size());
-
-        if (m_outputIndexes.count(output) == 0) {
-            m_outputIndexes.emplace(output, m_outputIndexes.size());
+    auto alive = m_alive;
+    m_service->post([this, alive, output]() {
+        if (!alive->load(std::memory_order_acquire)) {
+            return;
         }
-        if (m_others.empty()) {
-            // No pending inputs
-            m_unlinkedOutputs.push_back(output);
-        } else {
-            // Link inputs with largest level
-            auto it = m_others.end();
-            it--;
-            auto newIt = m_topK.emplace(it->first, it->second);
-            m_others.erase(it);
-            newIt->second->setLinkedOutput(output);
-            newIt->second->setIter(newIt);
-        }
-        ELOG_DEBUG("triggerRankChange when addOutput");
-        triggerRankChange();
+        addOutputInternal(output);
     });
+}
+
+void AudioRanker::addOutputInternal(FrameDestination* output)
+{
+    ELOG_DEBUG("addOutput %p %zu", static_cast<void*>(output), m_outputIndexes.size());
+    if (m_outputIndexes.count(output) == 0) {
+        m_outputIndexes.emplace(output, static_cast<int>(m_outputIndexes.size()));
+    }
+    if (m_others.empty()) {
+        m_unlinkedOutputs.push_back(output);
+    } else {
+        auto it = std::prev(m_others.end());
+        auto newIt = m_topK.emplace(it->first, it->second);
+        m_others.erase(it);
+        newIt->second->setLinkedOutput(output);
+        newIt->second->setIter(newIt);
+    }
+    ELOG_DEBUG("triggerRankChange when addOutput");
+    triggerRankChange();
 }
 
 void AudioRanker::addInput(FrameSource* input, std::string streamId, std::string ownerId)
 {
+    if (!input) {
+        return;
+    }
     ELOG_DEBUG("addInput: %s %s", streamId.c_str(), ownerId.c_str());
-    m_service->service().dispatch([this, input, streamId, ownerId]() {
-        if (m_processors.count(streamId) > 0) {
-            // Already exist
+    auto alive = m_alive;
+    m_service->post([this, alive, input, streamId = std::move(streamId), ownerId = std::move(ownerId)]() mutable {
+        if (!alive->load(std::memory_order_acquire)) {
             return;
         }
-        auto audioProc = std::make_shared<AudioLevelProcessor>(this, input, streamId, ownerId);
+        if (m_processors.count(streamId) > 0) {
+            return;
+        }
+        auto audioProc = std::make_shared<AudioLevelProcessor>(this, input, streamId, std::move(ownerId));
         m_processors.emplace(streamId, audioProc);
         if (m_unlinkedOutputs.empty()) {
             auto newIt = m_others.emplace(0, audioProc);
@@ -76,11 +104,9 @@ void AudioRanker::addInput(FrameSource* input, std::string streamId, std::string
         } else {
             FrameDestination* output = m_unlinkedOutputs.back();
             m_unlinkedOutputs.pop_back();
-
             audioProc->setLinkedOutput(output);
             auto newIt = m_topK.emplace(0, audioProc);
             audioProc->setIter(newIt);
-
             ELOG_DEBUG("triggerRankChange when addInput");
             triggerRankChange();
         }
@@ -90,59 +116,54 @@ void AudioRanker::addInput(FrameSource* input, std::string streamId, std::string
 void AudioRanker::removeInput(std::string streamId)
 {
     ELOG_DEBUG("removeInput: %s", streamId.c_str());
-    auto promise = std::make_shared<std::promise<void>>();
-    m_service->service().dispatch([this, streamId, promise]() {
-        if (m_processors.count(streamId) == 0) {
-            // Not exist
-            promise->set_value();
+    auto alive = m_alive;
+    m_service->sync([this, alive, streamId = std::move(streamId)]() {
+        if (!alive->load(std::memory_order_acquire)) {
             return;
         }
-        auto audioProc = m_processors[streamId];
-        m_processors.erase(streamId);
+        auto procIt = m_processors.find(streamId);
+        if (procIt == m_processors.end()) {
+            return;
+        }
+        auto audioProc = std::move(procIt->second);
+        m_processors.erase(procIt);
 
-        if (audioProc->linkedOutput()) {
-            // Remove in top K
+        if (FrameDestination* linked = audioProc->linkedOutput()) {
             m_topK.erase(audioProc->iter());
-            addOutput(audioProc->linkedOutput());
+            addOutputInternal(linked);
         } else {
-            // Remove in others
             m_others.erase(audioProc->iter());
         }
-        audioProc.reset();
-        promise->set_value();
     });
-    std::chrono::milliseconds span (1000);
-    if (promise->get_future().wait_for(span) == std::future_status::timeout) {
-        ELOG_WARN("removeInput timeout: %s", streamId.c_str());
-    }
 }
 
 void AudioRanker::updateInput(std::string streamId, int level)
 {
     ELOG_TRACE("updateInput %s", streamId.c_str());
-    m_service->service().dispatch([this, streamId, level]() {
+    auto alive = m_alive;
+    m_service->post([this, alive, streamId = std::move(streamId), level]() {
+        if (!alive->load(std::memory_order_acquire)) {
+            return;
+        }
         updateInputInternal(streamId, level, true);
     });
 }
 
-void AudioRanker::updateInputInternal(std::string streamId, int level, bool triggerChange)
+void AudioRanker::updateInputInternal(const std::string& streamId, int level, bool triggerChange)
 {
-    // Put this in IO service
     ELOG_TRACE("updateInputInternal %s %d", streamId.c_str(), level);
-    if (m_processors.count(streamId) == 0) {
+    auto procIt = m_processors.find(streamId);
+    if (procIt == m_processors.end()) {
         return;
     }
 
-    auto audioProc = m_processors[streamId];
+    auto audioProc = procIt->second;
     if (audioProc->linkedOutput()) {
-        // Previous in top K, check if it's still in
         bool inTopK = true;
         if (!m_others.empty()) {
-            auto it = m_others.end();
-            it--;
+            auto it = std::prev(m_others.end());
             if (it->first > level) {
                 inTopK = false;
-                // Swap them
                 auto newIt = m_topK.emplace(it->first, it->second);
                 m_others.erase(it);
                 newIt->second->setLinkedOutput(audioProc->linkedOutput());
@@ -161,31 +182,28 @@ void AudioRanker::updateInputInternal(std::string streamId, int level, bool trig
 
         if (inTopK && level != audioProc->iter()->first) {
             ELOG_DEBUG("Top K internal change: %s %s",
-                audioProc->streamId().c_str(), audioProc->ownerId().c_str());
-            int sameLevelNum = 0;
-            auto oldUp = m_topK.upper_bound(audioProc->iter()->first);
-            auto oldLevel = audioProc->iter()->first;
+                       audioProc->streamId().c_str(), audioProc->ownerId().c_str());
+            size_t sameLevelNum = 0;
+            const int oldLevel = audioProc->iter()->first;
+            auto oldUp = m_topK.upper_bound(oldLevel);
             if (oldUp == m_topK.end()) {
                 sameLevelNum = m_topK.count(oldLevel);
             }
             m_topK.erase(audioProc->iter());
             auto newIt = m_topK.emplace(level, audioProc);
-            auto newLevel = level;
             audioProc->setIter(newIt);
             auto newUp = m_topK.upper_bound(level);
-            if ((oldUp != newUp || (sameLevelNum > 1 && newLevel > oldLevel)) && triggerChange) {
+            if ((oldUp != newUp || (sameLevelNum > 1 && level > oldLevel)) && triggerChange) {
                 ELOG_DEBUG("Top K internal trigger");
                 triggerRankChange();
             }
         }
     } else {
-        // Previous in others, check if it's still in
         bool inTopK = false;
         if (!m_topK.empty()) {
             auto it = m_topK.begin();
             if (level > it->first) {
                 inTopK = true;
-                // Swap them
                 auto newIt = m_topK.emplace(level, audioProc);
                 m_others.erase(audioProc->iter());
                 audioProc->setLinkedOutput(it->second->linkedOutput());
@@ -217,13 +235,11 @@ void AudioRanker::updateInputInternal(std::string streamId, int level, bool trig
 
 void AudioRanker::triggerRankChange()
 {
-    // In IO service thread
-    uint64_t tsNow = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
-
-    ELOG_TRACE("triggerRankChange %zu, %zu", tsNow, m_lastChangeTime);
-    if (tsNow - m_lastChangeTime < m_minChangeInterval) {
-        // No trigger within rank change interval
+    const uint64_t tsNow = steadyNowMs();
+    ELOG_TRACE("triggerRankChange %llu, %llu",
+               static_cast<unsigned long long>(tsNow),
+               static_cast<unsigned long long>(m_lastChangeTime));
+    if (tsNow >= m_lastChangeTime && (tsNow - m_lastChangeTime) < m_minChangeInterval) {
         ELOG_TRACE("within change interval");
         m_stashChange = true;
         return;
@@ -231,92 +247,87 @@ void AudioRanker::triggerRankChange()
     m_lastChangeTime = tsNow;
     m_stashChange = false;
 
-    if (m_visitor) {
-        ELOG_DEBUG("update output size: %zu", m_outputIndexes.size());
-        vector<std::pair<string, string>> updates(
-            m_outputIndexes.size(), std::pair<string, string>());
+    if (!m_visitor) {
+        return;
+    }
 
-        if (m_detectMute) {
-            // Check last update time before change
-            vector<string> mutedStreamIds;
-            for (auto& pair : m_topK) {
-                auto audioProc = pair.second;
-                if (tsNow - audioProc->lastUpdateTime() > kNoFrameThresholdMs) {
-                    mutedStreamIds.push_back(audioProc->streamId());
-                }
-            }
+    ELOG_DEBUG("update output size: %zu", m_outputIndexes.size());
+    std::vector<std::pair<std::string, std::string>> updates(m_outputIndexes.size());
 
-            if (!mutedStreamIds.empty()) {
-                // Detect muted streams
-                for (string& mutedId : mutedStreamIds) {
-                    ELOG_DEBUG("muted stream: %s", mutedId.c_str());
-                    updateInputInternal(mutedId, 0, false);
-                }
+    if (m_detectMute) {
+        std::vector<std::string> mutedStreamIds;
+        for (const auto& [level, audioProc] : m_topK) {
+            (void)level;
+            const uint64_t lastTs = audioProc->lastUpdateTime();
+            if (tsNow >= lastTs && (tsNow - lastTs) > kNoFrameThresholdMs) {
+                mutedStreamIds.push_back(audioProc->streamId());
             }
         }
-
-        size_t order = 0;
-        for (auto& pair : m_topK) {
-            order++;
-            auto audioProc = pair.second;
-            FrameDestination* output = audioProc->linkedOutput();
-            int index = m_outputIndexes[output];
-            ELOG_DEBUG("update output index: %d, streamId: %s",
-                index, audioProc->streamId().c_str());
-            updates[index].first = audioProc->streamId();
-            updates[index].second = (order == m_topK.size() ? "major" : "minor");
+        for (const std::string& mutedId : mutedStreamIds) {
+            ELOG_DEBUG("muted stream: %s", mutedId.c_str());
+            updateInputInternal(mutedId, 0, false);
         }
+    }
 
-        bool hasChange = false;
-        if (m_lastUpdates.size() == updates.size()) {
-            for (size_t i = 0; i < updates.size(); i++) {
-                if (updates[i].first != m_lastUpdates[i].first ||
-                    updates[i].second != m_lastUpdates[i].second) {
-                    hasChange = true;
-                    break;
-                }
-            }
-        } else {
-            hasChange = true;
+    size_t order = 0;
+    for (const auto& [level, audioProc] : m_topK) {
+        (void)level;
+        ++order;
+        FrameDestination* output = audioProc->linkedOutput();
+        auto idxIt = m_outputIndexes.find(output);
+        if (idxIt == m_outputIndexes.end()) {
+            continue;
         }
+        const int index = idxIt->second;
+        ELOG_DEBUG("update output index: %d, streamId: %s",
+                   index, audioProc->streamId().c_str());
+        updates[static_cast<size_t>(index)].first = audioProc->streamId();
+        updates[static_cast<size_t>(index)].second = (order == m_topK.size() ? "major" : "minor");
+    }
 
-        if (hasChange) {
-            ELOG_DEBUG("Notify rank changes");
-            m_lastUpdates = updates;
-            m_visitor->onRankChange(updates);
-        }
+    if (updates != m_lastUpdates) {
+        ELOG_DEBUG("Notify rank changes");
+        m_lastUpdates = updates;
+        m_visitor->onRankChange(std::move(updates));
     }
 }
 
 //=============================================================================
 
-AudioRanker::AudioLevelProcessor::AudioLevelProcessor(
-    AudioRanker* parent, FrameSource* source,
-    std::string streamId, std::string ownerId)
+AudioRanker::AudioLevelProcessor::AudioLevelProcessor(AudioRanker* parent,
+                                                      FrameSource* source,
+                                                      std::string streamId,
+                                                      std::string ownerId)
     : m_parent(parent)
     , m_source(source)
-    , m_streamId(streamId)
-    , m_ownerId(ownerId)
-    , m_lastUpdateTime(0)
-    , m_linkedOutput(nullptr)
+    , m_streamId(std::move(streamId))
+    , m_ownerId(std::move(ownerId))
 {
-    m_source->addAudioDestination(this);
+    if (m_source) {
+        m_source->addAudioDestination(this);
+    }
 }
 
 AudioRanker::AudioLevelProcessor::~AudioLevelProcessor()
 {
-    m_source->removeAudioDestination(this);
+    if (m_source) {
+        m_source->removeAudioDestination(this);
+    }
 }
 
 void AudioRanker::AudioLevelProcessor::setLinkedOutput(FrameDestination* output)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_linkedOutput) {
-        removeAudioDestination(m_linkedOutput);
+    FrameDestination* prev = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        prev = m_linkedOutput;
+        m_linkedOutput = output;
     }
-    m_linkedOutput = output;
-    if (m_linkedOutput) {
-        addAudioDestination(m_linkedOutput);
+    if (prev && prev != output) {
+        removeAudioDestination(prev);
+    }
+    if (output && prev != output) {
+        addAudioDestination(output);
     }
     deliverOwnerData();
 }
@@ -329,19 +340,17 @@ FrameDestination* AudioRanker::AudioLevelProcessor::linkedOutput()
 
 void AudioRanker::AudioLevelProcessor::onFrame(const Frame& frame)
 {
-    // Pass frame to linked output
     deliverFrame(frame);
 
     if (frame.additionalInfo.audio.voice) {
-        uint64_t tsNow = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
-
-        // Less the original level, larger the volume
-        int revLevel = 127 - frame.additionalInfo.audio.audioLevel;
-        m_lastUpdateTime = tsNow;
-        m_parent->updateInput(m_streamId, revLevel);
+        const uint64_t tsNow = steadyNowMs();
+        const int revLevel = 127 - static_cast<int>(frame.additionalInfo.audio.audioLevel);
+        m_lastUpdateTime.store(tsNow, std::memory_order_release);
+        if (m_parent) {
+            m_parent->updateInput(m_streamId, revLevel);
+        }
     } else {
-        ELOG_TRACE("Frame from %p has no voice", m_source);
+        ELOG_TRACE("Frame from %p has no voice", static_cast<const void*>(m_source));
     }
 }
 
@@ -355,11 +364,10 @@ void AudioRanker::AudioLevelProcessor::onFeedback(const FeedbackMsg& msg)
 void AudioRanker::AudioLevelProcessor::deliverOwnerData()
 {
     ELOG_DEBUG("deliver ownerID as metadata %s", m_ownerId.c_str());
-    // Pass owner ID metadata to linkedoutput
-    MetaData ownerData;
+    MetaData ownerData{};
     ownerData.type = META_DATA_OWNER_ID;
-    ownerData.payload = (uint8_t*) m_ownerId.c_str();
-    ownerData.length = m_ownerId.length();
+    ownerData.payload = reinterpret_cast<uint8_t*>(const_cast<char*>(m_ownerId.data()));
+    ownerData.length = static_cast<uint32_t>(m_ownerId.size());
     deliverMetaData(ownerData);
 }
 

@@ -5,14 +5,12 @@
 #ifndef JobTimer_h
 #define JobTimer_h
 
-#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <set>
-
-#include <boost/asio/steady_timer.hpp>
-#include <boost/system/error_code.hpp>
+#include <thread>
 
 class JobTimerListener {
 public:
@@ -20,36 +18,35 @@ public:
     virtual void onTimeout() = 0;
 };
 
-class JobTimer {
+class JobTimer final {
 public:
     JobTimer(unsigned int frequency, JobTimerListener* listener);
     ~JobTimer();
+
+    JobTimer(const JobTimer&) = delete;
+    JobTimer& operator=(const JobTimer&) = delete;
+    JobTimer(JobTimer&&) = delete;
+    JobTimer& operator=(JobTimer&&) = delete;
 
     void start();
     void stop();
 
 private:
-    void scheduleNext();
-    void onTimeout(const boost::system::error_code& ec);
-    void handleJob();
-
-private:
-    std::atomic<bool> m_isClosing;
-    std::atomic<bool> m_isRunning;
-
-    std::chrono::milliseconds m_interval;
-    JobTimerListener* m_listener;
-
-    std::unique_ptr<boost::asio::steady_timer> m_timer;
-    std::mutex m_timerMutex;
+    struct State;
+    std::shared_ptr<State> m_state;
 };
 
-class SharedJobTimer : public JobTimerListener {
+class SharedJobTimer final : public JobTimerListener {
 public:
     explicit SharedJobTimer(unsigned int frequency);
     ~SharedJobTimer() override;
 
-    static std::shared_ptr<SharedJobTimer> GetSharedFrequencyTimer(unsigned int frequency);
+    SharedJobTimer(const SharedJobTimer&) = delete;
+    SharedJobTimer& operator=(const SharedJobTimer&) = delete;
+    SharedJobTimer(SharedJobTimer&&) = delete;
+    SharedJobTimer& operator=(SharedJobTimer&&) = delete;
+
+    [[nodiscard]] static std::shared_ptr<SharedJobTimer> GetSharedFrequencyTimer(unsigned int frequency);
     void addListener(JobTimerListener* listener);
     void removeListener(JobTimerListener* listener);
 
@@ -58,6 +55,9 @@ public:
 private:
     JobTimer m_jobTimer;
     std::mutex m_mutex;
+    std::condition_variable m_cv;
+    bool m_inCallback = false;
+    std::thread::id m_callbackThreadId{};
     std::set<JobTimerListener*> m_listeners;
 };
 

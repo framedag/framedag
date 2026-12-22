@@ -5,35 +5,45 @@
 #ifndef AudioUtilities_h
 #define AudioUtilities_h
 
+#include <chrono>
 #include <cstddef>
-#include <sys/time.h>
+#include <cstdint>
+#include <optional>
 
 #include "MediaFramePipeline.h"
 
 namespace owt_base {
 
-static inline int64_t currentTimeMs()
+[[nodiscard]] inline int64_t currentTimeMs() noexcept
 {
-    timeval time;
-    gettimeofday(&time, nullptr);
-    return ((time.tv_sec * 1000) + (time.tv_usec / 1000));
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+[[nodiscard]] inline int64_t steadyTimeMs() noexcept
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
 }
 
 struct CodecInst {
-  int pltype;
-  char plname[32];
-  int plfreq;
-  int pacsize;
-  size_t channels;
-  int rate;  // bits/sec unlike {start,min,max}Bitrate elsewhere in this file!
+    int pltype = 0;
+    char plname[32]{};
+    int plfreq = 0;
+    int pacsize = 0;
+    size_t channels = 0;
+    int rate = 0; // bits/sec
 };
 
-FrameFormat getAudioFrameFormat(int pltype);
-bool getAudioCodecInst(FrameFormat format, CodecInst& audioCodec);
-int getAudioPltype(FrameFormat format);
-int32_t getAudioSampleRate(const FrameFormat format);
-uint32_t getAudioChannels(const FrameFormat format);
+[[nodiscard]] std::optional<CodecInst> findAudioCodecInst(FrameFormat format) noexcept;
+[[nodiscard]] FrameFormat getAudioFrameFormat(int pltype) noexcept;
+bool getAudioCodecInst(FrameFormat format, CodecInst& audioCodec) noexcept;
+[[nodiscard]] int getAudioPltype(FrameFormat format) noexcept;
+[[nodiscard]] int32_t getAudioSampleRate(FrameFormat format) noexcept;
+[[nodiscard]] uint32_t getAudioChannels(FrameFormat format) noexcept;
 
-} /* namespace owt_base */
+} // namespace owt_base
 
 #endif /* AudioUtilities_h */

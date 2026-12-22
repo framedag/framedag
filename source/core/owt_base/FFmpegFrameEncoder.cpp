@@ -19,18 +19,17 @@ namespace owt_base {
 
 DEFINE_LOGGER(FFmpegFrameEncoder, "owt.FFmpegFrameEncoder");
 
-FFmpegFrameEncoder::EncoderStream::~EncoderStream()
-{
-    if (pkt) {
-        av_packet_free(&pkt);
-    }
-    if (avFrame) {
-        av_frame_free(&avFrame);
-    }
-    if (ctx) {
-        avcodec_free_context(&ctx);
-    }
-}
+namespace {
+
+struct EncodedPacketCopy {
+    std::vector<uint8_t> data;
+    uint32_t timestamp = 0;
+    uint16_t width = 0;
+    uint16_t height = 0;
+    bool isKeyFrame = false;
+};
+
+} // namespace
 
 HwAccelMode FFmpegFrameEncoder::detectHwAccelModeFromEnv()
 {
@@ -133,13 +132,16 @@ FFmpegFrameEncoder::FFmpegFrameEncoder(FrameFormat format)
 FFmpegFrameEncoder::~FFmpegFrameEncoder()
 {
     std::lock_guard<std::mutex> lock(m_mutex);
+    for (auto& [id, stream] : m_streams) {
+        (void)id;
+        stream->dest.store(nullptr, std::memory_order_release);
+    }
     m_streams.clear();
 }
 
 void FFmpegFrameEncoder::setHwAccelMode(HwAccelMode mode)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    m_hwMode = mode;
+    m_hwMode.store(mode, std::memory_order_release);
 }
 
 std::string FFmpegFrameEncoder::activeEncoderName(int32_t streamId)
@@ -171,29 +173,24 @@ int32_t FFmpegFrameEncoder::generateStream(uint32_t width,
         return -1;
     }
 
-    HwAccelMode mode;
-    {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        mode = m_hwMode;
-    }
-
+    const HwAccelMode mode = m_hwMode.load(std::memory_order_acquire);
     const auto candidates = findEncoderCandidates(m_format, mode);
     if (candidates.empty()) {
         ELOG_ERROR_T("No FFmpeg encoder found for format %s", getFormatStr(m_format));
         return -1;
     }
 
-    auto stream = std::make_unique<EncoderStream>();
+    auto stream = std::make_shared<EncoderStream>();
     stream->width = width;
     stream->height = height;
     stream->frameRate = std::max(1u, frameRate);
-    stream->bitrateKbps = std::max(10u, bitrateKbps);
+    stream->bitrateKbps.store(std::max(10u, bitrateKbps), std::memory_order_relaxed);
     stream->keyFrameIntervalSeconds = std::max(1u, keyFrameIntervalSeconds);
-    stream->dest = dest;
+    stream->dest.store(dest, std::memory_order_release);
 
     const AVCodec* openedCodec = nullptr;
     for (const AVCodec* codec : candidates) {
-        AVCodecContext* ctx = avcodec_alloc_context3(codec);
+        AVCodecContextPtr ctx(avcodec_alloc_context3(codec));
         if (!ctx) {
             continue;
         }
@@ -202,7 +199,7 @@ int32_t FFmpegFrameEncoder::generateStream(uint32_t width,
         ctx->pix_fmt = AV_PIX_FMT_YUV420P;
         ctx->time_base = AVRational{1, static_cast<int>(stream->frameRate)};
         ctx->framerate = AVRational{static_cast<int>(stream->frameRate), 1};
-        ctx->bit_rate = static_cast<int64_t>(stream->bitrateKbps) * 1000;
+        ctx->bit_rate = static_cast<int64_t>(stream->bitrateKbps.load(std::memory_order_relaxed)) * 1000;
         ctx->gop_size = static_cast<int>(stream->frameRate * stream->keyFrameIntervalSeconds);
         ctx->max_b_frames = 0;
         ctx->thread_count = 1;
@@ -230,18 +227,15 @@ int32_t FFmpegFrameEncoder::generateStream(uint32_t width,
             av_opt_set(ctx->priv_data, "svtav1-params", "pred-struct=1:lookahead=0", 0);
         }
 
-        const int ret = avcodec_open2(ctx, codec, nullptr);
+        const int ret = avcodec_open2(ctx.get(), codec, nullptr);
         if (ret == 0) {
-            stream->ctx = ctx;
+            stream->ctx = std::move(ctx);
             stream->encoderName = codec->name ? codec->name : "";
             openedCodec = codec;
             break;
         }
-        char errbuf[256] = {};
-        av_strerror(ret, errbuf, sizeof(errbuf));
         ELOG_DEBUG_T("Encoder candidate %s unavailable (%s), trying next fallback",
-                     codec->name ? codec->name : "unknown", errbuf);
-        avcodec_free_context(&ctx);
+                     codec->name ? codec->name : "unknown", ffmpegErrorString(ret).c_str());
     }
 
     if (!openedCodec || !stream->ctx) {
@@ -249,19 +243,18 @@ int32_t FFmpegFrameEncoder::generateStream(uint32_t width,
         return -1;
     }
 
-    stream->avFrame = av_frame_alloc();
+    stream->avFrame.reset(av_frame_alloc());
     if (!stream->avFrame) {
         return -1;
     }
     stream->avFrame->format = AV_PIX_FMT_YUV420P;
     stream->avFrame->width = static_cast<int>(width);
     stream->avFrame->height = static_cast<int>(height);
-    int ret = av_frame_get_buffer(stream->avFrame, 32);
-    if (ret < 0) {
+    if (av_frame_get_buffer(stream->avFrame.get(), 32) < 0) {
         return -1;
     }
 
-    stream->pkt = av_packet_alloc();
+    stream->pkt.reset(av_packet_alloc());
     if (!stream->pkt) {
         return -1;
     }
@@ -278,26 +271,46 @@ int32_t FFmpegFrameEncoder::generateStream(uint32_t width,
 
 void FFmpegFrameEncoder::degenerateStream(int32_t streamId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    m_streams.erase(streamId);
+    std::shared_ptr<EncoderStream> removed;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto it = m_streams.find(streamId);
+        if (it != m_streams.end()) {
+            it->second->dest.store(nullptr, std::memory_order_release);
+            removed = std::move(it->second);
+            m_streams.erase(it);
+        }
+    }
+    (void)removed;
 }
 
 void FFmpegFrameEncoder::setBitrate(unsigned short kbps, int32_t streamId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    auto it = m_streams.find(streamId);
-    if (it != m_streams.end() && it->second->ctx) {
-        it->second->bitrateKbps = std::max<uint32_t>(10, kbps);
-        it->second->ctx->bit_rate = static_cast<int64_t>(it->second->bitrateKbps) * 1000;
+    std::shared_ptr<EncoderStream> stream;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (auto it = m_streams.find(streamId); it != m_streams.end()) {
+            stream = it->second;
+        }
+    }
+    if (stream) {
+        const uint32_t target = std::max<uint32_t>(10u, kbps);
+        stream->bitrateKbps.store(target, std::memory_order_relaxed);
+        stream->pendingBitrateKbps.store(target, std::memory_order_release);
     }
 }
 
 void FFmpegFrameEncoder::requestKeyFrame(int32_t streamId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    auto it = m_streams.find(streamId);
-    if (it != m_streams.end()) {
-        it->second->forceKeyFrame.store(true, std::memory_order_release);
+    std::shared_ptr<EncoderStream> stream;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (auto it = m_streams.find(streamId); it != m_streams.end()) {
+            stream = it->second;
+        }
+    }
+    if (stream) {
+        stream->forceKeyFrame.store(true, std::memory_order_release);
     }
 }
 
@@ -312,93 +325,131 @@ void FFmpegFrameEncoder::onFrame(const Frame& frame)
         return;
     }
 
-    std::lock_guard<std::mutex> lock(m_mutex);
-    for (auto& [id, stream] : m_streams) {
-        encodeStream(*stream, rawFrame->buffer.get(), rawFrame->timestamp ? rawFrame->timestamp : frame.timeStamp);
+    std::vector<std::shared_ptr<EncoderStream>> snapshot;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        snapshot.reserve(m_streams.size());
+        for (const auto& [id, stream] : m_streams) {
+            (void)id;
+            snapshot.push_back(stream);
+        }
+    }
+
+    const uint32_t ts = rawFrame->timestamp ? rawFrame->timestamp : frame.timeStamp;
+    for (auto& stream : snapshot) {
+        encodeStream(*stream, rawFrame->buffer.get(), ts);
     }
 }
 
 void FFmpegFrameEncoder::encodeStream(EncoderStream& stream, const I420Buffer* src, uint32_t timestamp)
 {
-    const I420Buffer* input = src;
-    if (static_cast<uint32_t>(src->width()) != stream.width ||
-        static_cast<uint32_t>(src->height()) != stream.height) {
-        if (!stream.scaledBuffer ||
-            static_cast<uint32_t>(stream.scaledBuffer->width()) != stream.width ||
-            static_cast<uint32_t>(stream.scaledBuffer->height()) != stream.height) {
-            stream.scaledBuffer = I420Buffer::Create(static_cast<int>(stream.width), static_cast<int>(stream.height));
-        }
-        if (!stream.scaledBuffer || !m_converter.convert(src, stream.scaledBuffer.get())) {
-            ELOG_ERROR_T("Failed to scale input frame for stream id=%d", stream.id);
+    std::vector<EncodedPacketCopy> packets;
+    {
+        std::lock_guard<std::mutex> lock(stream.encodeMutex);
+        if (!stream.ctx || !stream.avFrame || !stream.pkt || !stream.dest.load(std::memory_order_acquire)) {
             return;
         }
-        input = stream.scaledBuffer.get();
-    }
 
-    if (av_frame_make_writable(stream.avFrame) < 0) {
-        return;
-    }
-
-    const int w = static_cast<int>(stream.width);
-    const int h = static_cast<int>(stream.height);
-    const int cw = (w + 1) / 2;
-    const int ch = (h + 1) / 2;
-
-    for (int y = 0; y < h; ++y) {
-        std::memcpy(stream.avFrame->data[0] + y * stream.avFrame->linesize[0],
-                    input->DataY() + y * input->StrideY(),
-                    static_cast<size_t>(w));
-    }
-    for (int y = 0; y < ch; ++y) {
-        std::memcpy(stream.avFrame->data[1] + y * stream.avFrame->linesize[1],
-                    input->DataU() + y * input->StrideU(),
-                    static_cast<size_t>(cw));
-        std::memcpy(stream.avFrame->data[2] + y * stream.avFrame->linesize[2],
-                    input->DataV() + y * input->StrideV(),
-                    static_cast<size_t>(cw));
-    }
-
-    stream.avFrame->pts = stream.frameIndex++;
-    if (stream.forceKeyFrame.exchange(false, std::memory_order_acq_rel)) {
-        stream.avFrame->pict_type = AV_PICTURE_TYPE_I;
-        stream.avFrame->flags |= AV_FRAME_FLAG_KEY;
-    } else {
-        stream.avFrame->pict_type = AV_PICTURE_TYPE_NONE;
-        stream.avFrame->flags &= ~AV_FRAME_FLAG_KEY;
-    }
-
-    int ret = avcodec_send_frame(stream.ctx, stream.avFrame);
-    if (ret < 0) {
-        char errbuf[256] = {};
-        av_strerror(ret, errbuf, sizeof(errbuf));
-        ELOG_ERROR_T("avcodec_send_frame failed for stream id=%d: %s", stream.id, errbuf);
-        return;
-    }
-
-    while (true) {
-        ret = avcodec_receive_packet(stream.ctx, stream.pkt);
-        if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) {
-            break;
+        if (const uint32_t newBitrate = stream.pendingBitrateKbps.exchange(0u, std::memory_order_acq_rel);
+            newBitrate > 0u) {
+            stream.ctx->bit_rate = static_cast<int64_t>(newBitrate) * 1000;
         }
+
+        const I420Buffer* input = src;
+        if (static_cast<uint32_t>(src->width()) != stream.width ||
+            static_cast<uint32_t>(src->height()) != stream.height) {
+            if (!stream.scaledBuffer ||
+                static_cast<uint32_t>(stream.scaledBuffer->width()) != stream.width ||
+                static_cast<uint32_t>(stream.scaledBuffer->height()) != stream.height) {
+                stream.scaledBuffer = I420Buffer::Create(
+                    static_cast<int>(stream.width), static_cast<int>(stream.height));
+            }
+            if (!stream.scaledBuffer || !m_converter.convert(src, stream.scaledBuffer.get())) {
+                ELOG_ERROR_T("Failed to scale input frame for stream id=%d", stream.id);
+                return;
+            }
+            input = stream.scaledBuffer.get();
+        }
+
+        if (av_frame_make_writable(stream.avFrame.get()) < 0) {
+            return;
+        }
+
+        const int w = static_cast<int>(stream.width);
+        const int h = static_cast<int>(stream.height);
+        const int cw = (w + 1) / 2;
+        const int ch = (h + 1) / 2;
+
+        for (int y = 0; y < h; ++y) {
+            std::memcpy(stream.avFrame->data[0] + y * stream.avFrame->linesize[0],
+                        input->DataY() + y * input->StrideY(),
+                        static_cast<size_t>(w));
+        }
+        for (int y = 0; y < ch; ++y) {
+            std::memcpy(stream.avFrame->data[1] + y * stream.avFrame->linesize[1],
+                        input->DataU() + y * input->StrideU(),
+                        static_cast<size_t>(cw));
+            std::memcpy(stream.avFrame->data[2] + y * stream.avFrame->linesize[2],
+                        input->DataV() + y * input->StrideV(),
+                        static_cast<size_t>(cw));
+        }
+
+        stream.avFrame->pts = stream.frameIndex++;
+        if (stream.forceKeyFrame.exchange(false, std::memory_order_acq_rel)) {
+            stream.avFrame->pict_type = AV_PICTURE_TYPE_I;
+            stream.avFrame->flags |= AV_FRAME_FLAG_KEY;
+        } else {
+            stream.avFrame->pict_type = AV_PICTURE_TYPE_NONE;
+            stream.avFrame->flags &= ~AV_FRAME_FLAG_KEY;
+        }
+
+        int ret = avcodec_send_frame(stream.ctx.get(), stream.avFrame.get());
         if (ret < 0) {
-            char errbuf[256] = {};
-            av_strerror(ret, errbuf, sizeof(errbuf));
-            ELOG_ERROR_T("avcodec_receive_packet failed for stream id=%d: %s", stream.id, errbuf);
-            break;
+            ELOG_ERROR_T("avcodec_send_frame failed for stream id=%d: %s",
+                         stream.id, ffmpegErrorString(ret).c_str());
+            return;
         }
 
-        if (stream.dest && stream.pkt->size > 0) {
-            Frame outFrame{};
-            outFrame.format = m_format;
-            outFrame.payload = stream.pkt->data;
-            outFrame.length = static_cast<uint32_t>(stream.pkt->size);
-            outFrame.timeStamp = timestamp;
-            outFrame.additionalInfo.video.width = static_cast<uint16_t>(stream.width);
-            outFrame.additionalInfo.video.height = static_cast<uint16_t>(stream.height);
-            outFrame.additionalInfo.video.isKeyFrame = ((stream.pkt->flags & AV_PKT_FLAG_KEY) != 0);
-            stream.dest->onFrame(outFrame);
+        while (true) {
+            ret = avcodec_receive_packet(stream.ctx.get(), stream.pkt.get());
+            if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) {
+                break;
+            }
+            if (ret < 0) {
+                ELOG_ERROR_T("avcodec_receive_packet failed for stream id=%d: %s",
+                             stream.id, ffmpegErrorString(ret).c_str());
+                break;
+            }
+            if (stream.pkt->size > 0) {
+                packets.push_back(EncodedPacketCopy{
+                    .data = std::vector<uint8_t>(
+                        stream.pkt->data, stream.pkt->data + stream.pkt->size),
+                    .timestamp = timestamp,
+                    .width = static_cast<uint16_t>(stream.width),
+                    .height = static_cast<uint16_t>(stream.height),
+                    .isKeyFrame = ((stream.pkt->flags & AV_PKT_FLAG_KEY) != 0),
+                });
+            }
+            av_packet_unref(stream.pkt.get());
         }
-        av_packet_unref(stream.pkt);
+    }
+
+    // Deliver outside both m_mutex and encodeMutex so callbacks may safely call
+    // requestKeyFrame(), setBitrate(), or degenerateStream() without deadlocking.
+    for (auto& pktCopy : packets) {
+        FrameDestination* target = stream.dest.load(std::memory_order_acquire);
+        if (!target) {
+            break;
+        }
+        Frame outFrame{};
+        outFrame.format = m_format;
+        outFrame.payload = pktCopy.data.data();
+        outFrame.length = static_cast<uint32_t>(pktCopy.data.size());
+        outFrame.timeStamp = pktCopy.timestamp;
+        outFrame.additionalInfo.video.width = pktCopy.width;
+        outFrame.additionalInfo.video.height = pktCopy.height;
+        outFrame.additionalInfo.video.isKeyFrame = pktCopy.isKeyFrame;
+        target->onFrame(outFrame);
     }
 }
 

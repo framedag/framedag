@@ -17,13 +17,10 @@
 
 #include <logger.h>
 
+#include "FFmpegUtils.h"
 #include "FrameConverter.h"
 #include "I420Buffer.h"
 #include "MediaFramePipeline.h"
-
-extern "C" {
-#include <libavcodec/avcodec.h>
-}
 
 namespace owt_base {
 
@@ -34,19 +31,27 @@ enum class HwAccelMode {
     Nvenc,
 };
 
-class FFmpegFrameEncoder : public VideoFrameEncoder {
+class FFmpegFrameEncoder final : public VideoFrameEncoder {
     DECLARE_LOGGER();
 
 public:
     explicit FFmpegFrameEncoder(FrameFormat format);
     ~FFmpegFrameEncoder() override;
 
-    static bool supportFormat(FrameFormat format);
-    static HwAccelMode detectHwAccelModeFromEnv();
+    FFmpegFrameEncoder(const FFmpegFrameEncoder&) = delete;
+    FFmpegFrameEncoder& operator=(const FFmpegFrameEncoder&) = delete;
+    FFmpegFrameEncoder(FFmpegFrameEncoder&&) = delete;
+    FFmpegFrameEncoder& operator=(FFmpegFrameEncoder&&) = delete;
+
+    [[nodiscard]] static bool supportFormat(FrameFormat format);
+    [[nodiscard]] static HwAccelMode detectHwAccelModeFromEnv();
 
     void setHwAccelMode(HwAccelMode mode);
-    HwAccelMode hwAccelMode() const { return m_hwMode; }
-    std::string activeEncoderName(int32_t streamId);
+    [[nodiscard]] HwAccelMode hwAccelMode() const noexcept
+    {
+        return m_hwMode.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] std::string activeEncoderName(int32_t streamId);
 
     // FrameDestination
     void onFrame(const Frame& frame) override;
@@ -71,18 +76,18 @@ private:
         uint32_t width = 0;
         uint32_t height = 0;
         uint32_t frameRate = 30;
-        uint32_t bitrateKbps = 500;
+        std::atomic<uint32_t> bitrateKbps{500};
+        std::atomic<uint32_t> pendingBitrateKbps{0};
         uint32_t keyFrameIntervalSeconds = 2;
         int64_t frameIndex = 0;
         std::string encoderName;
         std::atomic<bool> forceKeyFrame{true};
-        AVCodecContext* ctx = nullptr;
-        AVFrame* avFrame = nullptr;
-        AVPacket* pkt = nullptr;
-        FrameDestination* dest = nullptr;
+        std::atomic<FrameDestination*> dest{nullptr};
+        std::mutex encodeMutex;
+        AVCodecContextPtr ctx;
+        AVFramePtr avFrame;
+        AVPacketPtr pkt;
         std::shared_ptr<I420Buffer> scaledBuffer;
-
-        ~EncoderStream();
     };
 
     static const AVCodec* findEncoderForFormat(FrameFormat format);
@@ -90,11 +95,11 @@ private:
     void encodeStream(EncoderStream& stream, const I420Buffer* src, uint32_t timestamp);
 
     FrameFormat m_format;
-    HwAccelMode m_hwMode = HwAccelMode::SoftwareOnly;
+    std::atomic<HwAccelMode> m_hwMode{HwAccelMode::SoftwareOnly};
     FrameConverter m_converter;
     std::mutex m_mutex;
     int32_t m_nextStreamId = 1;
-    std::map<int32_t, std::unique_ptr<EncoderStream>> m_streams;
+    std::map<int32_t, std::shared_ptr<EncoderStream>> m_streams;
 };
 
 } // namespace owt_base

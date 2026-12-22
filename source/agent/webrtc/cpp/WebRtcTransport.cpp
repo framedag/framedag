@@ -201,7 +201,7 @@ public:
         for (auto& [ssrc, layer] : m_layers) {
             (void)ssrc;
             if (m_adapter && layer.receiver) {
-                m_adapter->destoryVideoReceiver(layer.receiver);
+                m_adapter->destroyVideoReceiver(layer.receiver);
                 layer.receiver = nullptr;
             }
         }
@@ -486,7 +486,7 @@ public:
     ~OutboundVideoTrack() override
     {
         if (m_adapter && m_sender) {
-            m_adapter->destoryVideoSender(m_sender);
+            m_adapter->destroyVideoSender(m_sender);
             m_sender = nullptr;
         }
     }
@@ -561,7 +561,7 @@ public:
     ~OutboundAudioTrack() override
     {
         if (m_adapter && m_sender) {
-            m_adapter->destoryAudioSender(m_sender);
+            m_adapter->destroyAudioSender(m_sender);
             m_sender = nullptr;
         }
     }
@@ -644,7 +644,7 @@ WebRtcTransport::WebRtcTransport(Config config, Callbacks callbacks)
     : m_config(std::move(config))
     , m_callbacks(std::move(callbacks))
     , m_cert(m_config.cert ? m_config.cert : DtlsCertificate::sharedDefault())
-    , m_rtcAdapter(rtc_adapter::RtcAdapterFactory::CreateRtcAdapter())
+    , m_rtcAdapter(rtc_adapter::RtcAdapterFactory::CreateUnique())
 {
     DtlsSrtpTransport::Callbacks dtlsCbs;
     dtlsCbs.sendPacket = [this](const uint8_t* data, size_t len) {
@@ -793,12 +793,12 @@ std::string WebRtcTransport::createOffer(const std::vector<LocalTrackOffer>& tra
 
                 if (t.kind == MediaKind::Video) {
                     auto out = std::make_unique<OutboundVideoTrack>(
-                        this, m_rtcAdapter, t.mid, 1, 3, defaultPt, primaryFormat);
+                        this, m_rtcAdapter.get(), t.mid, 1, 3, defaultPt, primaryFormat);
                     t.ssrc = out->ssrc();
                     m_outboundVideo.emplace(t.mid, std::move(out));
                 } else {
                     auto out = std::make_unique<OutboundAudioTrack>(
-                        this, m_rtcAdapter, t.mid, 1, defaultPt, primaryFormat);
+                        this, m_rtcAdapter.get(), t.mid, 1, defaultPt, primaryFormat);
                     t.ssrc = out->ssrc();
                     m_outboundAudio.emplace(t.mid, std::move(out));
                 }
@@ -892,7 +892,7 @@ bool WebRtcTransport::processSignalingAnswer(const std::string& answerSdp)
                 }
                 if (rm.kind == MediaKind::Video && !m_inboundVideo.count(tid)) {
                     auto in = std::make_unique<InboundVideoTrack>(
-                        this, tid, m_rtcAdapter, remoteSsrc, codec.payloadType,
+                        this, tid, m_rtcAdapter.get(), remoteSsrc, codec.payloadType,
                         format, tccExtId, ridExtId, rm.rids);
                     if (remoteSsrc != 0) {
                         m_videoBySsrc[remoteSsrc] = in.get();
@@ -964,13 +964,13 @@ bool WebRtcTransport::processSignalingOffer(const std::string& offerSdp, std::st
         }
         if (nt.kind == MediaKind::Video) {
             auto out = std::make_unique<OutboundVideoTrack>(
-                this, m_rtcAdapter, nt.mid, nt.midExtId, nt.transportCcExtId,
+                this, m_rtcAdapter.get(), nt.mid, nt.midExtId, nt.transportCcExtId,
                 nt.negotiatedPayloadType, format);
             videoSsrcs.push_back(out->ssrc());
             newOutVideo.emplace(nt.mid, std::move(out));
         } else {
             auto out = std::make_unique<OutboundAudioTrack>(
-                this, m_rtcAdapter, nt.mid, nt.midExtId,
+                this, m_rtcAdapter.get(), nt.mid, nt.midExtId,
                 nt.negotiatedPayloadType, format);
             audioSsrcs.push_back(out->ssrc());
             newOutAudio.emplace(nt.mid, std::move(out));
@@ -1057,7 +1057,7 @@ void WebRtcTransport::registerTracks(const std::vector<NegotiatedTrack>& tracks,
                 nt.localDirection == MediaDirection::SendRecv) {
                 if (nt.kind == MediaKind::Video && !m_inboundVideo.count(info.trackId)) {
                     auto in = std::make_unique<InboundVideoTrack>(
-                        this, info.trackId, m_rtcAdapter, nt.remoteSsrc,
+                        this, info.trackId, m_rtcAdapter.get(), nt.remoteSsrc,
                         nt.negotiatedPayloadType, format, nt.transportCcExtId,
                         nt.ridExtId, nt.rids);
                     if (nt.remoteSsrc != 0) {
@@ -1274,10 +1274,7 @@ void WebRtcTransport::close()
     }
     m_dtls.reset();
     m_ice.reset();
-    if (m_rtcAdapter) {
-        rtc_adapter::RtcAdapterFactory::DestroyRtcAdapter(m_rtcAdapter);
-        m_rtcAdapter = nullptr;
-    }
+    m_rtcAdapter.reset();
 }
 
 } // namespace owt_webrtc

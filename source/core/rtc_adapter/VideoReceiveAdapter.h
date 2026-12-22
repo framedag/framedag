@@ -30,6 +30,9 @@ public:
     VideoReceiveAdapterImpl(CallOwner* owner, const RtcAdapter::Config& config);
     ~VideoReceiveAdapterImpl() override;
 
+    VideoReceiveAdapterImpl(const VideoReceiveAdapterImpl&) = delete;
+    VideoReceiveAdapterImpl& operator=(const VideoReceiveAdapterImpl&) = delete;
+
     // Implement VideoReceiveAdapter
     int onRtpData(char* data, int len) override;
     void requestKeyFrame() override;
@@ -64,7 +67,8 @@ private:
         int32_t RegisterDecodeCompleteCallback(
             webrtc::DecodedImageCallback* callback) override { return 0; }
         int32_t Release() override { return 0; }
-        DecoderInfo GetDecoderInfo() const override {
+        DecoderInfo GetDecoderInfo() const override
+        {
             DecoderInfo info;
             info.implementation_name = "OwtAdapterDecoder";
             info.is_hardware_accelerated = false;
@@ -76,8 +80,7 @@ private:
         webrtc::VideoCodecType m_codec = webrtc::VideoCodecType::kVideoCodecGeneric;
         uint16_t m_width = 0;
         uint16_t m_height = 0;
-        std::unique_ptr<uint8_t[]> m_frameBuffer;
-        uint32_t m_bufferSize = 0;
+        std::vector<uint8_t> m_frameBuffer;
     };
 
     void CreateReceiveVideo();
@@ -100,6 +103,7 @@ private:
     AdapterDataListener* m_rtcpListener;
     AdapterStatsListener* m_statsListener;
 
+    std::shared_ptr<std::atomic<bool>> m_alive;
     std::atomic<bool> m_isWaitingKeyFrame;
     CallOwner* m_owner;
 

@@ -5,92 +5,117 @@
 #ifndef OWT_BASE_SELECTOR_AUDIO_RANKER_H
 #define OWT_BASE_SELECTOR_AUDIO_RANKER_H
 
-#include <string>
-#include <vector>
+#include <atomic>
+#include <cstdint>
 #include <map>
-#include <unordered_map>
-
-#include "MediaFramePipeline.h"
-#include "IOService.h"
-
+#include <memory>
 #include <mutex>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
 #include <logger.h>
+
+#include "IOService.h"
+#include "MediaFramePipeline.h"
 
 namespace owt_base {
 
-class AudioRanker {
+class AudioRanker final {
     DECLARE_LOGGER();
+
 public:
     class Visitor {
     public:
-        // Updates contain a vector of (streamId, ownerId) pairs
+        virtual ~Visitor() = default;
+        // Updates contain a vector of (streamId, role) pairs.
         virtual void onRankChange(
             std::vector<std::pair<std::string, std::string>> updates) = 0;
     };
 
-    class AudioLevelProcessor : public FrameDestination,
-                                public FrameSource {
+    class AudioLevelProcessor final : public FrameDestination,
+                                      public FrameSource {
     public:
-        AudioLevelProcessor(AudioRanker* parent, FrameSource* source,
-            std::string streamId, std::string ownerId);
-        ~AudioLevelProcessor();
+        AudioLevelProcessor(AudioRanker* parent,
+                            FrameSource* source,
+                            std::string streamId,
+                            std::string ownerId);
+        ~AudioLevelProcessor() override;
+
+        AudioLevelProcessor(const AudioLevelProcessor&) = delete;
+        AudioLevelProcessor& operator=(const AudioLevelProcessor&) = delete;
 
         // Implements FrameDestination
         void onFrame(const Frame&) override;
         // Implements FrameSource
         void onFeedback(const FeedbackMsg&) override;
 
-        std::string streamId() { return m_streamId; }
-        std::string ownerId() { return m_ownerId; }
-        uint64_t lastUpdateTime() { return m_lastUpdateTime; }
+        [[nodiscard]] const std::string& streamId() const noexcept { return m_streamId; }
+        [[nodiscard]] const std::string& ownerId() const noexcept { return m_ownerId; }
+        [[nodiscard]] uint64_t lastUpdateTime() const noexcept
+        {
+            return m_lastUpdateTime.load(std::memory_order_acquire);
+        }
 
         void setLinkedOutput(FrameDestination* output);
-        FrameDestination* linkedOutput();
+        [[nodiscard]] FrameDestination* linkedOutput();
 
         void deliverOwnerData();
 
         void setIter(std::multimap<int, std::shared_ptr<AudioLevelProcessor>>::iterator it)
-        { m_iter = it; }
-        std::multimap<int, std::shared_ptr<AudioLevelProcessor>>::iterator iter() { return m_iter; }
+        {
+            m_iter = it;
+        }
+        [[nodiscard]] std::multimap<int, std::shared_ptr<AudioLevelProcessor>>::iterator iter() const
+        {
+            return m_iter;
+        }
 
     private:
         AudioRanker* m_parent;
         FrameSource* m_source;
         std::string m_streamId;
         std::string m_ownerId;
-        uint64_t m_lastUpdateTime;
+        std::atomic<uint64_t> m_lastUpdateTime{0};
         std::multimap<int, std::shared_ptr<AudioLevelProcessor>>::iterator m_iter;
         std::mutex m_mutex;
-        FrameDestination* m_linkedOutput;
+        FrameDestination* m_linkedOutput = nullptr;
     };
 
     AudioRanker(Visitor* visitor, bool detectMute = true, uint32_t minChangeInterval = 200);
-    virtual ~AudioRanker();
+    ~AudioRanker();
 
-    // Append output to the top K
+    AudioRanker(const AudioRanker&) = delete;
+    AudioRanker& operator=(const AudioRanker&) = delete;
+    AudioRanker(AudioRanker&&) = delete;
+    AudioRanker& operator=(AudioRanker&&) = delete;
+
+    // Append output to the top K.
     void addOutput(FrameDestination* output);
-    // Add input with associated stream and owner ID
+    // Add input with associated stream and owner ID.
     void addInput(FrameSource* input, std::string streamId, std::string ownerId);
-    // Remove input with stream ID
+    // Remove input with stream ID.
     void removeInput(std::string streamId);
-    // Update input with stream ID
+    // Update input audio level with stream ID.
     void updateInput(std::string streamId, int level);
 
 private:
-    void updateInputInternal(std::string streamId, int level, bool triggerChange = true);
+    void addOutputInternal(FrameDestination* output);
+    void updateInputInternal(const std::string& streamId, int level, bool triggerChange = true);
     void triggerRankChange();
 
     bool m_detectMute;
-    bool m_stashChange;
+    bool m_stashChange = false;
     uint32_t m_minChangeInterval;
-    uint64_t m_lastChangeTime;
+    uint64_t m_lastChangeTime = 0;
     std::vector<FrameDestination*> m_unlinkedOutputs;
     std::unordered_map<FrameDestination*, int> m_outputIndexes;
     std::unordered_map<std::string, std::shared_ptr<AudioLevelProcessor>> m_processors;
-    // Multimap for AudioLevel : AudioLevelProcessor
     std::multimap<int, std::shared_ptr<AudioLevelProcessor>> m_topK;
     std::multimap<int, std::shared_ptr<AudioLevelProcessor>> m_others;
 
+    std::shared_ptr<std::atomic<bool>> m_alive;
     std::shared_ptr<IOService> m_service;
 
     std::vector<std::pair<std::string, std::string>> m_lastUpdates;

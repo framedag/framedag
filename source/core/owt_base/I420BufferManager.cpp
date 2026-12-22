@@ -4,12 +4,14 @@
 
 #include "I420BufferManager.h"
 
+#include <algorithm>
+
 namespace owt_base {
 
 DEFINE_LOGGER(I420BufferManager, "owt.I420BufferManager");
 
 I420BufferManager::I420BufferManager(uint32_t maxFrames)
-    : m_maxFrames(maxFrames)
+    : m_maxFrames(std::max<uint32_t>(1u, maxFrames))
 {
 }
 
@@ -31,10 +33,12 @@ std::shared_ptr<I420Buffer> I420BufferManager::getFreeBuffer(uint32_t width, uin
 
     // Reclaim an idle buffer of a different size if the pool is full.
     if (m_pool.size() >= m_maxFrames) {
-        for (auto it = m_pool.begin(); it != m_pool.end(); ++it) {
-            if (it->use_count() == 1) {
+        for (auto& slot : m_pool) {
+            if (slot.use_count() == 1) {
                 auto replacement = I420Buffer::Create(w, h);
-                *it = replacement;
+                if (replacement) {
+                    slot = replacement;
+                }
                 return replacement;
             }
         }

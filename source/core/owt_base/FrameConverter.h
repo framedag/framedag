@@ -5,28 +5,27 @@
 #ifndef FrameConverter_h
 #define FrameConverter_h
 
-#include <memory>
-
 #include <logger.h>
 
 #include "I420Buffer.h"
-#include "I420BufferManager.h"
 
 namespace owt_base {
 
-class FrameConverter {
+class FrameConverter final {
     DECLARE_LOGGER();
 
 public:
-    explicit FrameConverter(bool useMsdkVpp = false);
+    explicit FrameConverter(bool useMsdkVpp = false) noexcept { (void)useMsdkVpp; }
     ~FrameConverter() = default;
 
-    bool convert(const I420Buffer* srcBuffer, I420Buffer* dstI420Buffer);
+    FrameConverter(const FrameConverter&) = delete;
+    FrameConverter& operator=(const FrameConverter&) = delete;
+    FrameConverter(FrameConverter&&) = delete;
+    FrameConverter& operator=(FrameConverter&&) = delete;
 
-private:
-    std::unique_ptr<I420BufferManager> m_bufferManager;
+    [[nodiscard]] bool convert(const I420Buffer* srcBuffer, I420Buffer* dstI420Buffer) const;
 };
 
-} /* namespace owt_base */
+} // namespace owt_base
 
 #endif /* FrameConverter_h */

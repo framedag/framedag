@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <string>
 
 #include <logger.h>
@@ -16,8 +17,8 @@
 
 namespace owt_base {
 
-class InternalClient : public FrameSource,
-                       public TransportClient::Listener {
+class InternalClient final : public FrameSource,
+                             public TransportClient::Listener {
     DECLARE_LOGGER();
 
 public:
@@ -45,6 +46,11 @@ public:
                    const std::string& tlsCaFile = "");
     ~InternalClient() override;
 
+    InternalClient(const InternalClient&) = delete;
+    InternalClient& operator=(const InternalClient&) = delete;
+    InternalClient(InternalClient&&) = delete;
+    InternalClient& operator=(InternalClient&&) = delete;
+
     void connect(const std::string& ip, unsigned int port);
 
     // FrameSource
@@ -59,9 +65,10 @@ private:
     std::shared_ptr<TransportClient> m_client;
     std::string m_streamId;
     std::atomic<bool> m_ready{false};
+    std::mutex m_listenerMutex;
     Listener* m_listener;
 };
 
-} /* namespace owt_base */
+} // namespace owt_base
 
 #endif /* InternalClient_h */

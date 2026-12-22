@@ -8,26 +8,31 @@
 #include <cstdint>
 #include <mutex>
 #include <random>
-#include <set>
+#include <unordered_set>
 
 namespace owt_base {
 
-class SsrcGenerator {
+class SsrcGenerator final {
 public:
-    static SsrcGenerator* GetSsrcGenerator();
+    [[nodiscard]] static SsrcGenerator& instance();
+    [[nodiscard]] static SsrcGenerator* GetSsrcGenerator() { return &instance(); }
 
-    uint32_t CreateSsrc();
+    SsrcGenerator(const SsrcGenerator&) = delete;
+    SsrcGenerator& operator=(const SsrcGenerator&) = delete;
+    SsrcGenerator(SsrcGenerator&&) = delete;
+    SsrcGenerator& operator=(SsrcGenerator&&) = delete;
+
+    [[nodiscard]] uint32_t CreateSsrc();
     void RegisterSsrc(uint32_t ssrc);
     void ReturnSsrc(uint32_t ssrc);
 
-protected:
+private:
     SsrcGenerator();
     ~SsrcGenerator() = default;
 
-private:
     mutable std::mutex m_mutex;
     std::mt19937 m_rng;
-    std::set<uint32_t> m_ssrcs;
+    std::unordered_set<uint32_t> m_ssrcs;
 };
 
 } // namespace owt_base

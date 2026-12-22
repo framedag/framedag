@@ -5,58 +5,54 @@
 #ifndef RTPHEADEREXT_H_
 #define RTPHEADEREXT_H_
 
-#include <netinet/in.h>
+#include <cstdint>
 
 class RTPExtensionTransmissionTimeOffset {
 public:
-  // constants
+    static constexpr int SIZE = 4;
 
-  static const int SIZE = 4;
+    constexpr RTPExtensionTransmissionTimeOffset() noexcept
+        : length_(2)
+        , id_(2)
+        , payload_{0, 0, 0}
+    {
+    }
 
-public:
-  // Constructor
-  inline RTPExtensionTransmissionTimeOffset() {
-    init();
-  }
+    void init() noexcept
+    {
+        length_ = 2;
+        id_ = 2;
+        payload_[0] = 0;
+        payload_[1] = 0;
+        payload_[2] = 0;
+    }
 
-public:
-  // Member functions
+    [[nodiscard]] uint8_t getId() const noexcept { return static_cast<uint8_t>(id_); }
+    void setId(uint8_t id) noexcept { id_ = id; }
 
-  void init() {
-    length_ = 2;
-    id_ = 2;
-    payload_[0] = 0;
-    payload_[1] = 0;
-    payload_[2] = 0;
-  }
+    [[nodiscard]] uint8_t getLength() const noexcept { return static_cast<uint8_t>(length_); }
 
-  uint8_t getId() const {
-    return id_;
-  }
+    [[nodiscard]] uint32_t getPayload() const noexcept
+    {
+        return (static_cast<uint32_t>(payload_[0]) << 16) |
+               (static_cast<uint32_t>(payload_[1]) << 8) |
+               static_cast<uint32_t>(payload_[2]);
+    }
 
-  void setId(uint8_t id) {
-    id_ = id;
-  }
-
-  uint8_t getLength() const {
-    return length_;
-  }
-
-  uint32_t getPayload() const {
-    return (payload_[0] << 16) + (payload_[1] << 8) + payload_[2];
-  }
-
-  void setPayload(uint32_t pl) {
-    payload_[0] = (pl >> 16) & 0xff;
-    payload_[1] = (pl >> 8) & 0xff;
-    payload_[2] = pl & 0xff;
-  }
+    void setPayload(uint32_t pl) noexcept
+    {
+        payload_[0] = static_cast<uint8_t>((pl >> 16) & 0xffu);
+        payload_[1] = static_cast<uint8_t>((pl >> 8) & 0xffu);
+        payload_[2] = static_cast<uint8_t>(pl & 0xffu);
+    }
 
 private:
-  uint32_t length_ :4;
-  uint32_t id_ :4;
-  uint8_t payload_[3];
-
+    uint8_t length_ : 4;
+    uint8_t id_ : 4;
+    uint8_t payload_[3];
 };
+
+static_assert(sizeof(RTPExtensionTransmissionTimeOffset) == 4,
+              "Unexpected RTPExtensionTransmissionTimeOffset wire size");
 
 #endif /* RTPHEADEREXT_H_ */

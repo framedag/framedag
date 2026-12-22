@@ -24,7 +24,7 @@ namespace rtc_adapter {
 
 namespace {
 
-constexpr uint32_t kInitialBufferSize = 8192;
+constexpr size_t kInitialBufferSize = 8192;
 constexpr uint32_t kMaxSpatialLayers = 5;
 constexpr uint32_t kMaxTemporalLayers = 4;
 
@@ -34,9 +34,8 @@ bool VideoReceiveAdapterImpl::AdapterDecoder::Configure(const Settings& settings
 {
     RTC_DLOG(LS_INFO) << "AdapterDecoder Configure";
     m_codec = settings.codec_type();
-    if (!m_frameBuffer) {
-        m_bufferSize = kInitialBufferSize;
-        m_frameBuffer = std::make_unique<uint8_t[]>(m_bufferSize);
+    if (m_frameBuffer.capacity() < kInitialBufferSize) {
+        m_frameBuffer.reserve(kInitialBufferSize);
     }
     return true;
 }
@@ -48,30 +47,25 @@ int32_t VideoReceiveAdapterImpl::AdapterDecoder::Decode(const webrtc::EncodedIma
     owt_base::FrameFormat format = FRAME_FORMAT_UNKNOWN;
 
     switch (m_codec) {
-        case webrtc::VideoCodecType::kVideoCodecVP8:
-            format = FRAME_FORMAT_VP8;
-            break;
-        case webrtc::VideoCodecType::kVideoCodecVP9:
-            format = FRAME_FORMAT_VP9;
-            break;
-        case webrtc::VideoCodecType::kVideoCodecH264:
-            format = FRAME_FORMAT_H264;
-            break;
-        case webrtc::VideoCodecType::kVideoCodecH265:
-            format = FRAME_FORMAT_H265;
-            break;
-        case webrtc::VideoCodecType::kVideoCodecAV1:
-            format = FRAME_FORMAT_AV1;
-            break;
+        case webrtc::VideoCodecType::kVideoCodecVP8:  format = FRAME_FORMAT_VP8; break;
+        case webrtc::VideoCodecType::kVideoCodecVP9:  format = FRAME_FORMAT_VP9; break;
+        case webrtc::VideoCodecType::kVideoCodecH264: format = FRAME_FORMAT_H264; break;
+        case webrtc::VideoCodecType::kVideoCodecH265: format = FRAME_FORMAT_H265; break;
+        case webrtc::VideoCodecType::kVideoCodecAV1:  format = FRAME_FORMAT_AV1; break;
         default:
             RTC_LOG(LS_WARNING) << "Unknown FORMAT";
             return 0;
     }
 
-    if (encodedImage.size() > m_bufferSize) {
-        m_bufferSize = static_cast<uint32_t>(encodedImage.size() * 2);
-        m_frameBuffer = std::make_unique<uint8_t[]>(m_bufferSize);
-        RTC_DLOG(LS_INFO) << "AdapterDecoder increase buffer size: " << m_bufferSize;
+    if (encodedImage.size() > 0 && encodedImage.data()) {
+        if (encodedImage.size() > m_frameBuffer.capacity()) {
+            m_frameBuffer.reserve(encodedImage.size() * 2);
+            RTC_DLOG(LS_INFO) << "AdapterDecoder increase buffer capacity: "
+                              << m_frameBuffer.capacity();
+        }
+        m_frameBuffer.assign(encodedImage.data(), encodedImage.data() + encodedImage.size());
+    } else {
+        m_frameBuffer.clear();
     }
 
     if (encodedImage._encodedWidth > 0 && encodedImage._encodedHeight > 0) {
@@ -79,14 +73,10 @@ int32_t VideoReceiveAdapterImpl::AdapterDecoder::Decode(const webrtc::EncodedIma
         m_height = static_cast<uint16_t>(encodedImage._encodedHeight);
     }
 
-    if (encodedImage.size() > 0 && encodedImage.data()) {
-        std::memcpy(m_frameBuffer.get(), encodedImage.data(), encodedImage.size());
-    }
-
     Frame frame{};
     frame.format = format;
-    frame.payload = m_frameBuffer.get();
-    frame.length = static_cast<uint32_t>(encodedImage.size());
+    frame.payload = m_frameBuffer.empty() ? nullptr : m_frameBuffer.data();
+    frame.length = static_cast<uint32_t>(m_frameBuffer.size());
     frame.timeStamp = encodedImage.RtpTimestamp();
     frame.additionalInfo.video.width = m_width;
     frame.additionalInfo.video.height = m_height;
@@ -132,6 +122,7 @@ VideoReceiveAdapterImpl::VideoReceiveAdapterImpl(CallOwner* owner, const RtcAdap
     , m_frameListener(config.frame_listener)
     , m_rtcpListener(config.rtp_listener)
     , m_statsListener(config.stats_listener)
+    , m_alive(std::make_shared<std::atomic<bool>>(true))
     , m_isWaitingKeyFrame(false)
     , m_owner(owner)
 {
@@ -149,6 +140,7 @@ VideoReceiveAdapterImpl::VideoReceiveAdapterImpl(CallOwner* owner, const RtcAdap
 
 VideoReceiveAdapterImpl::~VideoReceiveAdapterImpl()
 {
+    m_alive->store(false, std::memory_order_release);
     webrtc::Event done;
     taskQueue()->PostTask([this, &done]() {
         if (m_videoRecvStream) {
@@ -231,7 +223,7 @@ std::unique_ptr<webrtc::VideoDecoder> VideoReceiveAdapterImpl::Create(
 
 int VideoReceiveAdapterImpl::onRtpData(char* data, int len)
 {
-    if (!data || len <= 0) {
+    if (!data || len <= 0 || !m_alive->load(std::memory_order_acquire)) {
         return 0;
     }
 
@@ -265,7 +257,11 @@ int VideoReceiveAdapterImpl::onRtpData(char* data, int len)
         }
     }
 
-    taskQueue()->PostTask([this, packet = std::move(packet)]() mutable {
+    auto alive = m_alive;
+    taskQueue()->PostTask([this, alive, packet = std::move(packet)]() mutable {
+        if (!alive->load(std::memory_order_acquire)) {
+            return;
+        }
         if (auto c = call()) {
             c->Receiver()->DeliverRtpPacket(
                 webrtc::MediaType::VIDEO,

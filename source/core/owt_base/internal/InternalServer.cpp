@@ -4,7 +4,7 @@
 
 #include "InternalServer.h"
 
-#include <cassert>
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -52,8 +52,7 @@ InternalServer::~InternalServer()
                 continue;
             }
             for (int sid : ids) {
-                auto sessIt = m_sessions.find(sid);
-                if (sessIt != m_sessions.end()) {
+                if (auto sessIt = m_sessions.find(sid); sessIt != m_sessions.end()) {
                     toDetach.emplace_back(srcIt->second, sessIt->second);
                 }
             }
@@ -78,7 +77,7 @@ bool InternalServer::addSource(const std::string& streamId, FrameSource* src)
         return false;
     }
     std::lock_guard<std::mutex> lock(m_sessionMutex);
-    if (m_sourceMap.count(streamId)) {
+    if (m_sourceMap.count(streamId) > 0) {
         ELOG_WARN("Source for stream:%s already added", streamId.c_str());
         return false;
     }
@@ -101,12 +100,10 @@ bool InternalServer::removeSource(const std::string& streamId)
         src = it->second;
         m_sourceMap.erase(it);
 
-        auto idIt = m_sessionIdMap.find(streamId);
-        if (idIt != m_sessionIdMap.end()) {
+        if (auto idIt = m_sessionIdMap.find(streamId); idIt != m_sessionIdMap.end()) {
             for (int sId : idIt->second) {
                 sessionIds.push_back(sId);
-                auto sIt = m_sessions.find(sId);
-                if (sIt != m_sessions.end()) {
+                if (auto sIt = m_sessions.find(sId); sIt != m_sessions.end()) {
                     removedSessions.push_back(sIt->second);
                     m_sessions.erase(sIt);
                 }
@@ -128,7 +125,7 @@ bool InternalServer::removeSource(const std::string& streamId)
     return true;
 }
 
-unsigned int InternalServer::getListeningPort() const
+unsigned int InternalServer::getListeningPort() const noexcept
 {
     return m_server->getListeningPort();
 }
@@ -136,7 +133,7 @@ unsigned int InternalServer::getListeningPort() const
 void InternalServer::onSessionAdded(int id)
 {
     std::lock_guard<std::mutex> lock(m_sessionMutex);
-    if (m_sessions.count(id)) {
+    if (m_sessions.count(id) > 0) {
         ELOG_WARN("Duplicate session added:%d", id);
     } else {
         m_sessions[id] = std::make_shared<InternalSession>(id, this);
@@ -153,7 +150,7 @@ void InternalServer::onSessionData(int id, uint8_t* data, uint32_t len)
         return;
     }
 
-    FeedbackMsg fbMsg(VIDEO_FEEDBACK, REQUEST_KEY_FRAME);
+    FeedbackMsg fbMsg{};
     std::memcpy(&fbMsg, data + 1, sizeof(FeedbackMsg));
 
     if (fbMsg.cmd == INIT_STREAM_ID) {
@@ -199,8 +196,7 @@ void InternalServer::onSessionData(int id, uint8_t* data, uint32_t len)
                 return;
             }
             const std::string streamId = sIt->second->streamId();
-            auto srcIt = m_sourceMap.find(streamId);
-            if (srcIt != m_sourceMap.end()) {
+            if (auto srcIt = m_sourceMap.find(streamId); srcIt != m_sourceMap.end()) {
                 src = srcIt->second;
             }
         }
@@ -226,12 +222,10 @@ void InternalServer::onSessionRemoved(int id)
         streamId = session->streamId();
         m_sessions.erase(sIt);
         if (!streamId.empty()) {
-            auto srcIt = m_sourceMap.find(streamId);
-            if (srcIt != m_sourceMap.end()) {
+            if (auto srcIt = m_sourceMap.find(streamId); srcIt != m_sourceMap.end()) {
                 src = srcIt->second;
             }
-            auto idIt = m_sessionIdMap.find(streamId);
-            if (idIt != m_sessionIdMap.end()) {
+            if (auto idIt = m_sessionIdMap.find(streamId); idIt != m_sessionIdMap.end()) {
                 idIt->second.erase(id);
             }
         }
@@ -255,7 +249,8 @@ void InternalServer::InternalSession::onFrame(const Frame& frame)
     if (frame.payload && frame.length > 0) {
         std::memcpy(sendBuffer.data() + 1 + sizeof(Frame), frame.payload, frame.length);
     }
-    m_parent->m_server->sendSessionData(m_id, sendBuffer.data(), static_cast<uint32_t>(sendBuffer.size()));
+    m_parent->m_server->sendSessionData(
+        m_id, sendBuffer.data(), static_cast<uint32_t>(sendBuffer.size()));
 }
 
 void InternalServer::InternalSession::onMetaData(const MetaData& metadata)
@@ -266,7 +261,8 @@ void InternalServer::InternalSession::onMetaData(const MetaData& metadata)
     if (metadata.payload && metadata.length > 0) {
         std::memcpy(sendBuffer.data() + 1 + sizeof(MetaData), metadata.payload, metadata.length);
     }
-    m_parent->m_server->sendSessionData(m_id, sendBuffer.data(), static_cast<uint32_t>(sendBuffer.size()));
+    m_parent->m_server->sendSessionData(
+        m_id, sendBuffer.data(), static_cast<uint32_t>(sendBuffer.size()));
 }
 
-} /* namespace owt_base */
+} // namespace owt_base

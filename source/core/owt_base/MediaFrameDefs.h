@@ -2,13 +2,14 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Pure POD / C-compatible media frame definitions shared safely across the
+// Pure POD / ABI-stable media frame definitions shared safely across the
 // libc++ (libowt_rtc_adapter.so) <-> libstdc++ (owt_base/services) ABI boundary.
 // Do NOT include Boost, std::string, or STL container headers here.
 
 #ifndef MediaFrameDefs_h
 #define MediaFrameDefs_h
 
+#include <cstddef>
 #include <cstdint>
 
 namespace owt_base {
@@ -43,8 +44,7 @@ enum FrameFormat {
     FRAME_FORMAT_AC3,
     FRAME_FORMAT_NELLYMOSER,
 
-    FRAME_FORMAT_DATA,  // Generic data frame. We don't know its detailed structure.
-
+    FRAME_FORMAT_DATA,  // Generic data frame.
     FRAME_FORMAT_RTP,   // RTP packet.
 };
 
@@ -59,31 +59,31 @@ enum VideoCodecProfile {
 };
 
 struct VideoFrameSpecificInfo {
-    uint16_t width;
-    uint16_t height;
-    bool isKeyFrame;
+    uint16_t width = 0;
+    uint16_t height = 0;
+    bool isKeyFrame = false;
 };
 
 struct AudioFrameSpecificInfo {
-    uint8_t isRtpPacket;
-    uint32_t nbSamples;
-    uint32_t sampleRate;
-    uint8_t channels;
-    uint8_t voice;
-    uint8_t audioLevel;
+    uint8_t isRtpPacket = 0;
+    uint32_t nbSamples = 0;
+    uint32_t sampleRate = 0;
+    uint8_t channels = 0;
+    uint8_t voice = 0;
+    uint8_t audioLevel = 0;
 };
 
-typedef union MediaSpecInfo {
+union MediaSpecInfo {
     VideoFrameSpecificInfo video;
     AudioFrameSpecificInfo audio;
-} MediaSpecInfo;
+};
 
 struct Frame {
-    FrameFormat     format;
-    uint8_t*        payload;
-    uint32_t        length;
-    uint32_t        timeStamp;
-    MediaSpecInfo   additionalInfo;
+    FrameFormat     format = FRAME_FORMAT_UNKNOWN;
+    uint8_t*        payload = nullptr;
+    uint32_t        length = 0;
+    uint32_t        timeStamp = 0;
+    MediaSpecInfo   additionalInfo{};
 };
 
 enum MetaDataType {
@@ -91,61 +91,43 @@ enum MetaDataType {
 };
 
 struct MetaData {
-    MetaDataType type;
-    uint8_t* payload;
-    uint32_t length;
+    MetaDataType type = META_DATA_OWNER_ID;
+    uint8_t* payload = nullptr;
+    uint32_t length = 0;
 };
 
-inline const char* getFormatStr(const FrameFormat& format) {
+[[nodiscard]] constexpr const char* getFormatStr(FrameFormat format) noexcept
+{
     switch (format) {
-        case FRAME_FORMAT_UNKNOWN:
-            return "UNKNOWN";
-        case FRAME_FORMAT_I420:
-            return "I420";
-        case FRAME_FORMAT_MSDK:
-            return "MSDK";
-        case FRAME_FORMAT_VP8:
-            return "VP8";
-        case FRAME_FORMAT_VP9:
-            return "VP9";
-        case FRAME_FORMAT_H264:
-            return "H264";
-        case FRAME_FORMAT_H265:
-            return "H265";
-        case FRAME_FORMAT_AV1:
-            return "AV1X";
-        case FRAME_FORMAT_PCM_48000_2:
-            return "PCM_48000_2";
-        case FRAME_FORMAT_PCMU:
-            return "PCMU";
-        case FRAME_FORMAT_PCMA:
-            return "PCMA";
-        case FRAME_FORMAT_OPUS:
-            return "OPUS";
-        case FRAME_FORMAT_ISAC16:
-            return "ISAC16";
-        case FRAME_FORMAT_ISAC32:
-            return "ISAC32";
-        case FRAME_FORMAT_ILBC:
-            return "ILBC";
-        case FRAME_FORMAT_G722_16000_1:
-            return "G722_16000_1";
-        case FRAME_FORMAT_G722_16000_2:
-            return "G722_16000_2";
-        case FRAME_FORMAT_AAC:
-            return "AAC";
-        case FRAME_FORMAT_AAC_48000_2:
-            return "AAC_48000_2";
-        case FRAME_FORMAT_AC3:
-            return "AC3";
-        case FRAME_FORMAT_NELLYMOSER:
-            return "NELLYMOSER";
-        default:
-            return "INVALID";
+        case FRAME_FORMAT_UNKNOWN:       return "UNKNOWN";
+        case FRAME_FORMAT_I420:          return "I420";
+        case FRAME_FORMAT_MSDK:          return "MSDK";
+        case FRAME_FORMAT_VP8:           return "VP8";
+        case FRAME_FORMAT_VP9:           return "VP9";
+        case FRAME_FORMAT_H264:          return "H264";
+        case FRAME_FORMAT_H265:          return "H265";
+        case FRAME_FORMAT_AV1:           return "AV1X";
+        case FRAME_FORMAT_PCM_48000_2:   return "PCM_48000_2";
+        case FRAME_FORMAT_PCMU:          return "PCMU";
+        case FRAME_FORMAT_PCMA:          return "PCMA";
+        case FRAME_FORMAT_OPUS:          return "OPUS";
+        case FRAME_FORMAT_ISAC16:        return "ISAC16";
+        case FRAME_FORMAT_ISAC32:        return "ISAC32";
+        case FRAME_FORMAT_ILBC:          return "ILBC";
+        case FRAME_FORMAT_G722_16000_1:  return "G722_16000_1";
+        case FRAME_FORMAT_G722_16000_2:  return "G722_16000_2";
+        case FRAME_FORMAT_AAC:           return "AAC";
+        case FRAME_FORMAT_AAC_48000_2:   return "AAC_48000_2";
+        case FRAME_FORMAT_AC3:           return "AC3";
+        case FRAME_FORMAT_NELLYMOSER:    return "NELLYMOSER";
+        case FRAME_FORMAT_DATA:          return "DATA";
+        case FRAME_FORMAT_RTP:           return "RTP";
     }
+    return "INVALID";
 }
 
-inline bool isAudioFrame(const Frame& frame) {
+[[nodiscard]] constexpr bool isAudioFrame(const Frame& frame) noexcept
+{
     return frame.format == FRAME_FORMAT_PCM_48000_2
         || frame.format == FRAME_FORMAT_PCMU
         || frame.format == FRAME_FORMAT_PCMA
@@ -161,7 +143,8 @@ inline bool isAudioFrame(const Frame& frame) {
         || frame.format == FRAME_FORMAT_NELLYMOSER;
 }
 
-inline bool isVideoFrame(const Frame& frame) {
+[[nodiscard]] constexpr bool isVideoFrame(const Frame& frame) noexcept
+{
     return frame.format == FRAME_FORMAT_I420
         || frame.format == FRAME_FORMAT_MSDK
         || frame.format == FRAME_FORMAT_VP8
@@ -171,7 +154,8 @@ inline bool isVideoFrame(const Frame& frame) {
         || frame.format == FRAME_FORMAT_AV1;
 }
 
-inline bool isDataFrame(const Frame& frame) {
+[[nodiscard]] constexpr bool isDataFrame(const Frame& frame) noexcept
+{
     return frame.format == FRAME_FORMAT_DATA || frame.format == FRAME_FORMAT_RTP;
 }
 
@@ -190,21 +174,24 @@ enum FeedbackCmd {
 };
 
 struct FeedbackMsg {
-    static const int kMaxBufferByteLength = 128;
-    FeedbackType type;
-    FeedbackCmd  cmd;
+    static constexpr size_t kMaxBufferByteLength = 128;
+    FeedbackType type = VIDEO_FEEDBACK;
+    FeedbackCmd  cmd = REQUEST_KEY_FRAME;
     union {
         unsigned short kbps;
         struct RtcpPacket {
             uint32_t len;
             char     buf[kMaxBufferByteLength];
         } rtcp;
-    } data;
+    } data{};
     struct MsgBuffer {
         uint32_t len;
         char     data[kMaxBufferByteLength];
-    } buffer;
-    FeedbackMsg(FeedbackType t, FeedbackCmd c) : type{t}, cmd{c}, data{}, buffer{} {}
+    } buffer{};
+
+    constexpr FeedbackMsg() noexcept = default;
+    constexpr FeedbackMsg(FeedbackType t, FeedbackCmd c) noexcept
+        : type(t), cmd(c) {}
 };
 
 } // namespace owt_base

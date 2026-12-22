@@ -6,6 +6,7 @@
 #define TransportBase_h
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -23,9 +24,9 @@
 
 namespace owt_base {
 
-constexpr uint8_t TDT_FEEDBACK_MSG = 0x5A;
-constexpr uint8_t TDT_MEDIA_FRAME = 0x8F;
-constexpr uint8_t TDT_MEDIA_METADATA = 0x3A;
+inline constexpr uint8_t TDT_FEEDBACK_MSG = 0x5A;
+inline constexpr uint8_t TDT_MEDIA_FRAME = 0x8F;
+inline constexpr uint8_t TDT_MEDIA_METADATA = 0x3A;
 
 using boost::asio::ip::tcp;
 
@@ -33,20 +34,25 @@ using boost::asio::ip::tcp;
  * TransportMessage wire format:
  * | 4 bytes big-endian payload length | payload length bytes |
  */
-class TransportMessage {
+class TransportMessage final {
 public:
+    enum class FillStatus {
+        Ok,
+        OversizedError,
+    };
+
     TransportMessage();
     TransportMessage(const uint8_t* data, uint32_t length);
 
-    bool isComplete() const;
-    uint32_t missingBytes() const;
-    uint32_t fillData(const uint8_t* data, uint32_t length);
+    [[nodiscard]] bool isComplete() const noexcept;
+    [[nodiscard]] uint32_t missingBytes() const noexcept;
+    [[nodiscard]] FillStatus fillData(const uint8_t* data, uint32_t length, uint32_t& consumed);
     void clear();
 
-    uint8_t* payloadData() const;
-    uint32_t payloadLength() const;
-    uint8_t* messageData() const;
-    uint32_t messageLength() const;
+    [[nodiscard]] uint8_t* payloadData() const noexcept;
+    [[nodiscard]] uint32_t payloadLength() const noexcept;
+    [[nodiscard]] uint8_t* messageData() const noexcept;
+    [[nodiscard]] uint32_t messageLength() const noexcept;
 
 private:
     std::shared_ptr<uint8_t[]> m_buffer;
@@ -57,11 +63,13 @@ private:
 struct TransportData {
     TransportData() = default;
     TransportData(const uint8_t* data, uint32_t len);
+    [[nodiscard]] static TransportData makeFramed(const uint8_t* data, uint32_t len);
+
     std::shared_ptr<uint8_t[]> buffer;
     uint32_t length = 0;
 };
 
-class TransportSession : public std::enable_shared_from_this<TransportSession> {
+class TransportSession final : public std::enable_shared_from_this<TransportSession> {
     DECLARE_LOGGER();
 
 public:
@@ -74,6 +82,9 @@ public:
 
     using SSLSocket = boost::asio::ssl::stream<tcp::socket>;
 
+    static constexpr size_t kMaxQueuedMessages = 512;
+    static constexpr size_t kMaxQueuedBytes = 8u * 1024u * 1024u;
+
     TransportSession(uint32_t id,
                      std::shared_ptr<IOService> service,
                      tcp::socket socket,
@@ -82,7 +93,12 @@ public:
                      std::shared_ptr<IOService> service,
                      std::shared_ptr<SSLSocket> sslSocket,
                      Listener* listener);
-    virtual ~TransportSession();
+    ~TransportSession();
+
+    TransportSession(const TransportSession&) = delete;
+    TransportSession& operator=(const TransportSession&) = delete;
+    TransportSession(TransportSession&&) = delete;
+    TransportSession& operator=(TransportSession&&) = delete;
 
     void sendData(TransportData data);
     void start();
@@ -103,18 +119,19 @@ private:
     TransportMessage m_receivedMessage;
     std::vector<uint8_t> m_receivedBuffer;
     std::queue<TransportData> m_sendQueue;
+    size_t m_queuedBytes = 0;
     bool m_isClosed = false;
     bool m_sending = false;
     std::mutex m_listenerMutex;
     Listener* m_listener;
 };
 
-class TransportSecret {
+class TransportSecret final {
 public:
     static void setPassphrase(std::string p);
-    static std::string getPassphrase();
+    [[nodiscard]] static std::string getPassphrase();
 };
 
-} /* namespace owt_base */
+} // namespace owt_base
 
 #endif /* TransportBase_h */
