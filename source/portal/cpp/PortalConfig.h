@@ -18,12 +18,17 @@ struct PortalConfig {
     std::string clusterManagerAddress;
     std::string conferenceAddress;
     std::string managementApiAddress;
-    std::string tokenSigningKey = "owt-cpp20-token-signing-key";
+    std::string jwksUri;
+    std::string staticJwksJson;
+    std::string jwtIssuer = "owt-management-api";
+    std::string internalToken;
+    bool enforceOneTimeToken = true;
+    bool managementApiTls = false;
+    bool managementApiTlsVerify = false;
     std::string reconnectionTicketKey = "owt-cpp20-reconnect-key";
     int reconnectionTicketLifetimeSec = 60;
     std::string tlsCertFile;
     std::string tlsKeyFile;
-    bool managementApiTls = false;
 
     static PortalConfig loadFromToml(const std::string& path);
 };

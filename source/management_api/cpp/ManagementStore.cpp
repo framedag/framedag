@@ -5,11 +5,10 @@
 #include "ManagementStore.h"
 
 #include <chrono>
-#include <iomanip>
-#include <random>
-#include <sstream>
 
 #include <sqlite3.h>
+
+#include <Crypto.h>
 
 namespace owt_mgmt {
 
@@ -17,9 +16,23 @@ namespace {
 
 using json = nlohmann::json;
 
+int64_t nowMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+int64_t nowSec()
+{
+    return std::chrono::duration_cast<std::chrono::seconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
 struct StmtGuard {
     sqlite3_stmt* stmt = nullptr;
-    explicit StmtGuard(sqlite3_stmt* s = nullptr) : stmt(s) {}
+    explicit StmtGuard(sqlite3_stmt* s) : stmt(s) {}
     ~StmtGuard()
     {
         if (stmt) {
@@ -34,13 +47,6 @@ std::string colText(sqlite3_stmt* stmt, int col)
     return txt ? reinterpret_cast<const char*>(txt) : "";
 }
 
-int64_t nowMs()
-{
-    return std::chrono::duration_cast<std::chrono::milliseconds>(
-               std::chrono::system_clock::now().time_since_epoch())
-        .count();
-}
-
 } // namespace
 
 ManagementStore::~ManagementStore()
@@ -50,18 +56,32 @@ ManagementStore::~ManagementStore()
 
 std::string ManagementStore::generateId(const std::string& prefix)
 {
-    static thread_local std::mt19937_64 rng(std::random_device{}());
-    std::ostringstream oss;
-    oss << prefix << std::hex << std::setfill('0') << std::setw(12) << (rng() & 0xFFFFFFFFFFFFULL);
-    return oss.str();
+    return prefix + owt_auth::randomHex(6);
+}
+
+std::vector<std::string> ManagementStore::parseScopes(const std::string& scopesJson)
+{
+    std::vector<std::string> out;
+    auto parsed = json::parse(scopesJson, nullptr, false);
+    if (!parsed.is_discarded() && parsed.is_array()) {
+        for (const auto& item : parsed) {
+            if (item.is_string()) {
+                out.push_back(item.get<std::string>());
+            }
+        }
+    }
+    return out;
 }
 
 bool ManagementStore::execSql(const char* sql) const
 {
-    char* errmsg = nullptr;
-    const int rc = sqlite3_exec(m_db, sql, nullptr, nullptr, &errmsg);
-    if (errmsg) {
-        sqlite3_free(errmsg);
+    if (!m_db) {
+        return false;
+    }
+    char* errMsg = nullptr;
+    const int rc = sqlite3_exec(m_db, sql, nullptr, nullptr, &errMsg);
+    if (errMsg) {
+        sqlite3_free(errMsg);
     }
     return rc == SQLITE_OK;
 }
@@ -87,28 +107,62 @@ bool ManagementStore::open(const std::string& dbPath)
     execSql("PRAGMA foreign_keys=ON;");
 
     const char* schema = R"(
-        CREATE TABLE IF NOT EXISTS services (
+        CREATE TABLE IF NOT EXISTS admin_users (
+            id TEXT PRIMARY KEY,
+            username TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'admin',
+            disabled INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS refresh_sessions (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            subject TEXT NOT NULL,
+            scopes_json TEXT NOT NULL,
+            token_hash TEXT UNIQUE NOT NULL,
+            expires_at INTEGER NOT NULL,
+            revoked_at INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS api_keys (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
-            key TEXT NOT NULL
+            key_prefix TEXT NOT NULL,
+            secret_hash TEXT NOT NULL,
+            scopes_json TEXT NOT NULL,
+            expires_at INTEGER NOT NULL DEFAULT 0,
+            revoked_at INTEGER NOT NULL DEFAULT 0,
+            last_used_at INTEGER NOT NULL DEFAULT 0,
+            created_by TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS audit_logs (
+            id TEXT PRIMARY KEY,
+            actor_id TEXT NOT NULL,
+            actor_kind TEXT NOT NULL,
+            action TEXT NOT NULL,
+            resource TEXT NOT NULL,
+            status_code INTEGER NOT NULL,
+            created_at INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS rooms (
             id TEXT PRIMARY KEY,
-            service_id TEXT NOT NULL,
+            owner_id TEXT NOT NULL,
             name TEXT NOT NULL,
             config_json TEXT NOT NULL,
             created_at INTEGER NOT NULL
         );
-        CREATE TABLE IF NOT EXISTS tokens (
-            id TEXT PRIMARY KEY,
-            service_id TEXT NOT NULL,
+        CREATE TABLE IF NOT EXISTS consumed_tokens (
+            jti TEXT PRIMARY KEY,
             room_id TEXT NOT NULL,
             user TEXT NOT NULL,
             role TEXT NOT NULL,
             host TEXT NOT NULL,
             secure INTEGER NOT NULL DEFAULT 0,
-            consumed INTEGER NOT NULL DEFAULT 0,
-            created_at INTEGER NOT NULL
+            expires_at INTEGER NOT NULL,
+            consumed_at INTEGER NOT NULL DEFAULT 0
         );
     )";
     return execSql(schema);
@@ -123,64 +177,103 @@ void ManagementStore::close()
     }
 }
 
-void ManagementStore::ensureDefaultService(const std::string& id,
-                                           const std::string& name,
-                                           const std::string& key)
+// ---------- Admin Users ----------
+
+bool ManagementStore::hasAnyAdminUser() const
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!m_db) {
-        return;
+        return false;
     }
     sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(m_db,
-                           "INSERT OR IGNORE INTO services (id, name, key) VALUES (?, ?, ?);",
-                           -1, &raw, nullptr) != SQLITE_OK) {
-        return;
+    if (sqlite3_prepare_v2(m_db, "SELECT COUNT(1) FROM admin_users;", -1, &raw, nullptr) != SQLITE_OK) {
+        return false;
     }
     StmtGuard guard(raw);
-    sqlite3_bind_text(guard.stmt, 1, id.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(guard.stmt, 2, name.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(guard.stmt, 3, key.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_step(guard.stmt);
+    if (sqlite3_step(guard.stmt) != SQLITE_ROW) {
+        return false;
+    }
+    return sqlite3_column_int64(guard.stmt, 0) > 0;
 }
 
-// ---------- Services ----------
-
-std::optional<ServiceRecord> ManagementStore::createService(const std::string& name,
-                                                            const std::string& key,
-                                                            const std::string& preferredId)
+std::optional<AdminUserRecord> ManagementStore::ensureAdminUser(const std::string& username,
+                                                                const std::string& rawPassword,
+                                                                const std::string& role)
 {
+    if (auto existing = getAdminByUsername(username)) {
+        return existing;
+    }
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (!m_db || name.empty() || key.empty()) {
+    if (!m_db || username.empty() || rawPassword.empty()) {
         return std::nullopt;
     }
-    const std::string id = preferredId.empty() ? generateId("svc_") : preferredId;
+    const std::string id = generateId("usr_");
+    const std::string hash = owt_auth::hashPasswordScrypt(rawPassword);
+    const int64_t ts = nowMs();
+
     sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(m_db,
-                           "INSERT INTO services (id, name, key) VALUES (?, ?, ?);",
-                           -1, &raw, nullptr) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(
+            m_db,
+            "INSERT INTO admin_users (id, username, password_hash, role, disabled, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, 0, ?, ?);",
+            -1, &raw, nullptr) != SQLITE_OK) {
         return std::nullopt;
     }
     StmtGuard guard(raw);
     sqlite3_bind_text(guard.stmt, 1, id.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(guard.stmt, 2, name.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(guard.stmt, 3, key.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 2, username.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 3, hash.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 4, role.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(guard.stmt, 5, ts);
+    sqlite3_bind_int64(guard.stmt, 6, ts);
     if (sqlite3_step(guard.stmt) != SQLITE_DONE) {
         return std::nullopt;
     }
-    return ServiceRecord{id, name, key};
+    return AdminUserRecord{id, username, hash, role, false, ts, ts};
 }
 
-std::optional<ServiceRecord> ManagementStore::getService(const std::string& id) const
+std::optional<AdminUserRecord> ManagementStore::getAdminByUsername(const std::string& username) const
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!m_db) {
         return std::nullopt;
     }
     sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(m_db,
-                           "SELECT id, name, key FROM services WHERE id = ?;",
-                           -1, &raw, nullptr) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(
+            m_db,
+            "SELECT id, username, password_hash, role, disabled, created_at, updated_at "
+            "FROM admin_users WHERE username = ?;",
+            -1, &raw, nullptr) != SQLITE_OK) {
+        return std::nullopt;
+    }
+    StmtGuard guard(raw);
+    sqlite3_bind_text(guard.stmt, 1, username.c_str(), -1, SQLITE_TRANSIENT);
+    if (sqlite3_step(guard.stmt) != SQLITE_ROW) {
+        return std::nullopt;
+    }
+    return AdminUserRecord{
+        colText(guard.stmt, 0),
+        colText(guard.stmt, 1),
+        colText(guard.stmt, 2),
+        colText(guard.stmt, 3),
+        sqlite3_column_int(guard.stmt, 4) != 0,
+        sqlite3_column_int64(guard.stmt, 5),
+        sqlite3_column_int64(guard.stmt, 6),
+    };
+}
+
+std::optional<AdminUserRecord> ManagementStore::getAdminById(const std::string& id) const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_db) {
+        return std::nullopt;
+    }
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(
+            m_db,
+            "SELECT id, username, password_hash, role, disabled, created_at, updated_at "
+            "FROM admin_users WHERE id = ?;",
+            -1, &raw, nullptr) != SQLITE_OK) {
         return std::nullopt;
     }
     StmtGuard guard(raw);
@@ -188,41 +281,373 @@ std::optional<ServiceRecord> ManagementStore::getService(const std::string& id) 
     if (sqlite3_step(guard.stmt) != SQLITE_ROW) {
         return std::nullopt;
     }
-    return ServiceRecord{colText(guard.stmt, 0), colText(guard.stmt, 1), colText(guard.stmt, 2)};
+    return AdminUserRecord{
+        colText(guard.stmt, 0),
+        colText(guard.stmt, 1),
+        colText(guard.stmt, 2),
+        colText(guard.stmt, 3),
+        sqlite3_column_int(guard.stmt, 4) != 0,
+        sqlite3_column_int64(guard.stmt, 5),
+        sqlite3_column_int64(guard.stmt, 6),
+    };
 }
 
-std::vector<ServiceRecord> ManagementStore::listServices() const
+// ---------- Refresh Sessions ----------
+
+std::optional<RefreshSessionRecord> ManagementStore::createRefreshSession(
+    const std::string& userId,
+    const std::string& subject,
+    const std::vector<std::string>& scopes,
+    const std::string& tokenHash,
+    int64_t expiresAtSec)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    std::vector<ServiceRecord> out;
+    if (!m_db || userId.empty() || tokenHash.empty()) {
+        return std::nullopt;
+    }
+    const std::string id = generateId("ses_");
+    const std::string scopesJson = json(scopes).dump();
+    const int64_t ts = nowMs();
+
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(
+            m_db,
+            "INSERT INTO refresh_sessions (id, user_id, subject, scopes_json, token_hash, expires_at, revoked_at, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, 0, ?);",
+            -1, &raw, nullptr) != SQLITE_OK) {
+        return std::nullopt;
+    }
+    StmtGuard guard(raw);
+    sqlite3_bind_text(guard.stmt, 1, id.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 2, userId.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 3, subject.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 4, scopesJson.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 5, tokenHash.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(guard.stmt, 6, expiresAtSec);
+    sqlite3_bind_int64(guard.stmt, 7, ts);
+    if (sqlite3_step(guard.stmt) != SQLITE_DONE) {
+        return std::nullopt;
+    }
+    return RefreshSessionRecord{id, userId, subject, scopes, tokenHash, expiresAtSec, 0, ts};
+}
+
+std::optional<RefreshSessionRecord> ManagementStore::rotateRefreshSession(
+    const std::string& oldTokenHash,
+    const std::string& newTokenHash,
+    int64_t newExpiresAtSec,
+    int64_t nowS)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_db || oldTokenHash.empty() || newTokenHash.empty()) {
+        return std::nullopt;
+    }
+
+    RefreshSessionRecord old;
+    {
+        sqlite3_stmt* raw = nullptr;
+        if (sqlite3_prepare_v2(
+                m_db,
+                "SELECT id, user_id, subject, scopes_json, token_hash, expires_at, revoked_at, created_at "
+                "FROM refresh_sessions WHERE token_hash = ?;",
+                -1, &raw, nullptr) != SQLITE_OK) {
+            return std::nullopt;
+        }
+        StmtGuard guard(raw);
+        sqlite3_bind_text(guard.stmt, 1, oldTokenHash.c_str(), -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(guard.stmt) != SQLITE_ROW) {
+            return std::nullopt;
+        }
+        old.id = colText(guard.stmt, 0);
+        old.userId = colText(guard.stmt, 1);
+        old.subject = colText(guard.stmt, 2);
+        old.scopes = parseScopes(colText(guard.stmt, 3));
+        old.tokenHash = colText(guard.stmt, 4);
+        old.expiresAtSec = sqlite3_column_int64(guard.stmt, 5);
+        old.revokedAtSec = sqlite3_column_int64(guard.stmt, 6);
+        old.createdAtMs = sqlite3_column_int64(guard.stmt, 7);
+    }
+
+    if (old.revokedAtSec != 0 || old.expiresAtSec <= nowS) {
+        return std::nullopt;
+    }
+
+    // Revoke old session atomically
+    {
+        sqlite3_stmt* raw = nullptr;
+        if (sqlite3_prepare_v2(
+                m_db,
+                "UPDATE refresh_sessions SET revoked_at = ? WHERE id = ? AND revoked_at = 0;",
+                -1, &raw, nullptr) != SQLITE_OK) {
+            return std::nullopt;
+        }
+        StmtGuard guard(raw);
+        sqlite3_bind_int64(guard.stmt, 1, nowS);
+        sqlite3_bind_text(guard.stmt, 2, old.id.c_str(), -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(guard.stmt) != SQLITE_DONE || sqlite3_changes(m_db) != 1) {
+            return std::nullopt;
+        }
+    }
+
+    const std::string newId = generateId("ses_");
+    const std::string scopesJson = json(old.scopes).dump();
+    const int64_t ts = nowMs();
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(
+            m_db,
+            "INSERT INTO refresh_sessions (id, user_id, subject, scopes_json, token_hash, expires_at, revoked_at, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, 0, ?);",
+            -1, &raw, nullptr) != SQLITE_OK) {
+        return std::nullopt;
+    }
+    StmtGuard guard(raw);
+    sqlite3_bind_text(guard.stmt, 1, newId.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 2, old.userId.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 3, old.subject.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 4, scopesJson.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 5, newTokenHash.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(guard.stmt, 6, newExpiresAtSec);
+    sqlite3_bind_int64(guard.stmt, 7, ts);
+    if (sqlite3_step(guard.stmt) != SQLITE_DONE) {
+        return std::nullopt;
+    }
+    return RefreshSessionRecord{newId, old.userId, old.subject, old.scopes, newTokenHash, newExpiresAtSec, 0, ts};
+}
+
+bool ManagementStore::revokeRefreshSessionByHash(const std::string& tokenHash, int64_t nowS)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_db || tokenHash.empty()) {
+        return false;
+    }
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(
+            m_db,
+            "UPDATE refresh_sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at = 0;",
+            -1, &raw, nullptr) != SQLITE_OK) {
+        return false;
+    }
+    StmtGuard guard(raw);
+    sqlite3_bind_int64(guard.stmt, 1, nowS);
+    sqlite3_bind_text(guard.stmt, 2, tokenHash.c_str(), -1, SQLITE_TRANSIENT);
+    return sqlite3_step(guard.stmt) == SQLITE_DONE && sqlite3_changes(m_db) > 0;
+}
+
+// ---------- API Keys ----------
+
+std::optional<ApiKeyRecord> ManagementStore::insertApiKey(const ApiKeyRecord& rec)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_db || rec.id.empty() || rec.name.empty() || rec.secretHash.empty()) {
+        return std::nullopt;
+    }
+    const std::string scopesJson = json(rec.scopes).dump();
+    const int64_t ts = rec.createdAtMs > 0 ? rec.createdAtMs : nowMs();
+
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(
+            m_db,
+            "INSERT OR IGNORE INTO api_keys "
+            "(id, name, key_prefix, secret_hash, scopes_json, expires_at, revoked_at, last_used_at, created_by, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+            -1, &raw, nullptr) != SQLITE_OK) {
+        return std::nullopt;
+    }
+    StmtGuard guard(raw);
+    sqlite3_bind_text(guard.stmt, 1, rec.id.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 2, rec.name.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 3, rec.keyPrefix.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 4, rec.secretHash.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 5, scopesJson.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(guard.stmt, 6, rec.expiresAtSec);
+    sqlite3_bind_int64(guard.stmt, 7, rec.revokedAtSec);
+    sqlite3_bind_int64(guard.stmt, 8, rec.lastUsedAtMs);
+    sqlite3_bind_text(guard.stmt, 9, rec.createdBy.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(guard.stmt, 10, ts);
+    if (sqlite3_step(guard.stmt) != SQLITE_DONE) {
+        return std::nullopt;
+    }
+    ApiKeyRecord out = rec;
+    out.createdAtMs = ts;
+    return out;
+}
+
+std::optional<ApiKeyRecord> ManagementStore::getApiKeyById(const std::string& id) const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_db) {
+        return std::nullopt;
+    }
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(
+            m_db,
+            "SELECT id, name, key_prefix, secret_hash, scopes_json, expires_at, revoked_at, last_used_at, created_by, created_at "
+            "FROM api_keys WHERE id = ?;",
+            -1, &raw, nullptr) != SQLITE_OK) {
+        return std::nullopt;
+    }
+    StmtGuard guard(raw);
+    sqlite3_bind_text(guard.stmt, 1, id.c_str(), -1, SQLITE_TRANSIENT);
+    if (sqlite3_step(guard.stmt) != SQLITE_ROW) {
+        return std::nullopt;
+    }
+    return ApiKeyRecord{
+        colText(guard.stmt, 0),
+        colText(guard.stmt, 1),
+        colText(guard.stmt, 2),
+        colText(guard.stmt, 3),
+        parseScopes(colText(guard.stmt, 4)),
+        sqlite3_column_int64(guard.stmt, 5),
+        sqlite3_column_int64(guard.stmt, 6),
+        sqlite3_column_int64(guard.stmt, 7),
+        colText(guard.stmt, 8),
+        sqlite3_column_int64(guard.stmt, 9),
+    };
+}
+
+std::vector<ApiKeyRecord> ManagementStore::listApiKeys() const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    std::vector<ApiKeyRecord> out;
     if (!m_db) {
         return out;
     }
     sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(m_db, "SELECT id, name, key FROM services ORDER BY id;",
-                           -1, &raw, nullptr) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(
+            m_db,
+            "SELECT id, name, key_prefix, secret_hash, scopes_json, expires_at, revoked_at, last_used_at, created_by, created_at "
+            "FROM api_keys ORDER BY created_at DESC;",
+            -1, &raw, nullptr) != SQLITE_OK) {
         return out;
     }
     StmtGuard guard(raw);
     while (sqlite3_step(guard.stmt) == SQLITE_ROW) {
-        out.push_back(ServiceRecord{colText(guard.stmt, 0), colText(guard.stmt, 1), colText(guard.stmt, 2)});
+        out.push_back(ApiKeyRecord{
+            colText(guard.stmt, 0),
+            colText(guard.stmt, 1),
+            colText(guard.stmt, 2),
+            colText(guard.stmt, 3),
+            parseScopes(colText(guard.stmt, 4)),
+            sqlite3_column_int64(guard.stmt, 5),
+            sqlite3_column_int64(guard.stmt, 6),
+            sqlite3_column_int64(guard.stmt, 7),
+            colText(guard.stmt, 8),
+            sqlite3_column_int64(guard.stmt, 9),
+        });
     }
     return out;
 }
 
-bool ManagementStore::deleteService(const std::string& id)
+void ManagementStore::touchApiKeyLastUsed(const std::string& id)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_db) {
+        return;
+    }
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(m_db, "UPDATE api_keys SET last_used_at = ? WHERE id = ?;",
+                           -1, &raw, nullptr) != SQLITE_OK) {
+        return;
+    }
+    StmtGuard guard(raw);
+    sqlite3_bind_int64(guard.stmt, 1, nowMs());
+    sqlite3_bind_text(guard.stmt, 2, id.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_step(guard.stmt);
+}
+
+bool ManagementStore::revokeApiKey(const std::string& id, int64_t nowS)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!m_db) {
         return false;
     }
     sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(m_db, "DELETE FROM services WHERE id = ?;", -1, &raw, nullptr) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(m_db, "UPDATE api_keys SET revoked_at = ? WHERE id = ? AND revoked_at = 0;",
+                           -1, &raw, nullptr) != SQLITE_OK) {
+        return false;
+    }
+    StmtGuard guard(raw);
+    sqlite3_bind_int64(guard.stmt, 1, nowS);
+    sqlite3_bind_text(guard.stmt, 2, id.c_str(), -1, SQLITE_TRANSIENT);
+    return sqlite3_step(guard.stmt) == SQLITE_DONE && sqlite3_changes(m_db) > 0;
+}
+
+bool ManagementStore::deleteApiKey(const std::string& id)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_db) {
+        return false;
+    }
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(m_db, "DELETE FROM api_keys WHERE id = ?;", -1, &raw, nullptr) != SQLITE_OK) {
         return false;
     }
     StmtGuard guard(raw);
     sqlite3_bind_text(guard.stmt, 1, id.c_str(), -1, SQLITE_TRANSIENT);
     return sqlite3_step(guard.stmt) == SQLITE_DONE && sqlite3_changes(m_db) > 0;
+}
+
+// ---------- Audit Logs ----------
+
+void ManagementStore::appendAuditLog(const std::string& actorId,
+                                     const std::string& actorKind,
+                                     const std::string& action,
+                                     const std::string& resource,
+                                     int statusCode)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_db) {
+        return;
+    }
+    const std::string id = generateId("aud_");
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(
+            m_db,
+            "INSERT INTO audit_logs (id, actor_id, actor_kind, action, resource, status_code, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?);",
+            -1, &raw, nullptr) != SQLITE_OK) {
+        return;
+    }
+    StmtGuard guard(raw);
+    sqlite3_bind_text(guard.stmt, 1, id.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 2, actorId.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 3, actorKind.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 4, action.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 5, resource.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(guard.stmt, 6, statusCode);
+    sqlite3_bind_int64(guard.stmt, 7, nowMs());
+    sqlite3_step(guard.stmt);
+}
+
+std::vector<AuditLogRecord> ManagementStore::listAuditLogs(int limit) const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    std::vector<AuditLogRecord> out;
+    if (!m_db) {
+        return out;
+    }
+    const int safeLimit = (limit > 0 && limit <= 500) ? limit : 100;
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(
+            m_db,
+            "SELECT id, actor_id, actor_kind, action, resource, status_code, created_at "
+            "FROM audit_logs ORDER BY created_at DESC LIMIT ?;",
+            -1, &raw, nullptr) != SQLITE_OK) {
+        return out;
+    }
+    StmtGuard guard(raw);
+    sqlite3_bind_int(guard.stmt, 1, safeLimit);
+    while (sqlite3_step(guard.stmt) == SQLITE_ROW) {
+        out.push_back(AuditLogRecord{
+            colText(guard.stmt, 0),
+            colText(guard.stmt, 1),
+            colText(guard.stmt, 2),
+            colText(guard.stmt, 3),
+            colText(guard.stmt, 4),
+            sqlite3_column_int(guard.stmt, 5),
+            sqlite3_column_int64(guard.stmt, 6),
+        });
+    }
+    return out;
 }
 
 // ---------- Rooms ----------
@@ -289,12 +714,12 @@ json ManagementStore::defaultRoomConfig(const std::string& id,
     return room;
 }
 
-std::optional<json> ManagementStore::createRoom(const std::string& serviceId,
+std::optional<json> ManagementStore::createRoom(const std::string& ownerId,
                                                 const std::string& name,
                                                 const json& options)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (!m_db || serviceId.empty() || name.empty()) {
+    if (!m_db || name.empty()) {
         return std::nullopt;
     }
     const std::string id = generateId("room_");
@@ -304,13 +729,13 @@ std::optional<json> ManagementStore::createRoom(const std::string& serviceId,
     sqlite3_stmt* raw = nullptr;
     if (sqlite3_prepare_v2(
             m_db,
-            "INSERT INTO rooms (id, service_id, name, config_json, created_at) VALUES (?, ?, ?, ?, ?);",
+            "INSERT INTO rooms (id, owner_id, name, config_json, created_at) VALUES (?, ?, ?, ?, ?);",
             -1, &raw, nullptr) != SQLITE_OK) {
         return std::nullopt;
     }
     StmtGuard guard(raw);
     sqlite3_bind_text(guard.stmt, 1, id.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(guard.stmt, 2, serviceId.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 2, ownerId.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(guard.stmt, 3, name.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(guard.stmt, 4, serialized.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_int64(guard.stmt, 5, nowMs());
@@ -320,33 +745,6 @@ std::optional<json> ManagementStore::createRoom(const std::string& serviceId,
     return room;
 }
 
-std::optional<json> ManagementStore::getRoom(const std::string& serviceId,
-                                             const std::string& roomId) const
-{
-    std::lock_guard<std::mutex> lock(m_mutex);
-    if (!m_db) {
-        return std::nullopt;
-    }
-    sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(
-            m_db,
-            "SELECT config_json FROM rooms WHERE id = ? AND service_id = ?;",
-            -1, &raw, nullptr) != SQLITE_OK) {
-        return std::nullopt;
-    }
-    StmtGuard guard(raw);
-    sqlite3_bind_text(guard.stmt, 1, roomId.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(guard.stmt, 2, serviceId.c_str(), -1, SQLITE_TRANSIENT);
-    if (sqlite3_step(guard.stmt) != SQLITE_ROW) {
-        return std::nullopt;
-    }
-    auto parsed = json::parse(colText(guard.stmt, 0), nullptr, false);
-    if (parsed.is_discarded()) {
-        return std::nullopt;
-    }
-    return parsed;
-}
-
 std::optional<json> ManagementStore::getRoomById(const std::string& roomId) const
 {
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -354,10 +752,8 @@ std::optional<json> ManagementStore::getRoomById(const std::string& roomId) cons
         return std::nullopt;
     }
     sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(
-            m_db,
-            "SELECT config_json FROM rooms WHERE id = ?;",
-            -1, &raw, nullptr) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(m_db, "SELECT config_json FROM rooms WHERE id = ?;",
+                           -1, &raw, nullptr) != SQLITE_OK) {
         return std::nullopt;
     }
     StmtGuard guard(raw);
@@ -372,9 +768,7 @@ std::optional<json> ManagementStore::getRoomById(const std::string& roomId) cons
     return parsed;
 }
 
-std::vector<json> ManagementStore::listRooms(const std::string& serviceId,
-                                             int page,
-                                             int perPage) const
+std::vector<json> ManagementStore::listRooms(int page, int perPage) const
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     std::vector<json> out;
@@ -388,14 +782,13 @@ std::vector<json> ManagementStore::listRooms(const std::string& serviceId,
     sqlite3_stmt* raw = nullptr;
     if (sqlite3_prepare_v2(
             m_db,
-            "SELECT config_json FROM rooms WHERE service_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?;",
+            "SELECT config_json FROM rooms ORDER BY created_at DESC LIMIT ? OFFSET ?;",
             -1, &raw, nullptr) != SQLITE_OK) {
         return out;
     }
     StmtGuard guard(raw);
-    sqlite3_bind_text(guard.stmt, 1, serviceId.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_int(guard.stmt, 2, safePerPage);
-    sqlite3_bind_int(guard.stmt, 3, offset);
+    sqlite3_bind_int(guard.stmt, 1, safePerPage);
+    sqlite3_bind_int(guard.stmt, 2, offset);
     while (sqlite3_step(guard.stmt) == SQLITE_ROW) {
         auto parsed = json::parse(colText(guard.stmt, 0), nullptr, false);
         if (!parsed.is_discarded()) {
@@ -405,9 +798,7 @@ std::vector<json> ManagementStore::listRooms(const std::string& serviceId,
     return out;
 }
 
-std::optional<json> ManagementStore::updateRoom(const std::string& serviceId,
-                                                const std::string& roomId,
-                                                const json& updates)
+std::optional<json> ManagementStore::updateRoom(const std::string& roomId, const json& updates)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!m_db || !updates.is_object()) {
@@ -416,15 +807,12 @@ std::optional<json> ManagementStore::updateRoom(const std::string& serviceId,
     json current;
     {
         sqlite3_stmt* raw = nullptr;
-        if (sqlite3_prepare_v2(
-                m_db,
-                "SELECT config_json FROM rooms WHERE id = ? AND service_id = ?;",
-                -1, &raw, nullptr) != SQLITE_OK) {
+        if (sqlite3_prepare_v2(m_db, "SELECT config_json FROM rooms WHERE id = ?;",
+                               -1, &raw, nullptr) != SQLITE_OK) {
             return std::nullopt;
         }
         StmtGuard guard(raw);
         sqlite3_bind_text(guard.stmt, 1, roomId.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(guard.stmt, 2, serviceId.c_str(), -1, SQLITE_TRANSIENT);
         if (sqlite3_step(guard.stmt) != SQLITE_ROW) {
             return std::nullopt;
         }
@@ -443,119 +831,112 @@ std::optional<json> ManagementStore::updateRoom(const std::string& serviceId,
     const std::string serialized = current.dump();
 
     sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(
-            m_db,
-            "UPDATE rooms SET name = ?, config_json = ? WHERE id = ? AND service_id = ?;",
-            -1, &raw, nullptr) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(m_db, "UPDATE rooms SET name = ?, config_json = ? WHERE id = ?;",
+                           -1, &raw, nullptr) != SQLITE_OK) {
         return std::nullopt;
     }
     StmtGuard guard(raw);
     sqlite3_bind_text(guard.stmt, 1, newName.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(guard.stmt, 2, serialized.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(guard.stmt, 3, roomId.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(guard.stmt, 4, serviceId.c_str(), -1, SQLITE_TRANSIENT);
     if (sqlite3_step(guard.stmt) != SQLITE_DONE || sqlite3_changes(m_db) == 0) {
         return std::nullopt;
     }
     return current;
 }
 
-bool ManagementStore::deleteRoom(const std::string& serviceId, const std::string& roomId)
+bool ManagementStore::deleteRoom(const std::string& roomId)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!m_db) {
         return false;
     }
     sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(
-            m_db,
-            "DELETE FROM rooms WHERE id = ? AND service_id = ?;",
-            -1, &raw, nullptr) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(m_db, "DELETE FROM rooms WHERE id = ?;", -1, &raw, nullptr) != SQLITE_OK) {
         return false;
     }
     StmtGuard guard(raw);
     sqlite3_bind_text(guard.stmt, 1, roomId.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(guard.stmt, 2, serviceId.c_str(), -1, SQLITE_TRANSIENT);
     return sqlite3_step(guard.stmt) == SQLITE_DONE && sqlite3_changes(m_db) > 0;
 }
 
-// ---------- Tokens ----------
+// ---------- One-time Room JWT JTIs ----------
 
-std::optional<std::string> ManagementStore::createToken(const TokenRecord& record)
+bool ManagementStore::registerTokenJti(const ConsumedTokenRecord& rec)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (!m_db || record.roomId.empty() || record.user.empty()) {
-        return std::nullopt;
+    if (!m_db || rec.jti.empty() || rec.roomId.empty()) {
+        return false;
     }
-    const std::string id = record.id.empty() ? generateId("tok_") : record.id;
     sqlite3_stmt* raw = nullptr;
     if (sqlite3_prepare_v2(
             m_db,
-            "INSERT INTO tokens (id, service_id, room_id, user, role, host, secure, consumed, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?);",
+            "INSERT INTO consumed_tokens (jti, room_id, user, role, host, secure, expires_at, consumed_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, 0);",
             -1, &raw, nullptr) != SQLITE_OK) {
-        return std::nullopt;
+        return false;
     }
     StmtGuard guard(raw);
-    sqlite3_bind_text(guard.stmt, 1, id.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(guard.stmt, 2, record.serviceId.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(guard.stmt, 3, record.roomId.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(guard.stmt, 4, record.user.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(guard.stmt, 5, record.role.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(guard.stmt, 6, record.host.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_int(guard.stmt, 7, record.secure ? 1 : 0);
-    sqlite3_bind_int64(guard.stmt, 8, record.createdAtMs > 0 ? record.createdAtMs : nowMs());
-    if (sqlite3_step(guard.stmt) != SQLITE_DONE) {
-        return std::nullopt;
-    }
-    return id;
+    sqlite3_bind_text(guard.stmt, 1, rec.jti.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 2, rec.roomId.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 3, rec.user.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 4, rec.role.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 5, rec.host.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(guard.stmt, 6, rec.secure ? 1 : 0);
+    sqlite3_bind_int64(guard.stmt, 7, rec.expiresAtSec);
+    return sqlite3_step(guard.stmt) == SQLITE_DONE;
 }
 
-std::optional<TokenRecord> ManagementStore::consumeToken(const std::string& tokenId)
+std::optional<ConsumedTokenRecord> ManagementStore::consumeTokenJti(const std::string& jti,
+                                                                    int64_t nowS)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (!m_db || tokenId.empty()) {
+    if (!m_db || jti.empty()) {
         return std::nullopt;
     }
-
-    TokenRecord rec;
+    const int64_t currentSec = nowS > 0 ? nowS : nowSec();
+    ConsumedTokenRecord rec;
     {
         sqlite3_stmt* raw = nullptr;
         if (sqlite3_prepare_v2(
                 m_db,
-                "SELECT id, service_id, room_id, user, role, host, secure, consumed, created_at "
-                "FROM tokens WHERE id = ? AND consumed = 0;",
+                "SELECT jti, room_id, user, role, host, secure, expires_at, consumed_at "
+                "FROM consumed_tokens WHERE jti = ?;",
                 -1, &raw, nullptr) != SQLITE_OK) {
             return std::nullopt;
         }
         StmtGuard guard(raw);
-        sqlite3_bind_text(guard.stmt, 1, tokenId.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(guard.stmt, 1, jti.c_str(), -1, SQLITE_TRANSIENT);
         if (sqlite3_step(guard.stmt) != SQLITE_ROW) {
             return std::nullopt;
         }
-        rec.id = colText(guard.stmt, 0);
-        rec.serviceId = colText(guard.stmt, 1);
-        rec.roomId = colText(guard.stmt, 2);
-        rec.user = colText(guard.stmt, 3);
-        rec.role = colText(guard.stmt, 4);
-        rec.host = colText(guard.stmt, 5);
-        rec.secure = sqlite3_column_int(guard.stmt, 6) != 0;
-        rec.consumed = true;
-        rec.createdAtMs = sqlite3_column_int64(guard.stmt, 8);
+        rec.jti = colText(guard.stmt, 0);
+        rec.roomId = colText(guard.stmt, 1);
+        rec.user = colText(guard.stmt, 2);
+        rec.role = colText(guard.stmt, 3);
+        rec.host = colText(guard.stmt, 4);
+        rec.secure = sqlite3_column_int(guard.stmt, 5) != 0;
+        rec.expiresAtSec = sqlite3_column_int64(guard.stmt, 6);
+        rec.consumedAtSec = sqlite3_column_int64(guard.stmt, 7);
+    }
+    if (rec.consumedAtSec != 0 || (rec.expiresAtSec > 0 && rec.expiresAtSec < currentSec)) {
+        return std::nullopt;
     }
 
     sqlite3_stmt* raw = nullptr;
     if (sqlite3_prepare_v2(
             m_db,
-            "UPDATE tokens SET consumed = 1 WHERE id = ? AND consumed = 0;",
+            "UPDATE consumed_tokens SET consumed_at = ? WHERE jti = ? AND consumed_at = 0;",
             -1, &raw, nullptr) != SQLITE_OK) {
         return std::nullopt;
     }
     StmtGuard guard(raw);
-    sqlite3_bind_text(guard.stmt, 1, tokenId.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(guard.stmt, 1, currentSec);
+    sqlite3_bind_text(guard.stmt, 2, jti.c_str(), -1, SQLITE_TRANSIENT);
     if (sqlite3_step(guard.stmt) != SQLITE_DONE || sqlite3_changes(m_db) != 1) {
         return std::nullopt;
     }
+    rec.consumedAtSec = currentSec;
     return rec;
 }
 

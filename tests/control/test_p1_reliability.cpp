@@ -19,7 +19,7 @@
 #include "ClusterManagerService.h"
 #include "ClusterWorkerClient.h"
 #include "ConferenceAgentService.h"
-#include "MAuth.h"
+#include <Crypto.h>
 #include "ManagementApiServer.h"
 #include "PortalServer.h"
 
@@ -246,11 +246,15 @@ TEST(P1ReliabilityTest, PortalReloginAndPrometheusMetrics)
         ASSERT_TRUE(cmStub->Join(&ctx, req, &rep).ok());
     }
 
+    const auto apiKey = owt_auth::generateApiKey("testp1");
     owt_mgmt::ManagementApiConfig apiCfg;
     apiCfg.httpIp = "127.0.0.1";
     apiCfg.httpPort = 0;
     apiCfg.dbPath = ":memory:";
     apiCfg.clusterManagerAddress = cmAddr;
+    apiCfg.bootstrapAdminPassword = "TestPassword!23";
+    apiCfg.bootstrapApiKey = apiKey.fullKey;
+    apiCfg.internalToken = "p1-internal-token";
     owt_mgmt::ManagementApiServer apiServer(apiCfg);
     ASSERT_TRUE(apiServer.start());
     const uint16_t apiPort = apiServer.listeningPort();
@@ -261,13 +265,14 @@ TEST(P1ReliabilityTest, PortalReloginAndPrometheusMetrics)
     portalCfg.workerId = "portal-p1-1";
     portalCfg.clusterManagerAddress = cmAddr;
     portalCfg.managementApiAddress = "127.0.0.1:" + std::to_string(apiPort);
+    portalCfg.internalToken = "p1-internal-token";
     owt_portal::PortalServer portalServer(portalCfg);
     ASSERT_TRUE(portalServer.start());
     std::string regErr;
     ASSERT_TRUE(portalServer.registerWithCluster(regErr)) << regErr;
     const uint16_t portalPort = portalServer.listeningPort();
 
-    const std::string auth = owt_mgmt::makeMAuthHeader("superService", "superServiceKey");
+    const std::string auth = "Bearer " + apiKey.fullKey;
     auto roomRes = doHttp(apiPort, http::verb::post, "/v1/rooms", R"({"name":"relogin-room"})", auth);
     ASSERT_EQ(roomRes.result(), http::status::ok);
     const std::string roomId = json::parse(roomRes.body()).value("_id", "");

@@ -24,6 +24,7 @@ endfunction()
 owt_add_control_test(test_cluster_manager test_cluster_manager.cpp)
 owt_add_control_test(test_conference_agent test_conference_agent.cpp)
 owt_add_control_test(test_management_api test_management_api.cpp)
+owt_add_control_test(test_auth_and_oidc test_auth_and_oidc.cpp)
 
 add_executable(test_p1_reliability test_p1_reliability.cpp)
 target_link_libraries(test_p1_reliability PRIVATE

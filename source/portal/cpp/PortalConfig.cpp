@@ -26,8 +26,14 @@ PortalConfig PortalConfig::loadFromToml(const std::string& path)
         if (auto id = (*portal)["worker_id"].value<std::string>(); id && !id->empty()) {
             cfg.workerId = *id;
         }
-        if (auto key = (*portal)["token_signing_key"].value<std::string>(); key && !key->empty()) {
-            cfg.tokenSigningKey = *key;
+        if (auto jwks = (*portal)["jwks_uri"].value<std::string>()) {
+            cfg.jwksUri = *jwks;
+        }
+        if (auto iss = (*portal)["jwt_issuer"].value<std::string>(); iss && !iss->empty()) {
+            cfg.jwtIssuer = *iss;
+        }
+        if (auto ot = (*portal)["enforce_one_time_token"].value<bool>()) {
+            cfg.enforceOneTimeToken = *ot;
         }
         if (auto rkey = (*portal)["reconnection_key"].value<std::string>(); rkey && !rkey->empty()) {
             cfg.reconnectionTicketKey = *rkey;
@@ -58,6 +64,12 @@ PortalConfig PortalConfig::loadFromToml(const std::string& path)
         }
         if (auto tls = (*mgmt)["tls"].value<bool>()) {
             cfg.managementApiTls = *tls;
+        }
+        if (auto verify = (*mgmt)["tls_verify"].value<bool>()) {
+            cfg.managementApiTlsVerify = *verify;
+        }
+        if (auto itok = (*mgmt)["internal_token"].value<std::string>()) {
+            cfg.internalToken = *itok;
         }
     }
 

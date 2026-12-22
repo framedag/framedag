@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <thread>
@@ -30,7 +31,9 @@ void printUsage(const char* prog)
               << "  --cluster <addr>          ClusterManager gRPC address (ip:port)\n"
               << "  --conference <addr>       Direct ConferenceAgent gRPC address (ip:port)\n"
               << "  --management-api <addr>   Management API HTTP(S) address (ip:port)\n"
-              << "  --management-api-tls      Use HTTPS when verifying tokens with Management API\n"
+              << "  --management-api-tls      Use HTTPS when calling Management API\n"
+              << "  --jwks-uri <url>          JWKS URL for local Room JWT verification\n"
+              << "  --internal-token <tok>    Bearer token for /internal/tokens/consume (or env OWT_INTERNAL_TOKEN)\n"
               << "  --tls-cert <path>         PEM TLS certificate chain for WSS\n"
               << "  --tls-key <path>          PEM TLS private key for WSS\n"
               << "  --help                    Show this help message\n";
@@ -41,6 +44,10 @@ void printUsage(const char* prog)
 int main(int argc, char** argv)
 {
     owt_portal::PortalConfig cfg;
+
+    if (const char* envInt = std::getenv("OWT_INTERNAL_TOKEN"); envInt && *envInt) {
+        cfg.internalToken = envInt;
+    }
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -61,6 +68,10 @@ int main(int argc, char** argv)
             cfg.managementApiAddress = argv[++i];
         } else if (arg == "--management-api-tls") {
             cfg.managementApiTls = true;
+        } else if (arg == "--jwks-uri" && i + 1 < argc) {
+            cfg.jwksUri = argv[++i];
+        } else if (arg == "--internal-token" && i + 1 < argc) {
+            cfg.internalToken = argv[++i];
         } else if (arg == "--tls-cert" && i + 1 < argc) {
             cfg.tlsCertFile = argv[++i];
         } else if (arg == "--tls-key" && i + 1 < argc) {

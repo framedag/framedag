@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <thread>
@@ -24,17 +25,24 @@ void handleSignal(int /*sig*/)
 void printUsage(const char* prog)
 {
     std::cout << "Usage: " << prog << " [options]\n"
-              << "  --config <path>      Path to management_api.toml\n"
-              << "  --ip <ip>            HTTP listen IP (default: 127.0.0.1)\n"
-              << "  --port <port>        HTTP listen port (default: 3000)\n"
-              << "  --db <path>          SQLite database path (default: owt_management.db)\n"
-              << "  --cluster <addr>     ClusterManager gRPC address (ip:port)\n"
-              << "  --conference <addr>  Direct ConferenceAgent gRPC address (ip:port)\n"
-              << "  --portal <host>      Default Portal host:port (default: 127.0.0.1:8080)\n"
-              << "  --tls-cert <path>    PEM TLS certificate chain for HTTPS\n"
-              << "  --tls-key <path>     PEM TLS private key for HTTPS\n"
-              << "  --demo-dir <path>    Directory containing demo index.html to serve on /\n"
-              << "  --help               Show this help message\n";
+              << "  --config <path>          Path to management_api.toml\n"
+              << "  --ip <ip>                HTTP listen IP (default: 127.0.0.1)\n"
+              << "  --port <port>            HTTP listen port (default: 3000)\n"
+              << "  --db <path>              SQLite database path (default: owt_management.db)\n"
+              << "  --cluster <addr>         ClusterManager gRPC address (ip:port)\n"
+              << "  --conference <addr>      Direct ConferenceAgent gRPC address (ip:port)\n"
+              << "  --portal <host>          Default Portal host:port (default: 127.0.0.1:8080)\n"
+              << "  --signing-key <path>     Ed25519 private key PEM path (auto-generated if missing)\n"
+              << "  --internal-token <tok>   Shared bearer token for /internal/* (or env OWT_INTERNAL_TOKEN)\n"
+              << "  --admin-user <user>      Bootstrap admin username (default: admin)\n"
+              << "  --admin-password <pass>  Bootstrap admin password (or env OWT_ADMIN_PASSWORD)\n"
+              << "  --bootstrap-api-key <k>  Optional pre-seeded owt_sk_... API key\n"
+              << "  --oidc-issuer <url>      Enable OIDC login with issuer URL\n"
+              << "  --oidc-client-id <id>    OIDC client_id\n"
+              << "  --tls-cert <path>        PEM TLS certificate chain for HTTPS\n"
+              << "  --tls-key <path>         PEM TLS private key for HTTPS\n"
+              << "  --demo-dir <path>        Directory containing demo index.html to serve on /\n"
+              << "  --help                   Show this help message\n";
 }
 
 } // namespace
@@ -42,6 +50,13 @@ void printUsage(const char* prog)
 int main(int argc, char** argv)
 {
     owt_mgmt::ManagementApiConfig cfg;
+
+    if (const char* envPwd = std::getenv("OWT_ADMIN_PASSWORD"); envPwd && *envPwd) {
+        cfg.bootstrapAdminPassword = envPwd;
+    }
+    if (const char* envInt = std::getenv("OWT_INTERNAL_TOKEN"); envInt && *envInt) {
+        cfg.internalToken = envInt;
+    }
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -62,6 +77,21 @@ int main(int argc, char** argv)
             cfg.conferenceAddress = argv[++i];
         } else if (arg == "--portal" && i + 1 < argc) {
             cfg.portalHost = argv[++i];
+        } else if (arg == "--signing-key" && i + 1 < argc) {
+            cfg.signingKeyFile = argv[++i];
+        } else if (arg == "--internal-token" && i + 1 < argc) {
+            cfg.internalToken = argv[++i];
+        } else if (arg == "--admin-user" && i + 1 < argc) {
+            cfg.bootstrapAdminUser = argv[++i];
+        } else if (arg == "--admin-password" && i + 1 < argc) {
+            cfg.bootstrapAdminPassword = argv[++i];
+        } else if (arg == "--bootstrap-api-key" && i + 1 < argc) {
+            cfg.bootstrapApiKey = argv[++i];
+        } else if (arg == "--oidc-issuer" && i + 1 < argc) {
+            cfg.oidc.enabled = true;
+            cfg.oidc.issuer = argv[++i];
+        } else if (arg == "--oidc-client-id" && i + 1 < argc) {
+            cfg.oidc.clientId = argv[++i];
         } else if (arg == "--tls-cert" && i + 1 < argc) {
             cfg.tlsCertFile = argv[++i];
         } else if (arg == "--tls-key" && i + 1 < argc) {

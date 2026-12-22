@@ -22,6 +22,8 @@
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 
+#include <Crypto.h>
+#include <Jwt.h>
 #include <Metrics.h>
 
 namespace owt_portal {
@@ -36,68 +38,6 @@ namespace ssl = boost::asio::ssl;
 namespace websocket = beast::websocket;
 using tcp = boost::asio::ip::tcp;
 using json = nlohmann::json;
-
-std::string b64Encode(const std::string& input)
-{
-    if (input.empty()) {
-        return "";
-    }
-    std::string out(4 * ((input.size() + 2) / 3), '\0');
-    const int n = EVP_EncodeBlock(
-        reinterpret_cast<unsigned char*>(out.data()),
-        reinterpret_cast<const unsigned char*>(input.data()),
-        static_cast<int>(input.size()));
-    if (n <= 0) {
-        return "";
-    }
-    out.resize(static_cast<size_t>(n));
-    return out;
-}
-
-std::optional<std::string> b64Decode(const std::string& input)
-{
-    std::string clean;
-    clean.reserve(input.size());
-    for (char c : input) {
-        if (!std::isspace(static_cast<unsigned char>(c))) {
-            clean.push_back(c);
-        }
-    }
-    if (clean.empty() || clean.size() % 4 != 0) {
-        return std::nullopt;
-    }
-    size_t pad = 0;
-    if (clean[clean.size() - 1] == '=') ++pad;
-    if (clean.size() >= 2 && clean[clean.size() - 2] == '=') ++pad;
-    std::string out((clean.size() / 4) * 3, '\0');
-    const int n = EVP_DecodeBlock(
-        reinterpret_cast<unsigned char*>(out.data()),
-        reinterpret_cast<const unsigned char*>(clean.data()),
-        static_cast<int>(clean.size()));
-    if (n < 0 || static_cast<size_t>(n) < pad) {
-        return std::nullopt;
-    }
-    out.resize(static_cast<size_t>(n) - pad);
-    return out;
-}
-
-std::string hmacSha256Hex(const std::string& key, const std::string& msg)
-{
-    unsigned char digest[EVP_MAX_MD_SIZE];
-    unsigned int dlen = 0;
-    HMAC(EVP_sha256(),
-         key.data(), static_cast<int>(key.size()),
-         reinterpret_cast<const unsigned char*>(msg.data()), msg.size(),
-         digest, &dlen);
-    static constexpr char kHex[] = "0123456789abcdef";
-    std::string hex;
-    hex.reserve(dlen * 2);
-    for (unsigned int i = 0; i < dlen; ++i) {
-        hex.push_back(kHex[(digest[i] >> 4) & 0x0F]);
-        hex.push_back(kHex[digest[i] & 0x0F]);
-    }
-    return hex;
-}
 
 bool splitHostPort(const std::string& addr, std::string& hostOut, uint16_t& portOut)
 {
@@ -1147,6 +1087,21 @@ bool PortalServer::start()
         return true;
     }
 
+    owt_auth::JwksClient::Options jwksOpts;
+    jwksOpts.staticJwksJson = m_config.staticJwksJson;
+    jwksOpts.tlsVerify = m_config.managementApiTlsVerify;
+    if (!m_config.jwksUri.empty()) {
+        jwksOpts.jwksUri = m_config.jwksUri;
+    } else if (!m_config.managementApiAddress.empty()) {
+        std::string addr = m_config.managementApiAddress;
+        if (addr.rfind("http://", 0) != 0 && addr.rfind("https://", 0) != 0) {
+            addr = (m_config.managementApiTls ? "https://" : "http://") + addr;
+        }
+        while (!addr.empty() && addr.back() == '/') addr.pop_back();
+        jwksOpts.jwksUri = addr + "/.well-known/jwks.json";
+    }
+    m_jwksClient = std::make_unique<owt_auth::JwksClient>(std::move(jwksOpts));
+
     if (!m_config.tlsCertFile.empty() && !m_config.tlsKeyFile.empty()) {
         try {
             auto ctx = std::make_unique<ssl::context>(ssl::context::tls_server);
@@ -1370,13 +1325,42 @@ std::string PortalServer::resolveConferenceEndpoint(const std::string& roomId,
     return "";
 }
 
-bool PortalServer::verifyToken(const std::string& base64Token,
+bool PortalServer::verifyToken(const std::string& token,
                                std::string& roomIdOut,
                                std::string& userOut,
                                std::string& roleOut,
                                std::string& errorOut)
 {
-    if (!m_config.managementApiAddress.empty()) {
+    if (!m_jwksClient) {
+        errorOut = "JWKS verifier not initialized";
+        return false;
+    }
+
+    // 1. Local stateless Ed25519 JWT verification via cached JWKS
+    owt_auth::JwtVerifyOptions opts;
+    opts.expectedIssuer = m_config.jwtIssuer;
+    json payload;
+    if (!m_jwksClient->verifyJwt(token, opts, payload, errorOut)) {
+        return false;
+    }
+
+    // Extract standard Room JWT claims (LiveKit-style video grant)
+    if (payload.contains("video") && payload["video"].is_object()) {
+        const auto& video = payload["video"];
+        roomIdOut = video.value("room", "");
+        roleOut = video.value("role", "presenter");
+    } else {
+        roomIdOut = payload.value("room", "");
+        roleOut = payload.value("role", "presenter");
+    }
+    userOut = payload.value("sub", "");
+    if (roomIdOut.empty() || userOut.empty()) {
+        errorOut = "JWT missing room or sub claim";
+        return false;
+    }
+
+    // 2. Optional one-time consumption check via authenticated internal endpoint
+    if (!m_config.managementApiAddress.empty() && m_config.enforceOneTimeToken) {
         std::string addr = m_config.managementApiAddress;
         bool useTls = m_config.managementApiTls;
         if (addr.rfind("https://", 0) == 0) {
@@ -1396,10 +1380,13 @@ bool PortalServer::verifyToken(const std::string& base64Token,
             tcp::resolver resolver(ioc);
             auto results = resolver.resolve(host, std::to_string(port));
 
-            http::request<http::string_body> req{http::verb::post, "/v1/tokens/verify", 11};
+            http::request<http::string_body> req{http::verb::post, "/internal/tokens/consume", 11};
             req.set(http::field::host, addr);
             req.set(http::field::content_type, "application/json");
-            req.body() = json{{"token", base64Token}}.dump();
+            if (!m_config.internalToken.empty()) {
+                req.set(http::field::authorization, "Bearer " + m_config.internalToken);
+            }
+            req.body() = json{{"token", token}}.dump();
             req.prepare_payload();
 
             beast::flat_buffer buffer;
@@ -1407,7 +1394,10 @@ bool PortalServer::verifyToken(const std::string& base64Token,
 
             if (useTls) {
                 ssl::context sslCtx(ssl::context::tls_client);
-                sslCtx.set_verify_mode(ssl::verify_none);
+                sslCtx.set_verify_mode(m_config.managementApiTlsVerify ? ssl::verify_peer : ssl::verify_none);
+                if (m_config.managementApiTlsVerify) {
+                    sslCtx.set_default_verify_paths();
+                }
                 beast::ssl_stream<beast::tcp_stream> stream(ioc, sslCtx);
                 beast::get_lowest_layer(stream).connect(results);
                 stream.handshake(ssl::stream_base::client);
@@ -1426,111 +1416,67 @@ bool PortalServer::verifyToken(const std::string& base64Token,
 
             if (res.result() != http::status::ok) {
                 auto errJson = json::parse(res.body(), nullptr, false);
-                errorOut = (!errJson.is_discarded() && errJson.contains("error"))
-                               ? errJson["error"].get<std::string>()
-                               : "token verification rejected";
+                if (!errJson.is_discarded() && errJson.contains("error")) {
+                    if (errJson["error"].is_string()) {
+                        errorOut = errJson["error"].get<std::string>();
+                    } else if (errJson["error"].is_object()) {
+                        errorOut = errJson["error"].value("message", "token consumption rejected");
+                    } else {
+                        errorOut = "token consumption rejected";
+                    }
+                } else {
+                    errorOut = "token consumption rejected";
+                }
                 return false;
             }
             auto body = json::parse(res.body(), nullptr, false);
-            if (body.is_discarded()) {
-                errorOut = "invalid verification response";
-                return false;
+            if (!body.is_discarded() && body.is_object()) {
+                roomIdOut = body.value("room", roomIdOut);
+                userOut = body.value("user", userOut);
+                roleOut = body.value("role", roleOut);
             }
-            roomIdOut = body.value("room", "");
-            userOut = body.value("user", "");
-            roleOut = body.value("role", "presenter");
-            return !roomIdOut.empty() && !userOut.empty();
+            return true;
         } catch (const std::exception& ex) {
-            errorOut = std::string("token verification error: ") + ex.what();
+            errorOut = std::string("token consumption error: ") + ex.what();
             return false;
         }
     }
 
-    // Offline HMAC verification fallback when managementApiAddress is unset.
-    auto decoded = b64Decode(base64Token);
-    if (!decoded) {
-        errorOut = "invalid base64 token";
-        return false;
-    }
-    auto obj = json::parse(*decoded, nullptr, false);
-    if (obj.is_discarded() || !obj.contains("tokenId") || !obj.contains("host") ||
-        !obj.contains("signature")) {
-        errorOut = "invalid token JSON";
-        return false;
-    }
-    const std::string tokenId = obj["tokenId"].get<std::string>();
-    const std::string host = obj["host"].get<std::string>();
-    const std::string providedSig = obj["signature"].get<std::string>();
-    const std::string expectedSig =
-        b64Encode(hmacSha256Hex(m_config.tokenSigningKey, tokenId + "," + host));
-    if (providedSig.size() != expectedSig.size() ||
-        CRYPTO_memcmp(providedSig.data(), expectedSig.data(), expectedSig.size()) != 0) {
-        errorOut = "invalid token signature";
-        return false;
-    }
-    roomIdOut = obj.value("room", "default-room");
-    userOut = obj.value("user", tokenId);
-    roleOut = obj.value("role", "presenter");
     return true;
 }
 
 std::string PortalServer::makeReconnectionTicket(const std::string& participantId)
 {
-    const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
-    const int64_t notAfter = nowMs + static_cast<int64_t>(m_config.reconnectionTicketLifetimeSec) * 1000;
-    const std::string toSign =
-        participantId + "," + std::to_string(nowMs) + "," + std::to_string(notAfter);
-    const std::string sig = b64Encode(hmacSha256Hex(m_config.reconnectionTicketKey, toSign));
-    json ticket = {
-        {"participantId", participantId},
-        {"notBefore", nowMs},
-        {"notAfter", notAfter},
-        {"signature", sig},
+    const int64_t nowSec = std::chrono::duration_cast<std::chrono::seconds>(
+                               std::chrono::system_clock::now().time_since_epoch())
+                               .count();
+    json payload = {
+        {"iss", "owt-portal"},
+        {"sub", participantId},
+        {"type", "reconnect"},
+        {"iat", nowSec},
+        {"nbf", nowSec},
+        {"exp", nowSec + m_config.reconnectionTicketLifetimeSec},
     };
-    return b64Encode(ticket.dump());
+    return owt_auth::signJwtHs256(payload, m_config.reconnectionTicketKey);
 }
 
-bool PortalServer::verifyReconnectionTicket(const std::string& base64Ticket,
+bool PortalServer::verifyReconnectionTicket(const std::string& ticketJwt,
                                             std::string& participantIdOut,
                                             std::string& errorOut)
 {
-    auto decoded = b64Decode(base64Ticket);
-    if (!decoded) {
-        errorOut = "invalid reconnection ticket encoding";
+    owt_auth::JwtVerifyOptions opts;
+    opts.expectedIssuer = "owt-portal";
+    opts.expectedType = "reconnect";
+    json payload;
+    if (!owt_auth::verifyJwtHs256(ticketJwt, m_config.reconnectionTicketKey, opts, payload, errorOut)) {
         return false;
     }
-    auto obj = json::parse(*decoded, nullptr, false);
-    if (obj.is_discarded() || !obj.is_object() ||
-        !obj.contains("participantId") || !obj["participantId"].is_string() ||
-        !obj.contains("notBefore") || !obj["notBefore"].is_number_integer() ||
-        !obj.contains("notAfter") || !obj["notAfter"].is_number_integer() ||
-        !obj.contains("signature") || !obj["signature"].is_string()) {
-        errorOut = "invalid reconnection ticket payload";
+    participantIdOut = payload.value("sub", "");
+    if (participantIdOut.empty()) {
+        errorOut = "reconnection ticket missing sub claim";
         return false;
     }
-    const std::string pid = obj["participantId"].get<std::string>();
-    const int64_t notBefore = obj["notBefore"].get<int64_t>();
-    const int64_t notAfter = obj["notAfter"].get<int64_t>();
-    const std::string providedSig = obj["signature"].get<std::string>();
-
-    const std::string toSign =
-        pid + "," + std::to_string(notBefore) + "," + std::to_string(notAfter);
-    const std::string expectedSig =
-        b64Encode(hmacSha256Hex(m_config.reconnectionTicketKey, toSign));
-    if (providedSig.size() != expectedSig.size() ||
-        CRYPTO_memcmp(providedSig.data(), expectedSig.data(), expectedSig.size()) != 0) {
-        errorOut = "invalid reconnection ticket signature";
-        return false;
-    }
-
-    const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
-    if (nowMs > notAfter) {
-        errorOut = "reconnection ticket expired";
-        return false;
-    }
-    participantIdOut = pid;
     return true;
 }
 

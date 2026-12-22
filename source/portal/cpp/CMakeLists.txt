@@ -20,6 +20,7 @@ target_include_directories(owt_portal_lib
 target_link_libraries(owt_portal_lib
   PUBLIC
     owt_common
+    owt_auth
     owt_protos
     owt_cluster_client
     OpenSSL::SSL

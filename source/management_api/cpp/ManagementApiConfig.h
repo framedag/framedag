@@ -7,8 +7,26 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace owt_mgmt {
+
+struct OidcConfig {
+    bool enabled = false;
+    std::string issuer;
+    std::string jwksUri;
+    std::string authorizationEndpoint;
+    std::string tokenEndpoint;
+    std::string clientId;
+    std::string clientSecret;
+    std::string redirectUri;
+    std::string scopes = "openid profile email";
+    std::string roleClaim = "roles";
+    std::string adminRoleValue = "owt-admin";
+    std::vector<std::string> allowedEmails;
+    std::vector<std::string> defaultScopes = {"rooms:read", "rooms:write", "participants:manage", "tokens:create"};
+    bool tlsVerify = true;
+};
 
 struct ManagementApiConfig {
     std::string httpIp = "127.0.0.1";
@@ -18,9 +36,20 @@ struct ManagementApiConfig {
     std::string conferenceAddress;
     std::string portalHost = "127.0.0.1:8080";
     bool portalSecure = false;
-    std::string tokenSigningKey = "owt-cpp20-token-signing-key";
-    std::string defaultServiceId = "superService";
-    std::string defaultServiceKey = "superServiceKey";
+
+    // Modern auth configuration (Ed25519 JWT + scrypt admin + prefixed API Keys + OIDC/JWKS)
+    std::string issuer = "owt-management-api";
+    std::string signingKeyFile;
+    std::string internalToken;
+    std::string bootstrapAdminUser = "admin";
+    std::string bootstrapAdminPassword;
+    std::string bootstrapApiKey;
+    int accessTokenTtlSec = 900;
+    int refreshTokenTtlSec = 604800;
+    int roomTokenTtlSec = 600;
+    std::string corsAllowedOrigin = "*";
+    OidcConfig oidc;
+
     std::string tlsCertFile;
     std::string tlsKeyFile;
     std::string demoDir;

@@ -17,22 +17,59 @@ struct sqlite3;
 
 namespace owt_mgmt {
 
-struct ServiceRecord {
+struct AdminUserRecord {
     std::string id;
-    std::string name;
-    std::string key;
+    std::string username;
+    std::string passwordHash;
+    std::string role = "admin";
+    bool disabled = false;
+    int64_t createdAtMs = 0;
+    int64_t updatedAtMs = 0;
 };
 
-struct TokenRecord {
+struct RefreshSessionRecord {
     std::string id;
-    std::string serviceId;
+    std::string userId;
+    std::string subject;
+    std::vector<std::string> scopes;
+    std::string tokenHash;
+    int64_t expiresAtSec = 0;
+    int64_t revokedAtSec = 0;
+    int64_t createdAtMs = 0;
+};
+
+struct ApiKeyRecord {
+    std::string id;
+    std::string name;
+    std::string keyPrefix;
+    std::string secretHash;
+    std::vector<std::string> scopes;
+    int64_t expiresAtSec = 0; // 0 = never
+    int64_t revokedAtSec = 0; // 0 = active
+    int64_t lastUsedAtMs = 0;
+    std::string createdBy;
+    int64_t createdAtMs = 0;
+};
+
+struct AuditLogRecord {
+    std::string id;
+    std::string actorId;
+    std::string actorKind;
+    std::string action;
+    std::string resource;
+    int statusCode = 0;
+    int64_t createdAtMs = 0;
+};
+
+struct ConsumedTokenRecord {
+    std::string jti;
     std::string roomId;
     std::string user;
     std::string role;
     std::string host;
     bool secure = false;
-    bool consumed = false;
-    int64_t createdAtMs = 0;
+    int64_t expiresAtSec = 0;
+    int64_t consumedAtSec = 0;
 };
 
 class ManagementStore {
@@ -46,36 +83,55 @@ public:
     bool open(const std::string& dbPath);
     void close();
 
-    void ensureDefaultService(const std::string& id,
-                              const std::string& name,
-                              const std::string& key);
+    // Admin Users
+    bool hasAnyAdminUser() const;
+    std::optional<AdminUserRecord> ensureAdminUser(const std::string& username,
+                                                   const std::string& rawPassword,
+                                                   const std::string& role = "admin");
+    std::optional<AdminUserRecord> getAdminByUsername(const std::string& username) const;
+    std::optional<AdminUserRecord> getAdminById(const std::string& id) const;
 
-    // Services CRUD
-    std::optional<ServiceRecord> createService(const std::string& name,
-                                               const std::string& key,
-                                               const std::string& preferredId = "");
-    std::optional<ServiceRecord> getService(const std::string& id) const;
-    std::vector<ServiceRecord> listServices() const;
-    bool deleteService(const std::string& id);
+    // Refresh Sessions (HttpOnly cookie rotation)
+    std::optional<RefreshSessionRecord> createRefreshSession(const std::string& userId,
+                                                             const std::string& subject,
+                                                             const std::vector<std::string>& scopes,
+                                                             const std::string& rawTokenHash,
+                                                             int64_t expiresAtSec);
+    std::optional<RefreshSessionRecord> rotateRefreshSession(const std::string& oldTokenHash,
+                                                             const std::string& newTokenHash,
+                                                             int64_t newExpiresAtSec,
+                                                             int64_t nowSec);
+    bool revokeRefreshSessionByHash(const std::string& tokenHash, int64_t nowSec);
 
-    // Rooms CRUD
-    std::optional<nlohmann::json> createRoom(const std::string& serviceId,
+    // Prefixed Scoped API Keys (owt_sk_<id>.<secret>)
+    std::optional<ApiKeyRecord> insertApiKey(const ApiKeyRecord& rec);
+    std::optional<ApiKeyRecord> getApiKeyById(const std::string& id) const;
+    std::vector<ApiKeyRecord> listApiKeys() const;
+    void touchApiKeyLastUsed(const std::string& id);
+    bool revokeApiKey(const std::string& id, int64_t nowSec);
+    bool deleteApiKey(const std::string& id);
+
+    // Audit Logs
+    void appendAuditLog(const std::string& actorId,
+                        const std::string& actorKind,
+                        const std::string& action,
+                        const std::string& resource,
+                        int statusCode);
+    std::vector<AuditLogRecord> listAuditLogs(int limit = 100) const;
+
+    // Rooms CRUD (cluster-wide for authorized principals)
+    std::optional<nlohmann::json> createRoom(const std::string& ownerId,
                                              const std::string& name,
                                              const nlohmann::json& options = nlohmann::json::object());
-    std::optional<nlohmann::json> getRoom(const std::string& serviceId,
-                                          const std::string& roomId) const;
     std::optional<nlohmann::json> getRoomById(const std::string& roomId) const;
-    std::vector<nlohmann::json> listRooms(const std::string& serviceId,
-                                          int page = 1,
-                                          int perPage = 50) const;
-    std::optional<nlohmann::json> updateRoom(const std::string& serviceId,
-                                             const std::string& roomId,
+    std::vector<nlohmann::json> listRooms(int page = 1, int perPage = 50) const;
+    std::optional<nlohmann::json> updateRoom(const std::string& roomId,
                                              const nlohmann::json& updates);
-    bool deleteRoom(const std::string& serviceId, const std::string& roomId);
+    bool deleteRoom(const std::string& roomId);
 
-    // One-time tokens
-    std::optional<std::string> createToken(const TokenRecord& record);
-    std::optional<TokenRecord> consumeToken(const std::string& tokenId);
+    // One-time Room JWT tracking
+    bool registerTokenJti(const ConsumedTokenRecord& rec);
+    std::optional<ConsumedTokenRecord> consumeTokenJti(const std::string& jti, int64_t nowSec);
 
     static nlohmann::json defaultRoomConfig(const std::string& id,
                                             const std::string& name,
@@ -83,6 +139,7 @@ public:
 
 private:
     static std::string generateId(const std::string& prefix);
+    static std::vector<std::string> parseScopes(const std::string& scopesJson);
     bool execSql(const char* sql) const;
 
     mutable std::mutex m_mutex;

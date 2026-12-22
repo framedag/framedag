@@ -20,6 +20,7 @@
 #include <grpcpp/grpcpp.h>
 
 #include <ClusterWorkerClient.h>
+#include <JwksClient.h>
 #include <logger.h>
 
 #include "PortalConfig.h"
@@ -112,6 +113,7 @@ private:
     std::mutex m_sessionMutex;
     std::vector<std::weak_ptr<WsSession>> m_sessions;
     std::unique_ptr<WhipWhepHandler> m_whipWhep;
+    std::unique_ptr<owt_auth::JwksClient> m_jwksClient;
 };
 
 } // namespace owt_portal

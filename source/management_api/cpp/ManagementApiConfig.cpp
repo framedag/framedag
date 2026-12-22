@@ -8,6 +8,23 @@
 
 namespace owt_mgmt {
 
+namespace {
+
+std::vector<std::string> readStringArray(const toml::node_view<toml::node>& node)
+{
+    std::vector<std::string> out;
+    if (auto arr = node.as_array()) {
+        for (const auto& item : *arr) {
+            if (auto s = item.value<std::string>(); s && !s->empty()) {
+                out.push_back(*s);
+            }
+        }
+    }
+    return out;
+}
+
+} // namespace
+
 ManagementApiConfig ManagementApiConfig::loadFromToml(const std::string& path)
 {
     ManagementApiConfig cfg;
@@ -23,14 +40,8 @@ ManagementApiConfig ManagementApiConfig::loadFromToml(const std::string& path)
         if (auto db = (*api)["db_path"].value<std::string>(); db && !db->empty()) {
             cfg.dbPath = *db;
         }
-        if (auto key = (*api)["token_signing_key"].value<std::string>(); key && !key->empty()) {
-            cfg.tokenSigningKey = *key;
-        }
-        if (auto sid = (*api)["default_service_id"].value<std::string>(); sid && !sid->empty()) {
-            cfg.defaultServiceId = *sid;
-        }
-        if (auto skey = (*api)["default_service_key"].value<std::string>(); skey && !skey->empty()) {
-            cfg.defaultServiceKey = *skey;
+        if (auto origin = (*api)["cors_allowed_origin"].value<std::string>(); origin && !origin->empty()) {
+            cfg.corsAllowedOrigin = *origin;
         }
         if (auto cert = (*api)["tls_cert"].value<std::string>()) {
             cfg.tlsCertFile = *cert;
@@ -42,6 +53,84 @@ ManagementApiConfig ManagementApiConfig::loadFromToml(const std::string& path)
             cfg.demoDir = *demo;
         }
     }
+
+    if (auto auth = tbl["auth"].as_table()) {
+        if (auto iss = (*auth)["issuer"].value<std::string>(); iss && !iss->empty()) {
+            cfg.issuer = *iss;
+        }
+        if (auto kf = (*auth)["signing_key_file"].value<std::string>()) {
+            cfg.signingKeyFile = *kf;
+        }
+        if (auto itok = (*auth)["internal_token"].value<std::string>()) {
+            cfg.internalToken = *itok;
+        }
+        if (auto u = (*auth)["bootstrap_admin_user"].value<std::string>(); u && !u->empty()) {
+            cfg.bootstrapAdminUser = *u;
+        }
+        if (auto p = (*auth)["bootstrap_admin_password"].value<std::string>()) {
+            cfg.bootstrapAdminPassword = *p;
+        }
+        if (auto k = (*auth)["bootstrap_api_key"].value<std::string>()) {
+            cfg.bootstrapApiKey = *k;
+        }
+        if (auto ttl = (*auth)["access_token_ttl_sec"].value<int64_t>(); ttl && *ttl > 0) {
+            cfg.accessTokenTtlSec = static_cast<int>(*ttl);
+        }
+        if (auto ttl = (*auth)["refresh_token_ttl_sec"].value<int64_t>(); ttl && *ttl > 0) {
+            cfg.refreshTokenTtlSec = static_cast<int>(*ttl);
+        }
+        if (auto ttl = (*auth)["room_token_ttl_sec"].value<int64_t>(); ttl && *ttl > 0) {
+            cfg.roomTokenTtlSec = static_cast<int>(*ttl);
+        }
+    }
+
+    if (auto oidc = tbl["oidc"].as_table()) {
+        if (auto en = (*oidc)["enabled"].value<bool>()) {
+            cfg.oidc.enabled = *en;
+        }
+        if (auto v = (*oidc)["issuer"].value<std::string>()) {
+            cfg.oidc.issuer = *v;
+        }
+        if (auto v = (*oidc)["jwks_uri"].value<std::string>()) {
+            cfg.oidc.jwksUri = *v;
+        }
+        if (auto v = (*oidc)["authorization_endpoint"].value<std::string>()) {
+            cfg.oidc.authorizationEndpoint = *v;
+        }
+        if (auto v = (*oidc)["token_endpoint"].value<std::string>()) {
+            cfg.oidc.tokenEndpoint = *v;
+        }
+        if (auto v = (*oidc)["client_id"].value<std::string>()) {
+            cfg.oidc.clientId = *v;
+        }
+        if (auto v = (*oidc)["client_secret"].value<std::string>()) {
+            cfg.oidc.clientSecret = *v;
+        }
+        if (auto v = (*oidc)["redirect_uri"].value<std::string>()) {
+            cfg.oidc.redirectUri = *v;
+        }
+        if (auto v = (*oidc)["scopes"].value<std::string>(); v && !v->empty()) {
+            cfg.oidc.scopes = *v;
+        }
+        if (auto v = (*oidc)["role_claim"].value<std::string>(); v && !v->empty()) {
+            cfg.oidc.roleClaim = *v;
+        }
+        if (auto v = (*oidc)["admin_role_value"].value<std::string>()) {
+            cfg.oidc.adminRoleValue = *v;
+        }
+        if (auto v = (*oidc)["tls_verify"].value<bool>()) {
+            cfg.oidc.tlsVerify = *v;
+        }
+        auto emails = readStringArray((*oidc)["allowed_emails"]);
+        if (!emails.empty()) {
+            cfg.oidc.allowedEmails = std::move(emails);
+        }
+        auto dscopes = readStringArray((*oidc)["default_scopes"]);
+        if (!dscopes.empty()) {
+            cfg.oidc.defaultScopes = std::move(dscopes);
+        }
+    }
+
     if (auto cluster = tbl["cluster"].as_table()) {
         if (auto addr = (*cluster)["manager_address"].value<std::string>()) {
             cfg.clusterManagerAddress = *addr;

@@ -22,7 +22,8 @@
 
 #include "ClusterManagerService.h"
 #include "ConferenceAgentService.h"
-#include "MAuth.h"
+#include <Crypto.h>
+#include <Jwt.h>
 #include "ManagementApiServer.h"
 #include "PortalServer.h"
 
@@ -196,13 +197,15 @@ TEST(TlsWssHttpsTest, HttpsCorsDemoAndWssLoginChatLogout)
         }
 
         // 3. ManagementApiServer (HTTPS + CORS + demo/index.html)
+        const auto apiKey = owt_auth::generateApiKey("testtls");
         owt_mgmt::ManagementApiConfig apiCfg;
         apiCfg.httpIp = "127.0.0.1";
         apiCfg.httpPort = 0;
         apiCfg.dbPath = ":memory:";
         apiCfg.clusterManagerAddress = cmAddr;
-        apiCfg.defaultServiceId = "superService";
-        apiCfg.defaultServiceKey = "superServiceKey";
+        apiCfg.bootstrapAdminPassword = "TestPassword!23";
+        apiCfg.bootstrapApiKey = apiKey.fullKey;
+        apiCfg.internalToken = "tls-internal-token";
         apiCfg.tlsCertFile = certPath;
         apiCfg.tlsKeyFile = keyPath;
         apiCfg.demoDir = OWT_DEMO_DIR;
@@ -219,6 +222,8 @@ TEST(TlsWssHttpsTest, HttpsCorsDemoAndWssLoginChatLogout)
         portalCfg.clusterManagerAddress = cmAddr;
         portalCfg.managementApiAddress = "127.0.0.1:" + std::to_string(apiPort);
         portalCfg.managementApiTls = true;
+        portalCfg.managementApiTlsVerify = false;
+        portalCfg.internalToken = "tls-internal-token";
         portalCfg.tlsCertFile = certPath;
         portalCfg.tlsKeyFile = keyPath;
         owt_portal::PortalServer portalServer(portalCfg);
@@ -241,23 +246,28 @@ TEST(TlsWssHttpsTest, HttpsCorsDemoAndWssLoginChatLogout)
         EXPECT_EQ(optRes.result(), http::status::no_content);
         EXPECT_EQ(std::string(optRes[http::field::access_control_allow_origin]), "*");
 
-        // Create room over HTTPS MAuth
-        const std::string auth = owt_mgmt::makeMAuthHeader("superService", "superServiceKey");
+        // Create room over HTTPS Bearer API Key
+        const std::string auth = "Bearer " + apiKey.fullKey;
         auto roomRes = doHttps(apiPort, http::verb::post, "/v1/rooms", R"({"name":"tls-room"})", auth);
         ASSERT_EQ(roomRes.result(), http::status::ok) << roomRes.body();
         auto roomJson = json::parse(roomRes.body());
         const std::string roomId = roomJson.value("_id", "");
         ASSERT_FALSE(roomId.empty());
 
-        // Issue tokens over HTTPS MAuth and confirm secure=true from cluster portal registration
+        // Issue Room JWT over HTTPS and confirm owt.secure=true from cluster portal registration
         auto tokRes = doHttps(
             apiPort, http::verb::post, "/v1/rooms/" + roomId + "/tokens",
             R"({"user":"tls-alice","role":"presenter"})", auth);
         ASSERT_EQ(tokRes.result(), http::status::ok) << tokRes.body();
         const std::string tokenStr = tokRes.body();
-        auto decoded = owt_mgmt::decodeAndVerifyToken(tokenStr, apiCfg.tokenSigningKey);
-        ASSERT_TRUE(decoded.has_value());
-        EXPECT_TRUE(decoded->value("secure", false));
+        owt_auth::JwtVerifyOptions vopts;
+        vopts.expectedIssuer = apiCfg.issuer;
+        json decodedPayload;
+        std::string verr;
+        ASSERT_TRUE(owt_auth::verifyJwtWithJwk(
+            tokenStr, apiServer.signingKey().toPublicJwk(), vopts, decodedPayload, verr))
+            << verr;
+        EXPECT_TRUE(decodedPayload["owt"].value("secure", false));
 
         auto tokBobRes = doHttps(
             apiPort, http::verb::post, "/v1/rooms/" + roomId + "/tokens",

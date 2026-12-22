@@ -21,6 +21,7 @@ endif()
 
 add_subdirectory(source/protos)
 add_subdirectory(source/core/common)
+add_subdirectory(source/core/auth)
 add_subdirectory(source/core/rtc_adapter)
 add_subdirectory(source/core/owt_base)
 add_subdirectory(source/agent/webrtc/cpp)

@@ -19,7 +19,7 @@
 #include "AudioAgentService.h"
 #include "ClusterManagerService.h"
 #include "ConferenceAgentService.h"
-#include "MAuth.h"
+#include <Crypto.h>
 #include "ManagementApiServer.h"
 #include "PortalServer.h"
 #include "VideoAgentService.h"
@@ -246,8 +246,10 @@ TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
     apiCfg.httpPort = 0;
     apiCfg.dbPath = ":memory:";
     apiCfg.clusterManagerAddress = cmAddr;
-    apiCfg.defaultServiceId = "superService";
-    apiCfg.defaultServiceKey = "superServiceKey";
+    const auto apiKey = owt_auth::generateApiKey("testportal");
+    apiCfg.bootstrapAdminPassword = "TestPassword!23";
+    apiCfg.bootstrapApiKey = apiKey.fullKey;
+    apiCfg.internalToken = "portal-e2e-internal-token";
     owt_mgmt::ManagementApiServer apiServer(apiCfg);
     ASSERT_TRUE(apiServer.start());
     const uint16_t apiPort = apiServer.listeningPort();
@@ -258,6 +260,7 @@ TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
     portalCfg.wsPort = 0;
     portalCfg.clusterManagerAddress = cmAddr;
     portalCfg.managementApiAddress = "127.0.0.1:" + std::to_string(apiPort);
+    portalCfg.internalToken = "portal-e2e-internal-token";
     owt_portal::PortalServer portalServer(portalCfg);
     ASSERT_TRUE(portalServer.start());
     const uint16_t portalPort = portalServer.listeningPort();
@@ -268,8 +271,8 @@ TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
     EXPECT_EQ(doHttp(apiPort, http::verb::get, "/health").result(), http::status::ok);
     EXPECT_EQ(doHttp(portalPort, http::verb::get, "/health").result(), http::status::ok);
 
-    // Create room via MAuth REST
-    const std::string auth = owt_mgmt::makeMAuthHeader("superService", "superServiceKey");
+    // Create room via Bearer API Key REST
+    const std::string auth = "Bearer " + apiKey.fullKey;
     auto roomRes = doHttp(apiPort, http::verb::post, "/v1/rooms", R"({"name":"E2ERoom"})", auth);
     ASSERT_EQ(roomRes.result(), http::status::ok);
     const std::string roomId = json::parse(roomRes.body())["_id"].get<std::string>();

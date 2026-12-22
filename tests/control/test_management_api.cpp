@@ -14,7 +14,8 @@
 
 #include "ClusterManagerService.h"
 #include "ConferenceAgentService.h"
-#include "MAuth.h"
+#include <Crypto.h>
+#include <Jwt.h>
 #include "ManagementApiServer.h"
 #include "ManagementStore.h"
 
@@ -59,40 +60,31 @@ http::response<http::string_body> doHttpRequest(
 
 } // namespace
 
-TEST(ManagementStoreAndMAuthTest, MAuthSignatureAndSqliteCrudAndOneTimeTokens)
+TEST(ManagementStoreAndAuthTest, ApiKeyScryptAndOneTimeJwtJti)
 {
-    const std::string hdr = owt_mgmt::makeMAuthHeader("svc1", "secretKey123", "alice", "presenter");
-    auto parsed = owt_mgmt::parseMAuthHeader(hdr);
-    ASSERT_TRUE(parsed.has_value());
-    EXPECT_TRUE(owt_mgmt::verifyClientSignature(*parsed, "secretKey123"));
-    EXPECT_FALSE(owt_mgmt::verifyClientSignature(*parsed, "wrongKey"));
-
-    auto tokStr = owt_mgmt::createSignedToken("tok_1", "127.0.0.1:8080", false, "signKey");
-    auto verified = owt_mgmt::decodeAndVerifyToken(tokStr, "signKey");
-    ASSERT_TRUE(verified.has_value());
-    EXPECT_EQ((*verified)["tokenId"], "tok_1");
-    EXPECT_FALSE(owt_mgmt::decodeAndVerifyToken(tokStr, "badKey").has_value());
+    auto gen = owt_auth::generateApiKey();
+    ASSERT_TRUE(owt_auth::isApiKeyFormat(gen.fullKey));
 
     owt_mgmt::ManagementStore store;
     ASSERT_TRUE(store.open(":memory:"));
-    store.ensureDefaultService("svc1", "Service 1", "secretKey123");
+    ASSERT_TRUE(store.ensureAdminUser("admin", "TestPass123!").has_value());
 
-    auto room = store.createRoom("svc1", "Test Room");
+    auto room = store.createRoom("usr_1", "Test Room");
     ASSERT_TRUE(room.has_value());
     const std::string roomId = (*room)["_id"].get<std::string>();
 
-    owt_mgmt::TokenRecord rec;
-    rec.serviceId = "svc1";
+    owt_mgmt::ConsumedTokenRecord rec;
+    rec.jti = "tok_test_1";
     rec.roomId = roomId;
     rec.user = "alice";
     rec.role = "presenter";
     rec.host = "127.0.0.1:8080";
-    auto tid = store.createToken(rec);
-    ASSERT_TRUE(tid.has_value());
+    rec.expiresAtSec = 4102444800LL;
+    ASSERT_TRUE(store.registerTokenJti(rec));
 
     // One-time consume succeeds once and fails on replay.
-    EXPECT_TRUE(store.consumeToken(*tid).has_value());
-    EXPECT_FALSE(store.consumeToken(*tid).has_value());
+    EXPECT_TRUE(store.consumeTokenJti("tok_test_1", 1000).has_value());
+    EXPECT_FALSE(store.consumeTokenJti("tok_test_1", 1000).has_value());
     store.close();
 }
 
@@ -120,28 +112,31 @@ TEST(ManagementApiTest, HttpRestAndOamProxyToConferenceAgent)
     ASSERT_NE(confServer, nullptr);
 
     // 3. ManagementApiServer on ephemeral port + in-memory SQLite
+    const auto bootstrapKey = owt_auth::generateApiKey("testmgmt");
     owt_mgmt::ManagementApiConfig apiCfg;
     apiCfg.httpIp = "127.0.0.1";
     apiCfg.httpPort = 0;
     apiCfg.dbPath = ":memory:";
     apiCfg.clusterManagerAddress = "127.0.0.1:" + std::to_string(cmPort);
-    apiCfg.defaultServiceId = "superService";
-    apiCfg.defaultServiceKey = "superServiceKey";
+    apiCfg.bootstrapAdminPassword = "TestPassword!23";
+    apiCfg.bootstrapApiKey = bootstrapKey.fullKey;
+    apiCfg.internalToken = "test-internal-token";
     owt_mgmt::ManagementApiServer apiServer(apiCfg);
     ASSERT_TRUE(apiServer.start());
     const uint16_t port = apiServer.listeningPort();
     ASSERT_GT(port, 0);
 
-    const std::string auth = owt_mgmt::makeMAuthHeader("superService", "superServiceKey");
+    const std::string auth = "Bearer " + bootstrapKey.fullKey;
 
     // Health check (public)
     auto health = doHttpRequest(port, http::verb::get, "/health");
     EXPECT_EQ(health.result(), http::status::ok);
 
-    // Unauthenticated request rejected with 401 + WWW-Authenticate
+    // Unauthenticated request rejected with 401 + WWW-Authenticate: Bearer
     auto unauth = doHttpRequest(port, http::verb::get, "/v1/rooms");
     EXPECT_EQ(unauth.result(), http::status::unauthorized);
-    EXPECT_NE(unauth.find(http::field::www_authenticate), unauth.end());
+    ASSERT_NE(unauth.find(http::field::www_authenticate), unauth.end());
+    EXPECT_NE(std::string(unauth[http::field::www_authenticate]).find("Bearer"), std::string::npos);
 
     // Create room
     auto createRes = doHttpRequest(
@@ -164,23 +159,28 @@ TEST(ManagementApiTest, HttpRestAndOamProxyToConferenceAgent)
     ASSERT_EQ(putRes.result(), http::status::ok);
     EXPECT_EQ(json::parse(putRes.body())["name"], "UpdatedRoom");
 
-    // Create token & verify one-time consumption
+    // Create Ed25519 Room JWT & verify authenticated one-time consumption
     auto tokRes = doHttpRequest(
         port, http::verb::post, "/v1/rooms/" + roomId + "/tokens",
         R"({"user":"alice","role":"presenter"})", auth);
     ASSERT_EQ(tokRes.result(), http::status::ok);
-    const std::string signedToken = tokRes.body();
-    ASSERT_FALSE(signedToken.empty());
+    const std::string roomJwt = tokRes.body();
+    ASSERT_FALSE(roomJwt.empty());
+
+    auto verifyAnon = doHttpRequest(
+        port, http::verb::post, "/internal/tokens/consume",
+        json{{"token", roomJwt}}.dump());
+    EXPECT_EQ(verifyAnon.result(), http::status::unauthorized);
 
     auto verify1 = doHttpRequest(
-        port, http::verb::post, "/v1/tokens/verify",
-        json{{"token", signedToken}}.dump());
+        port, http::verb::post, "/internal/tokens/consume",
+        json{{"token", roomJwt}}.dump(), "Bearer test-internal-token");
     ASSERT_EQ(verify1.result(), http::status::ok);
     EXPECT_EQ(json::parse(verify1.body())["room"], roomId);
 
     auto verify2 = doHttpRequest(
-        port, http::verb::post, "/v1/tokens/verify",
-        json{{"token", signedToken}}.dump());
+        port, http::verb::post, "/internal/tokens/consume",
+        json{{"token", roomJwt}}.dump(), "Bearer test-internal-token");
     EXPECT_EQ(verify2.result(), http::status::unauthorized);
 
     // Register ConferenceAgent in ClusterManager for roomId

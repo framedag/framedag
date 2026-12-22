@@ -4,17 +4,20 @@
 
 #include "ManagementApiServer.h"
 
+#include <algorithm>
+#include <cctype>
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
+#include <iostream>
 #include <sstream>
 #include <vector>
 
 #include <boost/beast/core.hpp>
 #include <boost/beast/ssl.hpp>
 
+#include <Crypto.h>
 #include <Metrics.h>
-
-#include "MAuth.h"
 
 namespace owt_mgmt {
 
@@ -27,6 +30,29 @@ namespace http = beast::http;
 namespace ssl = boost::asio::ssl;
 using tcp = boost::asio::ip::tcp;
 using json = nlohmann::json;
+
+int64_t nowSec()
+{
+    return std::chrono::duration_cast<std::chrono::seconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+int64_t nowMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+std::string trimStr(std::string_view sv)
+{
+    size_t start = 0;
+    while (start < sv.size() && std::isspace(static_cast<unsigned char>(sv[start]))) ++start;
+    size_t end = sv.size();
+    while (end > start && std::isspace(static_cast<unsigned char>(sv[end - 1]))) --end;
+    return std::string(sv.substr(start, end - start));
+}
 
 std::vector<std::string> splitPath(const std::string& target, std::string& queryOut)
 {
@@ -82,7 +108,94 @@ std::optional<std::string> readTextFile(const std::string& path)
     return oss.str();
 }
 
+std::string extractBearerToken(const ManagementApiServer::HttpRequest& req)
+{
+    auto it = req.find(http::field::authorization);
+    if (it == req.end()) {
+        return "";
+    }
+    std::string val = trimStr(std::string_view(it->value().data(), it->value().size()));
+    if (val.size() > 7) {
+        std::string scheme = val.substr(0, 7);
+        for (char& c : scheme) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (scheme == "bearer ") {
+            return trimStr(val.substr(7));
+        }
+    }
+    return "";
+}
+
+std::string extractCookie(const ManagementApiServer::HttpRequest& req, const std::string& name)
+{
+    auto it = req.find(http::field::cookie);
+    if (it == req.end()) {
+        return "";
+    }
+    const std::string cookieHdr = std::string(it->value());
+    const std::string needle = name + "=";
+    size_t pos = 0;
+    while (pos < cookieHdr.size()) {
+        const size_t semi = cookieHdr.find(';', pos);
+        const std::string pair = trimStr(
+            semi == std::string::npos ? cookieHdr.substr(pos) : cookieHdr.substr(pos, semi - pos));
+        if (pair.rfind(needle, 0) == 0) {
+            return pair.substr(needle.size());
+        }
+        if (semi == std::string::npos) break;
+        pos = semi + 1;
+    }
+    return "";
+}
+
+std::vector<std::string> sanitizeScopes(const json& raw)
+{
+    std::vector<std::string> out;
+    if (!raw.is_array()) return out;
+    for (const auto& item : raw) {
+        if (item.is_string()) {
+            std::string s = item.get<std::string>();
+            if (!s.empty() && std::find(out.begin(), out.end(), s) == out.end()) {
+                out.push_back(std::move(s));
+            }
+        }
+    }
+    return out;
+}
+
+bool claimHasRole(const json& claims, const std::string& claimName, const std::string& roleVal)
+{
+    if (claimName.empty() || roleVal.empty() || !claims.contains(claimName)) {
+        return false;
+    }
+    const auto& v = claims[claimName];
+    if (v.is_string()) {
+        return v.get<std::string>() == roleVal;
+    }
+    if (v.is_array()) {
+        for (const auto& item : v) {
+            if (item.is_string() && item.get<std::string>() == roleVal) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 } // namespace
+
+const std::vector<std::string>& ManagementApiServer::allAdminScopes()
+{
+    static const std::vector<std::string> kScopes = {
+        "rooms:read",
+        "rooms:write",
+        "participants:manage",
+        "tokens:create",
+        "keys:manage",
+        "users:manage",
+        "metrics:read",
+    };
+    return kScopes;
+}
 
 class ManagementApiServer::HttpSession
     : public std::enable_shared_from_this<ManagementApiServer::HttpSession> {
@@ -93,10 +206,7 @@ public:
     {
     }
 
-    void run()
-    {
-        doRead();
-    }
+    void run() { doRead(); }
 
 private:
     void doRead()
@@ -161,8 +271,7 @@ private:
                 http::async_write(
                     self->m_stream, *res,
                     [self, res](beast::error_code, std::size_t) {
-                        self->m_stream.async_shutdown(
-                            [self](beast::error_code) {});
+                        self->m_stream.async_shutdown([self](beast::error_code) {});
                     });
             });
     }
@@ -189,13 +298,59 @@ bool ManagementApiServer::start()
         return true;
     }
 
+    try {
+        m_signingKey = owt_auth::Ed25519KeyPair::loadOrGenerate(m_config.signingKeyFile);
+    } catch (const std::exception& ex) {
+        ELOG_ERROR("Failed to initialize Ed25519 signing key: %s", ex.what());
+        m_running.store(false, std::memory_order_release);
+        return false;
+    }
+
+    m_effectiveInternalToken = m_config.internalToken.empty()
+                                   ? owt_auth::randomBase64Url(32)
+                                   : m_config.internalToken;
+
     if (!m_store.open(m_config.dbPath)) {
         ELOG_ERROR("Failed to open SQLite database at %s", m_config.dbPath.c_str());
         m_running.store(false, std::memory_order_release);
         return false;
     }
-    m_store.ensureDefaultService(
-        m_config.defaultServiceId, m_config.defaultServiceId, m_config.defaultServiceKey);
+
+    // Bootstrap admin user (never silently uses a hardcoded password)
+    if (!m_config.bootstrapAdminPassword.empty()) {
+        m_store.ensureAdminUser(m_config.bootstrapAdminUser, m_config.bootstrapAdminPassword, "admin");
+    } else if (!m_store.hasAnyAdminUser()) {
+        const std::string generatedPwd = owt_auth::randomBase64Url(18);
+        m_store.ensureAdminUser(m_config.bootstrapAdminUser, generatedPwd, "admin");
+        std::cout << "[owt_management_api] Generated initial admin credentials -> username: "
+                  << m_config.bootstrapAdminUser << " password: " << generatedPwd << std::endl;
+    }
+
+    // Optional pre-seeded API key (hashed on insert; never stored in plaintext)
+    if (!m_config.bootstrapApiKey.empty()) {
+        if (auto parsed = owt_auth::parseApiKey(m_config.bootstrapApiKey)) {
+            ApiKeyRecord rec;
+            rec.id = parsed->id;
+            rec.name = "bootstrap";
+            rec.keyPrefix = parsed->prefix;
+            rec.secretHash = owt_auth::sha256Hex(parsed->secret);
+            rec.scopes = allAdminScopes();
+            rec.createdBy = "system";
+            m_store.insertApiKey(rec);
+        } else {
+            ELOG_WARN("Ignoring invalid bootstrapApiKey (expected owt_sk_<id>.<secret>)");
+        }
+    }
+
+    if (m_config.oidc.enabled) {
+        owt_auth::JwksClient::Options jopts;
+        jopts.oidcIssuer = m_config.oidc.issuer;
+        jopts.jwksUri = m_config.oidc.jwksUri;
+        jopts.tlsVerify = m_config.oidc.tlsVerify;
+        m_oidcJwks = std::make_unique<owt_auth::JwksClient>(std::move(jopts));
+    } else {
+        m_oidcJwks.reset();
+    }
 
     if (!m_config.tlsCertFile.empty() && !m_config.tlsKeyFile.empty()) {
         try {
@@ -236,12 +391,13 @@ bool ManagementApiServer::start()
 
     doAccept();
     m_ioThread = std::thread([this] { m_ioc.run(); });
-    ELOG_INFO("ManagementApiServer listening on %s://%s:%u (db=%s, demo=%s)",
+    ELOG_INFO("ManagementApiServer listening on %s://%s:%u (kid=%s, oidc=%s, db=%s)",
               m_sslCtx ? "https" : "http",
               m_config.httpIp.c_str(),
               listeningPort(),
-              m_config.dbPath.c_str(),
-              m_config.demoDir.c_str());
+              m_signingKey.kid.c_str(),
+              m_config.oidc.enabled ? "enabled" : "disabled",
+              m_config.dbPath.c_str());
     return true;
 }
 
@@ -282,64 +438,262 @@ void ManagementApiServer::doAccept()
     });
 }
 
-void ManagementApiServer::applyCorsHeaders(HttpResponse& res)
+void ManagementApiServer::applyCorsHeaders(const HttpRequest& req, HttpResponse& res) const
 {
-    res.set(http::field::access_control_allow_origin, "*");
+    auto originIt = req.find(http::field::origin);
+    if (m_config.corsAllowedOrigin == "*" && originIt != req.end()) {
+        res.set(http::field::access_control_allow_origin, originIt->value());
+        res.set(http::field::vary, "Origin");
+        res.set(http::field::access_control_allow_credentials, "true");
+    } else if (m_config.corsAllowedOrigin != "*") {
+        res.set(http::field::access_control_allow_origin, m_config.corsAllowedOrigin);
+        res.set(http::field::vary, "Origin");
+        res.set(http::field::access_control_allow_credentials, "true");
+    } else {
+        res.set(http::field::access_control_allow_origin, "*");
+    }
     res.set(http::field::access_control_allow_methods, "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     res.set(http::field::access_control_allow_headers, "Content-Type, Authorization");
 }
 
 ManagementApiServer::HttpResponse ManagementApiServer::jsonResponse(
-    http::status status, const json& body, unsigned version)
+    const HttpRequest& req, http::status status, const json& body, unsigned version)
 {
     HttpResponse res{status, version};
     res.set(http::field::content_type, "application/json");
-    applyCorsHeaders(res);
+    applyCorsHeaders(req, res);
     res.body() = body.dump();
     res.prepare_payload();
     return res;
 }
 
 ManagementApiServer::HttpResponse ManagementApiServer::textResponse(
-    http::status status, const std::string& body, unsigned version, const std::string& contentType)
+    const HttpRequest& req,
+    http::status status,
+    const std::string& body,
+    unsigned version,
+    const std::string& contentType)
 {
     HttpResponse res{status, version};
     res.set(http::field::content_type, contentType);
-    applyCorsHeaders(res);
+    applyCorsHeaders(req, res);
     res.body() = body;
     res.prepare_payload();
     return res;
 }
 
-ManagementApiServer::HttpResponse ManagementApiServer::authErrorResponse(unsigned version)
+ManagementApiServer::HttpResponse ManagementApiServer::authErrorResponse(
+    const HttpRequest& req, unsigned version, const std::string& message)
 {
     HttpResponse res{http::status::unauthorized, version};
-    res.set(http::field::www_authenticate, "MAuth realm=\"http://marte3.dit.upm.es\"");
+    res.set(http::field::www_authenticate, "Bearer realm=\"" + m_config.issuer + "\"");
     res.set(http::field::content_type, "application/json");
-    applyCorsHeaders(res);
-    res.body() = json{{"error", {{"code", 1101}, {"message", "Authentication failed"}}}}.dump();
+    applyCorsHeaders(req, res);
+    res.body() = json{{"error", {{"code", 401}, {"message", message}}}}.dump();
     res.prepare_payload();
     return res;
 }
 
-std::optional<ServiceRecord> ManagementApiServer::authenticate(const HttpRequest& req)
+ManagementApiServer::HttpResponse ManagementApiServer::forbiddenResponse(
+    const HttpRequest& req, unsigned version, const std::string& requiredScope)
 {
-    auto it = req.find(http::field::authorization);
-    if (it == req.end()) {
+    return jsonResponse(
+        req,
+        http::status::forbidden,
+        json{{"error", {{"code", 403}, {"message", "Insufficient scope: " + requiredScope}}}},
+        version);
+}
+
+void ManagementApiServer::setRefreshCookie(HttpResponse& res,
+                                           const std::string& rawToken,
+                                           int maxAgeSec) const
+{
+    std::string cookie = "owt_refresh=" + rawToken +
+                         "; HttpOnly; SameSite=Lax; Path=/v1/auth; Max-Age=" +
+                         std::to_string(maxAgeSec);
+    if (m_sslCtx != nullptr) {
+        cookie += "; Secure";
+    }
+    res.set(http::field::set_cookie, cookie);
+}
+
+std::string ManagementApiServer::issueAccessToken(const std::string& sub,
+                                                  const std::string& name,
+                                                  const std::string& role,
+                                                  const std::string& kind,
+                                                  const std::vector<std::string>& scopes) const
+{
+    const int64_t now = nowSec();
+    json claims = {
+        {"iss", m_config.issuer},
+        {"aud", "owt-management-api"},
+        {"sub", sub},
+        {"name", name},
+        {"role", role},
+        {"kind", kind},
+        {"type", "access"},
+        {"scopes", scopes},
+        {"jti", "acc_" + owt_auth::randomHex(8)},
+        {"iat", now},
+        {"nbf", now},
+        {"exp", now + m_config.accessTokenTtlSec},
+    };
+    return owt_auth::signJwtEd25519(claims, m_signingKey);
+}
+
+bool ManagementApiServer::isOidcEmailAllowed(const json& claims) const
+{
+    if (m_config.oidc.allowedEmails.empty()) {
+        return true;
+    }
+    const std::string email = claims.value("email", "");
+    if (email.empty()) {
+        return false;
+    }
+    for (const auto& allowed : m_config.oidc.allowedEmails) {
+        if (allowed == email) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<std::string> ManagementApiServer::mapOidcScopes(const json& claims,
+                                                            std::string& roleOut) const
+{
+    if (claimHasRole(claims, m_config.oidc.roleClaim, m_config.oidc.adminRoleValue)) {
+        roleOut = "admin";
+        return allAdminScopes();
+    }
+    roleOut = "operator";
+    return m_config.oidc.defaultScopes;
+}
+
+json ManagementApiServer::buildAuthConfigJson()
+{
+    json out = {
+        {"issuer", m_config.issuer},
+        {"localEnabled", true},
+        {"apiKeyPrefix", "owt_sk_"},
+        {"jwksUri", "/.well-known/jwks.json"},
+        {"oidc", {{"enabled", m_config.oidc.enabled}}},
+    };
+    if (m_config.oidc.enabled) {
+        std::string authEp = m_config.oidc.authorizationEndpoint;
+        std::string tokenEp = m_config.oidc.tokenEndpoint;
+        std::string jwksUri = m_config.oidc.jwksUri;
+        if (m_oidcJwks && (authEp.empty() || tokenEp.empty() || jwksUri.empty())) {
+            std::string discErr;
+            if (auto disc = m_oidcJwks->discovery(discErr)) {
+                if (authEp.empty()) authEp = disc->authorizationEndpoint;
+                if (tokenEp.empty()) tokenEp = disc->tokenEndpoint;
+                if (jwksUri.empty()) jwksUri = disc->jwksUri;
+            }
+        }
+        out["oidc"] = {
+            {"enabled", true},
+            {"issuer", m_config.oidc.issuer},
+            {"clientId", m_config.oidc.clientId},
+            {"authorizationEndpoint", authEp},
+            {"redirectUri", m_config.oidc.redirectUri},
+            {"scopes", m_config.oidc.scopes},
+        };
+    }
+    return out;
+}
+
+std::optional<AuthPrincipal> ManagementApiServer::authenticate(const HttpRequest& req,
+                                                               std::string& errorOut)
+{
+    const std::string token = extractBearerToken(req);
+    if (token.empty()) {
+        errorOut = "Missing Bearer token";
         return std::nullopt;
     }
-    auto params = parseMAuthHeader(std::string(it->value()));
-    if (!params) {
-        return std::nullopt;
+
+    // 1. Prefixed Scoped API Key (owt_sk_<id>.<secret>)
+    if (owt_auth::isApiKeyFormat(token)) {
+        auto parsed = owt_auth::parseApiKey(token);
+        if (!parsed) {
+            errorOut = "Malformed API key";
+            return std::nullopt;
+        }
+        auto rec = m_store.getApiKeyById(parsed->id);
+        if (!rec) {
+            errorOut = "Unknown API key";
+            return std::nullopt;
+        }
+        if (rec->revokedAtSec != 0) {
+            errorOut = "API key has been revoked";
+            return std::nullopt;
+        }
+        if (rec->expiresAtSec > 0 && rec->expiresAtSec <= nowSec()) {
+            errorOut = "API key has expired";
+            return std::nullopt;
+        }
+        const std::string computedHash = owt_auth::sha256Hex(parsed->secret);
+        if (!owt_auth::constantTimeEquals(computedHash, rec->secretHash)) {
+            errorOut = "Invalid API key secret";
+            return std::nullopt;
+        }
+        m_store.touchApiKeyLastUsed(rec->id);
+        AuthPrincipal p;
+        p.kind = AuthPrincipal::Kind::ApiKey;
+        p.id = rec->id;
+        p.name = rec->name;
+        p.role = "api_key";
+        p.scopes = rec->scopes;
+        return p;
     }
-    auto svc = m_store.getService(params->serviceId);
-    if (!svc) {
-        return std::nullopt;
+
+    // 2. Local Ed25519 Access JWT
+    {
+        owt_auth::JwtVerifyOptions opts;
+        opts.expectedIssuer = m_config.issuer;
+        opts.expectedAudience = "owt-management-api";
+        opts.expectedType = "access";
+        json payload;
+        std::string jwtErr;
+        if (owt_auth::verifyJwtWithJwk(token, m_signingKey.toPublicJwk(), opts, payload, jwtErr)) {
+            AuthPrincipal p;
+            const std::string kindStr = payload.value("kind", "admin_user");
+            p.kind = (kindStr == "oidc_user") ? AuthPrincipal::Kind::OidcUser
+                                              : AuthPrincipal::Kind::AdminUser;
+            p.id = payload.value("sub", "");
+            p.name = payload.value("name", p.id);
+            p.role = payload.value("role", "admin");
+            if (payload.contains("scopes") && payload["scopes"].is_array()) {
+                p.scopes = sanitizeScopes(payload["scopes"]);
+            }
+            return p;
+        }
+        errorOut = jwtErr;
     }
-    if (!verifyClientSignature(*params, svc->key)) {
-        return std::nullopt;
+
+    // 3. Direct OIDC Bearer JWT (if enabled)
+    if (m_config.oidc.enabled && m_oidcJwks) {
+        owt_auth::JwtVerifyOptions opts;
+        opts.expectedIssuer = m_config.oidc.issuer;
+        opts.expectedAudience = m_config.oidc.clientId;
+        json payload;
+        std::string oidcErr;
+        if (m_oidcJwks->verifyJwt(token, opts, payload, oidcErr)) {
+            if (!isOidcEmailAllowed(payload)) {
+                errorOut = "OIDC email not allowed";
+                return std::nullopt;
+            }
+            AuthPrincipal p;
+            p.kind = AuthPrincipal::Kind::OidcUser;
+            p.id = payload.value("sub", "");
+            p.name = payload.value("preferred_username",
+                                   payload.value("email", payload.value("name", p.id)));
+            p.scopes = mapOidcScopes(payload, p.role);
+            return p;
+        }
+        errorOut = oidcErr;
     }
-    return svc;
+
+    return std::nullopt;
 }
 
 std::shared_ptr<grpc::Channel> ManagementApiServer::getOrCreateChannel(const std::string& endpoint)
@@ -495,6 +849,22 @@ json ManagementApiServer::streamToJson(const owt::conference_agent::Stream& s)
     };
 }
 
+json ManagementApiServer::apiKeyToJson(const ApiKeyRecord& k)
+{
+    return json{
+        {"id", k.id},
+        {"name", k.name},
+        {"prefix", k.keyPrefix},
+        {"scopes", k.scopes},
+        {"expiresAt", k.expiresAtSec},
+        {"revokedAt", k.revokedAtSec},
+        {"revoked", k.revokedAtSec != 0},
+        {"lastUsedAt", k.lastUsedAtMs},
+        {"createdBy", k.createdBy},
+        {"createdAt", k.createdAtMs},
+    };
+}
+
 ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpRequest& req)
 {
     const unsigned ver = req.version();
@@ -505,68 +875,79 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
     owt_base::MetricsRegistry::instance().incrementCounter(
         "owt_mgmt_http_requests_total", 1.0, "Total HTTP requests handled by owt_management_api");
 
-    // CORS preflight for browser clients
+    // CORS preflight
     if (method == http::verb::options) {
         HttpResponse res{http::status::no_content, ver};
-        applyCorsHeaders(res);
+        applyCorsHeaders(req, res);
         res.prepare_payload();
         return res;
     }
 
-    // Optional single-file browser demo serving
+    // Optional static demo serving
     if (method == http::verb::get && !m_config.demoDir.empty() &&
         (parts.empty() || (parts.size() == 1 && (parts[0] == "index.html" || parts[0] == "demo")))) {
         if (std::string(req.target()).find("..") != std::string::npos) {
-            return jsonResponse(http::status::forbidden, json{{"error", "forbidden"}}, ver);
+            return jsonResponse(req, http::status::forbidden, json{{"error", "forbidden"}}, ver);
         }
         std::string demoPath = m_config.demoDir;
         if (!demoPath.empty() && demoPath.back() != '/') {
             demoPath.push_back('/');
         }
         demoPath += "index.html";
-        if (auto html = readTextFile(demoPath)) {
-            return textResponse(http::status::ok, *html, ver, "text/html; charset=utf-8");
+        auto html = readTextFile(demoPath);
+        if (!html) {
+            return jsonResponse(req, http::status::not_found, json{{"error", "demo not found"}}, ver);
         }
-        return jsonResponse(http::status::not_found, json{{"error", "demo index.html not found"}}, ver);
+        return textResponse(req, http::status::ok, *html, ver, "text/html; charset=utf-8");
     }
 
-    // Public Prometheus metrics
+    // Public endpoints
+    if (method == http::verb::get && parts.size() == 1 && parts[0] == "health") {
+        return jsonResponse(req, http::status::ok, json{{"status", "ok"}}, ver);
+    }
+    if (method == http::verb::get && parts.size() == 2 &&
+        parts[0] == ".well-known" && parts[1] == "jwks.json") {
+        return jsonResponse(req, http::status::ok, json{{"keys", json::array({m_signingKey.toPublicJwk()})}}, ver);
+    }
     if (method == http::verb::get && parts.size() == 1 && parts[0] == "metrics") {
-        return textResponse(http::status::ok,
+        return textResponse(req,
+                            http::status::ok,
                             owt_base::MetricsRegistry::instance().renderPrometheus(),
                             ver,
                             "text/plain; version=0.0.4; charset=utf-8");
     }
 
-    // Public health check
-    if (method == http::verb::get && parts.size() == 1 && parts[0] == "health") {
-        return jsonResponse(http::status::ok, json{{"status", "ok"}}, ver);
-    }
-
-    // Internal/portal token verification endpoint (HMAC-verified + one-time SQLite consume)
+    // ---------- Internal Token Consumption (requires internal bearer token) ----------
     if (method == http::verb::post && parts.size() == 3 &&
-        parts[0] == "v1" && parts[1] == "tokens" && parts[2] == "verify") {
+        parts[0] == "internal" && parts[1] == "tokens" && parts[2] == "consume") {
+        const std::string presented = extractBearerToken(req);
+        if (presented.empty() || !owt_auth::constantTimeEquals(presented, m_effectiveInternalToken)) {
+            owt_base::MetricsRegistry::instance().incrementCounter(
+                "owt_mgmt_auth_failures_total", 1.0, "Total authentication failures");
+            return authErrorResponse(req, ver, "Invalid internal token");
+        }
         auto body = json::parse(req.body(), nullptr, false);
         if (body.is_discarded() || !body.contains("token") || !body["token"].is_string()) {
-            return jsonResponse(http::status::bad_request,
-                                json{{"error", "missing token field"}}, ver);
+            return jsonResponse(req, http::status::bad_request, json{{"error", "missing token field"}}, ver);
         }
-        auto verified = decodeAndVerifyToken(
-            body["token"].get<std::string>(), m_config.tokenSigningKey);
-        if (!verified) {
-            return jsonResponse(http::status::unauthorized,
-                                json{{"error", "invalid token signature"}}, ver);
+        owt_auth::JwtVerifyOptions opts;
+        opts.expectedIssuer = m_config.issuer;
+        json payload;
+        std::string jwtErr;
+        if (!owt_auth::verifyJwtWithJwk(
+                body["token"].get<std::string>(), m_signingKey.toPublicJwk(), opts, payload, jwtErr)) {
+            return jsonResponse(req, http::status::unauthorized, json{{"error", jwtErr}}, ver);
         }
-        auto rec = m_store.consumeToken((*verified)["tokenId"].get<std::string>());
+        const std::string jti = payload.value("jti", "");
+        auto rec = m_store.consumeTokenJti(jti, nowSec());
         if (!rec) {
-            return jsonResponse(http::status::unauthorized,
-                                json{{"error", "token expired or already used"}}, ver);
+            return jsonResponse(
+                req, http::status::unauthorized, json{{"error", "token expired or already used"}}, ver);
         }
         owt_base::MetricsRegistry::instance().incrementCounter(
-            "owt_mgmt_tokens_verified_total", 1.0, "Total tokens verified and consumed");
-        return jsonResponse(http::status::ok,
-                            json{{"tokenId", rec->id},
-                                 {"service", rec->serviceId},
+            "owt_mgmt_tokens_verified_total", 1.0, "Total room tokens verified and consumed");
+        return jsonResponse(req, http::status::ok,
+                            json{{"jti", rec->jti},
                                  {"room", rec->roomId},
                                  {"user", rec->user},
                                  {"role", rec->role},
@@ -575,123 +956,399 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                             ver);
     }
 
-    // All /v1/services and /v1/rooms endpoints require MAuth.
-    auto service = authenticate(req);
-    if (!service) {
+    // ---------- Public Auth Routes (/v1/auth/*) ----------
+    if (parts.size() >= 3 && parts[0] == "v1" && parts[1] == "auth") {
+        if (parts.size() == 3 && parts[2] == "config" && method == http::verb::get) {
+            return jsonResponse(req, http::status::ok, buildAuthConfigJson(), ver);
+        }
+
+        if (parts.size() == 3 && parts[2] == "login" && method == http::verb::post) {
+            auto body = json::parse(req.body(), nullptr, false);
+            if (body.is_discarded() || !body.is_object()) {
+                return jsonResponse(req, http::status::bad_request, json{{"error", "Invalid JSON"}}, ver);
+            }
+            const std::string username = body.value("username", "");
+            const std::string password = body.value("password", "");
+            auto user = m_store.getAdminByUsername(username);
+            if (!user || user->disabled || !owt_auth::verifyPasswordScrypt(password, user->passwordHash)) {
+                owt_base::MetricsRegistry::instance().incrementCounter(
+                    "owt_mgmt_auth_failures_total", 1.0, "Total authentication failures");
+                return authErrorResponse(req, ver, "Invalid username or password");
+            }
+            const auto& scopes = allAdminScopes();
+            const std::string accessToken =
+                issueAccessToken(user->id, user->username, user->role, "admin_user", scopes);
+            const std::string rawRefresh = owt_auth::randomBase64Url(32);
+            const int64_t expSec = nowSec() + m_config.refreshTokenTtlSec;
+            m_store.createRefreshSession(
+                user->id, user->username, scopes, owt_auth::sha256Hex(rawRefresh), expSec);
+            m_store.appendAuditLog(user->id, "admin_user", "auth.login", user->username, 200);
+
+            auto res = jsonResponse(req, http::status::ok,
+                                    json{{"accessToken", accessToken},
+                                         {"tokenType", "Bearer"},
+                                         {"expiresIn", m_config.accessTokenTtlSec},
+                                         {"user", {{"id", user->id},
+                                                   {"name", user->username},
+                                                   {"role", user->role},
+                                                   {"kind", "admin_user"},
+                                                   {"scopes", scopes}}}},
+                                    ver);
+            setRefreshCookie(res, rawRefresh, m_config.refreshTokenTtlSec);
+            return res;
+        }
+
+        if (parts.size() == 4 && parts[2] == "oidc" && parts[3] == "exchange" &&
+            method == http::verb::post) {
+            if (!m_config.oidc.enabled || !m_oidcJwks) {
+                return jsonResponse(req, http::status::not_found,
+                                    json{{"error", "OIDC login is not enabled"}}, ver);
+            }
+            auto body = json::parse(req.body(), nullptr, false);
+            if (body.is_discarded() || !body.is_object()) {
+                return jsonResponse(req, http::status::bad_request, json{{"error", "Invalid JSON"}}, ver);
+            }
+
+            std::string idToken = body.value("idToken", "");
+            if (idToken.empty() && body.contains("code") && body["code"].is_string()) {
+                std::string tokenEp = m_config.oidc.tokenEndpoint;
+                if (tokenEp.empty()) {
+                    std::string discErr;
+                    if (auto disc = m_oidcJwks->discovery(discErr)) {
+                        tokenEp = disc->tokenEndpoint;
+                    }
+                }
+                if (tokenEp.empty()) {
+                    return jsonResponse(req, http::status::bad_gateway,
+                                        json{{"error", "OIDC token_endpoint unavailable"}}, ver);
+                }
+                const std::string redirectUri =
+                    body.value("redirectUri", m_config.oidc.redirectUri);
+                std::vector<std::pair<std::string, std::string>> form = {
+                    {"grant_type", "authorization_code"},
+                    {"code", body["code"].get<std::string>()},
+                    {"client_id", m_config.oidc.clientId},
+                    {"redirect_uri", redirectUri},
+                };
+                if (!m_config.oidc.clientSecret.empty()) {
+                    form.emplace_back("client_secret", m_config.oidc.clientSecret);
+                }
+                if (body.contains("codeVerifier") && body["codeVerifier"].is_string()) {
+                    form.emplace_back("code_verifier", body["codeVerifier"].get<std::string>());
+                }
+                auto exRes = owt_auth::httpPostFormJson(tokenEp, form, 6000, m_config.oidc.tlsVerify);
+                if (!exRes.ok || !exRes.body.is_object()) {
+                    return jsonResponse(req, http::status::unauthorized,
+                                        json{{"error", exRes.error.empty() ? "OIDC code exchange failed" : exRes.error}},
+                                        ver);
+                }
+                idToken = exRes.body.value("id_token", "");
+            }
+
+            if (idToken.empty()) {
+                return jsonResponse(req, http::status::bad_request,
+                                    json{{"error", "Provide idToken or authorization code"}}, ver);
+            }
+
+            owt_auth::JwtVerifyOptions opts;
+            opts.expectedIssuer = m_config.oidc.issuer;
+            opts.expectedAudience = m_config.oidc.clientId;
+            json claims;
+            std::string verifyErr;
+            if (!m_oidcJwks->verifyJwt(idToken, opts, claims, verifyErr)) {
+                owt_base::MetricsRegistry::instance().incrementCounter(
+                    "owt_mgmt_auth_failures_total", 1.0, "Total authentication failures");
+                return authErrorResponse(req, ver, "OIDC verification failed: " + verifyErr);
+            }
+            if (!isOidcEmailAllowed(claims)) {
+                return jsonResponse(req, http::status::forbidden,
+                                    json{{"error", "Email is not allowed to access this console"}}, ver);
+            }
+
+            std::string role;
+            auto scopes = mapOidcScopes(claims, role);
+            const std::string sub = "oidc:" + claims.value("sub", "");
+            const std::string displayName = claims.value(
+                "preferred_username", claims.value("email", claims.value("name", sub)));
+
+            const std::string accessToken =
+                issueAccessToken(sub, displayName, role, "oidc_user", scopes);
+            const std::string rawRefresh = owt_auth::randomBase64Url(32);
+            const int64_t expSec = nowSec() + m_config.refreshTokenTtlSec;
+            m_store.createRefreshSession(
+                sub, displayName, scopes, owt_auth::sha256Hex(rawRefresh), expSec);
+            m_store.appendAuditLog(sub, "oidc_user", "auth.oidc_login", displayName, 200);
+
+            auto res = jsonResponse(req, http::status::ok,
+                                    json{{"accessToken", accessToken},
+                                         {"tokenType", "Bearer"},
+                                         {"expiresIn", m_config.accessTokenTtlSec},
+                                         {"user", {{"id", sub},
+                                                   {"name", displayName},
+                                                   {"role", role},
+                                                   {"kind", "oidc_user"},
+                                                   {"email", claims.value("email", "")},
+                                                   {"scopes", scopes}}}},
+                                    ver);
+            setRefreshCookie(res, rawRefresh, m_config.refreshTokenTtlSec);
+            return res;
+        }
+
+        if (parts.size() == 3 && parts[2] == "refresh" && method == http::verb::post) {
+            std::string rawRefresh = extractCookie(req, "owt_refresh");
+            if (rawRefresh.empty()) {
+                auto body = json::parse(req.body(), nullptr, false);
+                if (!body.is_discarded() && body.is_object()) {
+                    rawRefresh = body.value("refreshToken", "");
+                }
+            }
+            if (rawRefresh.empty()) {
+                return authErrorResponse(req, ver, "Missing refresh token");
+            }
+            const std::string newRawRefresh = owt_auth::randomBase64Url(32);
+            const int64_t newExpSec = nowSec() + m_config.refreshTokenTtlSec;
+            auto rotated = m_store.rotateRefreshSession(
+                owt_auth::sha256Hex(rawRefresh),
+                owt_auth::sha256Hex(newRawRefresh),
+                newExpSec,
+                nowSec());
+            if (!rotated) {
+                auto res = authErrorResponse(req, ver, "Refresh token invalid or expired");
+                setRefreshCookie(res, "", 0);
+                return res;
+            }
+            const std::string kindStr =
+                rotated->userId.rfind("oidc:", 0) == 0 ? "oidc_user" : "admin_user";
+            const bool isAdmin = std::find(rotated->scopes.begin(), rotated->scopes.end(),
+                                           "keys:manage") != rotated->scopes.end();
+            const std::string role = isAdmin ? "admin" : "operator";
+            const std::string accessToken = issueAccessToken(
+                rotated->userId, rotated->subject, role, kindStr, rotated->scopes);
+
+            auto res = jsonResponse(req, http::status::ok,
+                                    json{{"accessToken", accessToken},
+                                         {"tokenType", "Bearer"},
+                                         {"expiresIn", m_config.accessTokenTtlSec},
+                                         {"user", {{"id", rotated->userId},
+                                                   {"name", rotated->subject},
+                                                   {"role", role},
+                                                   {"kind", kindStr},
+                                                   {"scopes", rotated->scopes}}}},
+                                    ver);
+            setRefreshCookie(res, newRawRefresh, m_config.refreshTokenTtlSec);
+            return res;
+        }
+
+        if (parts.size() == 3 && parts[2] == "logout" && method == http::verb::post) {
+            std::string rawRefresh = extractCookie(req, "owt_refresh");
+            if (rawRefresh.empty()) {
+                auto body = json::parse(req.body(), nullptr, false);
+                if (!body.is_discarded() && body.is_object()) {
+                    rawRefresh = body.value("refreshToken", "");
+                }
+            }
+            if (!rawRefresh.empty()) {
+                m_store.revokeRefreshSessionByHash(owt_auth::sha256Hex(rawRefresh), nowSec());
+            }
+            auto res = jsonResponse(req, http::status::ok, json{{"ok", true}}, ver);
+            setRefreshCookie(res, "", 0);
+            return res;
+        }
+    }
+
+    // ---------- Protected /v1/* Routes ----------
+    std::string authErr;
+    auto principal = authenticate(req, authErr);
+    if (!principal) {
         owt_base::MetricsRegistry::instance().incrementCounter(
-            "owt_mgmt_auth_failures_total", 1.0, "Total MAuth authentication failures");
-        return authErrorResponse(ver);
+            "owt_mgmt_auth_failures_total", 1.0, "Total authentication failures");
+        return authErrorResponse(req, ver, authErr.empty() ? "Authentication failed" : authErr);
     }
 
     if (parts.size() < 2 || parts[0] != "v1") {
-        return jsonResponse(http::status::not_found, json{{"error", "not found"}}, ver);
+        return jsonResponse(req, http::status::not_found, json{{"error", "not found"}}, ver);
     }
 
-    // ---------- /v1/services ----------
-    if (parts[1] == "services") {
+    // GET /v1/auth/me
+    if (parts.size() == 3 && parts[1] == "auth" && parts[2] == "me" && method == http::verb::get) {
+        return jsonResponse(req, http::status::ok,
+                            json{{"id", principal->id},
+                                 {"name", principal->name},
+                                 {"role", principal->role},
+                                 {"kind", principal->kindString()},
+                                 {"scopes", principal->scopes}},
+                            ver);
+    }
+
+    // ---------- /v1/api-keys ----------
+    if (parts[1] == "api-keys") {
+        if (!principal->hasScope("keys:manage")) {
+            return forbiddenResponse(req, ver, "keys:manage");
+        }
         if (parts.size() == 2 && method == http::verb::get) {
             json arr = json::array();
-            for (const auto& s : m_store.listServices()) {
-                arr.push_back({{"_id", s.id}, {"name", s.name}});
+            for (const auto& k : m_store.listApiKeys()) {
+                arr.push_back(apiKeyToJson(k));
             }
-            return jsonResponse(http::status::ok, arr, ver);
+            return jsonResponse(req, http::status::ok, arr, ver);
         }
         if (parts.size() == 2 && method == http::verb::post) {
             auto body = json::parse(req.body(), nullptr, false);
-            if (body.is_discarded() || !body.contains("name") || !body.contains("key")) {
-                return jsonResponse(http::status::bad_request,
-                                    json{{"error", "name and key are required"}}, ver);
+            if (body.is_discarded() || !body.is_object() ||
+                !body.contains("name") || !body["name"].is_string() ||
+                body["name"].get<std::string>().empty()) {
+                return jsonResponse(req, http::status::bad_request,
+                                    json{{"error", "name is required"}}, ver);
             }
-            auto created = m_store.createService(
-                body["name"].get<std::string>(), body["key"].get<std::string>());
-            if (!created) {
-                return jsonResponse(http::status::internal_server_error,
-                                    json{{"error", "failed to create service"}}, ver);
+            auto scopes = body.contains("scopes") ? sanitizeScopes(body["scopes"])
+                                                  : std::vector<std::string>{"rooms:read"};
+            if (scopes.empty()) {
+                return jsonResponse(req, http::status::bad_request,
+                                    json{{"error", "at least one scope is required"}}, ver);
             }
-            return jsonResponse(http::status::ok,
-                                json{{"_id", created->id},
-                                     {"name", created->name},
-                                     {"key", created->key}},
-                                ver);
+            int64_t expiresAtSec = 0;
+            if (body.contains("expiresInSec") && body["expiresInSec"].is_number_integer()) {
+                const int64_t ttl = body["expiresInSec"].get<int64_t>();
+                if (ttl > 0) expiresAtSec = nowSec() + ttl;
+            }
+            auto gen = owt_auth::generateApiKey();
+            ApiKeyRecord rec;
+            rec.id = gen.id;
+            rec.name = body["name"].get<std::string>();
+            rec.keyPrefix = gen.prefix;
+            rec.secretHash = gen.secretHash;
+            rec.scopes = std::move(scopes);
+            rec.expiresAtSec = expiresAtSec;
+            rec.createdBy = principal->name;
+            auto inserted = m_store.insertApiKey(rec);
+            if (!inserted) {
+                return jsonResponse(req, http::status::internal_server_error,
+                                    json{{"error", "failed to create API key"}}, ver);
+            }
+            m_store.appendAuditLog(
+                principal->id, principal->kindString(), "api_key.create", inserted->id, 200);
+            json out = apiKeyToJson(*inserted);
+            out["key"] = gen.fullKey; // Returned strictly once on creation
+            return jsonResponse(req, http::status::ok, out, ver);
         }
-        if (parts.size() == 3 && method == http::verb::get) {
-            auto svc = m_store.getService(parts[2]);
-            if (!svc) {
-                return jsonResponse(http::status::not_found,
-                                    json{{"error", "service not found"}}, ver);
+        if (parts.size() == 4 && parts[3] == "revoke" && method == http::verb::post) {
+            if (!m_store.revokeApiKey(parts[2], nowSec())) {
+                return jsonResponse(req, http::status::not_found,
+                                    json{{"error", "API key not found or already revoked"}}, ver);
             }
-            return jsonResponse(http::status::ok,
-                                json{{"_id", svc->id}, {"name", svc->name}}, ver);
+            m_store.appendAuditLog(
+                principal->id, principal->kindString(), "api_key.revoke", parts[2], 200);
+            return jsonResponse(req, http::status::ok, json{{"ok", true}, {"id", parts[2]}}, ver);
         }
         if (parts.size() == 3 && method == http::verb::delete_) {
-            if (!m_store.deleteService(parts[2])) {
-                return jsonResponse(http::status::not_found,
-                                    json{{"error", "service not found"}}, ver);
+            if (!m_store.deleteApiKey(parts[2])) {
+                return jsonResponse(req, http::status::not_found,
+                                    json{{"error", "API key not found"}}, ver);
             }
-            return textResponse(http::status::ok, "Service deleted", ver);
+            m_store.appendAuditLog(
+                principal->id, principal->kindString(), "api_key.delete", parts[2], 200);
+            return jsonResponse(req, http::status::ok, json{{"ok", true}, {"id", parts[2]}}, ver);
         }
-        return jsonResponse(http::status::not_found, json{{"error", "not found"}}, ver);
+        return jsonResponse(req, http::status::not_found, json{{"error", "not found"}}, ver);
+    }
+
+    // ---------- /v1/audit-logs ----------
+    if (parts[1] == "audit-logs" && parts.size() == 2 && method == http::verb::get) {
+        if (!principal->hasScope("keys:manage")) {
+            return forbiddenResponse(req, ver, "keys:manage");
+        }
+        const int limit = parseQueryInt(query, "limit", 100);
+        json arr = json::array();
+        for (const auto& a : m_store.listAuditLogs(limit)) {
+            arr.push_back({{"id", a.id},
+                           {"actorId", a.actorId},
+                           {"actorKind", a.actorKind},
+                           {"action", a.action},
+                           {"resource", a.resource},
+                           {"statusCode", a.statusCode},
+                           {"createdAt", a.createdAtMs}});
+        }
+        return jsonResponse(req, http::status::ok, arr, ver);
     }
 
     // ---------- /v1/rooms ----------
     if (parts[1] == "rooms") {
         // POST /v1/rooms
         if (parts.size() == 2 && method == http::verb::post) {
+            if (!principal->hasScope("rooms:write")) {
+                return forbiddenResponse(req, ver, "rooms:write");
+            }
             auto body = json::parse(req.body(), nullptr, false);
             if (body.is_discarded() || !body.contains("name") || !body["name"].is_string() ||
                 body["name"].get<std::string>().empty()) {
-                return jsonResponse(http::status::bad_request,
+                return jsonResponse(req, http::status::bad_request,
                                     json{{"error", "Invalid request body"}}, ver);
             }
             json options = body.contains("options") && body["options"].is_object()
                                ? body["options"]
                                : json::object();
-            auto room = m_store.createRoom(service->id, body["name"].get<std::string>(), options);
+            auto room = m_store.createRoom(principal->id, body["name"].get<std::string>(), options);
             if (!room) {
-                return jsonResponse(http::status::internal_server_error,
+                return jsonResponse(req, http::status::internal_server_error,
                                     json{{"error", "Create room failed"}}, ver);
             }
             owt_base::MetricsRegistry::instance().incrementCounter(
                 "owt_mgmt_rooms_created_total", 1.0, "Total rooms created");
-            return jsonResponse(http::status::ok, *room, ver);
+            m_store.appendAuditLog(
+                principal->id, principal->kindString(), "room.create", (*room)["_id"].get<std::string>(), 200);
+            return jsonResponse(req, http::status::ok, *room, ver);
         }
 
         // GET /v1/rooms
         if (parts.size() == 2 && method == http::verb::get) {
+            if (!principal->hasScope("rooms:read")) {
+                return forbiddenResponse(req, ver, "rooms:read");
+            }
             const int page = parseQueryInt(query, "page", 1);
             const int perPage = parseQueryInt(query, "per_page", 50);
             json arr = json::array();
-            for (const auto& r : m_store.listRooms(service->id, page, perPage)) {
+            for (const auto& r : m_store.listRooms(page, perPage)) {
                 arr.push_back(r);
             }
-            return jsonResponse(http::status::ok, arr, ver);
+            return jsonResponse(req, http::status::ok, arr, ver);
         }
 
         const std::string& roomId = parts[2];
-        auto room = m_store.getRoom(service->id, roomId);
+        auto room = m_store.getRoomById(roomId);
         if (!room) {
-            return jsonResponse(http::status::not_found, json{{"error", "Room not found"}}, ver);
+            return jsonResponse(req, http::status::not_found, json{{"error", "Room not found"}}, ver);
         }
 
         // /v1/rooms/:room
         if (parts.size() == 3) {
             if (method == http::verb::get) {
-                return jsonResponse(http::status::ok, *room, ver);
+                if (!principal->hasScope("rooms:read")) {
+                    return forbiddenResponse(req, ver, "rooms:read");
+                }
+                return jsonResponse(req, http::status::ok, *room, ver);
             }
             if (method == http::verb::put) {
+                if (!principal->hasScope("rooms:write")) {
+                    return forbiddenResponse(req, ver, "rooms:write");
+                }
                 auto body = json::parse(req.body(), nullptr, false);
                 if (body.is_discarded() || !body.is_object()) {
-                    return jsonResponse(http::status::bad_request,
+                    return jsonResponse(req, http::status::bad_request,
                                         json{{"error", "Invalid request body"}}, ver);
                 }
-                auto updated = m_store.updateRoom(service->id, roomId, body);
+                auto updated = m_store.updateRoom(roomId, body);
                 if (!updated) {
-                    return jsonResponse(http::status::not_found,
+                    return jsonResponse(req, http::status::not_found,
                                         json{{"error", "Room not found"}}, ver);
                 }
-                return jsonResponse(http::status::ok, *updated, ver);
+                m_store.appendAuditLog(
+                    principal->id, principal->kindString(), "room.update", roomId, 200);
+                return jsonResponse(req, http::status::ok, *updated, ver);
             }
             if (method == http::verb::delete_) {
+                if (!principal->hasScope("rooms:write")) {
+                    return forbiddenResponse(req, ver, "rooms:write");
+                }
                 const std::string ep = resolveConferenceEndpoint(roomId, false);
                 if (!ep.empty()) {
                     auto stub = conferenceStub(ep);
@@ -699,32 +1356,45 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     owt::SimpleReply rep;
                     stub->Destroy(&ctx, owt::Empty{}, &rep);
                 }
-                m_store.deleteRoom(service->id, roomId);
-                return textResponse(http::status::ok, "Room deleted", ver);
+                m_store.deleteRoom(roomId);
+                m_store.appendAuditLog(
+                    principal->id, principal->kindString(), "room.delete", roomId, 200);
+                return textResponse(req, http::status::ok, "Room deleted", ver);
             }
         }
 
-        // POST /v1/rooms/:room/tokens
+        // POST /v1/rooms/:room/tokens -> Standard Ed25519 Room JWT
         if (parts.size() == 4 && parts[3] == "tokens" && method == http::verb::post) {
+            if (!principal->hasScope("tokens:create")) {
+                return forbiddenResponse(req, ver, "tokens:create");
+            }
             auto body = json::parse(req.body(), nullptr, false);
             if (body.is_discarded() || !body.contains("user") || !body["user"].is_string() ||
                 body["user"].get<std::string>().empty()) {
-                return jsonResponse(http::status::bad_request,
+                return jsonResponse(req, http::status::bad_request,
                                     json{{"error", "user is required"}}, ver);
             }
             const std::string user = body["user"].get<std::string>();
             const std::string role = body.value("role", "presenter");
             bool roleValid = false;
+            bool canPub = true;
+            bool canSub = true;
             if (room->contains("roles") && (*room)["roles"].is_array()) {
                 for (const auto& r : (*room)["roles"]) {
                     if (r.is_object() && r.value("role", "") == role) {
                         roleValid = true;
+                        if (r.contains("publish") && r["publish"].is_object()) {
+                            canPub = r["publish"].value("audio", false) || r["publish"].value("video", false);
+                        }
+                        if (r.contains("subscribe") && r["subscribe"].is_object()) {
+                            canSub = r["subscribe"].value("audio", false) || r["subscribe"].value("video", false);
+                        }
                         break;
                     }
                 }
             }
             if (!roleValid) {
-                return jsonResponse(http::status::bad_request,
+                return jsonResponse(req, http::status::bad_request,
                                     json{{"error", "Invalid role for room"}}, ver);
             }
 
@@ -732,30 +1402,64 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             const json pref = body.contains("preference") ? body["preference"] : json::object();
             const std::string host = resolvePortalHost(roomId, pref, secure);
 
-            TokenRecord rec;
-            rec.serviceId = service->id;
+            const int64_t now = nowSec();
+            const int64_t exp = now + m_config.roomTokenTtlSec;
+            const std::string jti = "tok_" + owt_auth::randomHex(8);
+
+            ConsumedTokenRecord rec;
+            rec.jti = jti;
             rec.roomId = roomId;
             rec.user = user;
             rec.role = role;
             rec.host = host;
             rec.secure = secure;
-            auto tokId = m_store.createToken(rec);
-            if (!tokId) {
-                return jsonResponse(http::status::internal_server_error,
-                                    json{{"error", "Failed to create token"}}, ver);
+            rec.expiresAtSec = exp;
+            if (!m_store.registerTokenJti(rec)) {
+                return jsonResponse(req, http::status::internal_server_error,
+                                    json{{"error", "Failed to register token"}}, ver);
             }
-            const std::string signedTok =
-                createSignedToken(*tokId, host, secure, m_config.tokenSigningKey);
+
+            json claims = {
+                {"iss", m_config.issuer},
+                {"sub", user},
+                {"jti", jti},
+                {"iat", now},
+                {"nbf", now},
+                {"exp", exp},
+                {"video", {{"room", roomId},
+                           {"role", role},
+                           {"roomJoin", true},
+                           {"canPublish", canPub},
+                           {"canSubscribe", canSub}}},
+                {"owt", {{"host", host}, {"secure", secure}}},
+            };
+            const std::string roomJwt = owt_auth::signJwtEd25519(claims, m_signingKey);
             owt_base::MetricsRegistry::instance().incrementCounter(
                 "owt_mgmt_tokens_issued_total", 1.0, "Total room access tokens issued");
-            return textResponse(http::status::ok, signedTok, ver);
+            m_store.appendAuditLog(
+                principal->id, principal->kindString(), "token.create", roomId + ":" + user, 200);
+            return textResponse(req, http::status::ok, roomJwt, ver);
+        }
+
+        // Scope guard for room OAM proxy routes
+        if (parts.size() >= 4) {
+            const bool isRead = (method == http::verb::get);
+            if (isRead) {
+                if (!principal->hasScope("rooms:read") && !principal->hasScope("participants:manage")) {
+                    return forbiddenResponse(req, ver, "rooms:read");
+                }
+            } else {
+                if (!principal->hasScope("participants:manage")) {
+                    return forbiddenResponse(req, ver, "participants:manage");
+                }
+            }
         }
 
         // /v1/rooms/:room/participants[/:pid]
         if (parts.size() >= 4 && parts[3] == "participants") {
             const std::string ep = resolveConferenceEndpoint(roomId, false);
             if (ep.empty()) {
-                return jsonResponse(http::status::service_unavailable,
+                return jsonResponse(req, http::status::service_unavailable,
                                     json{{"error", "Conference agent unavailable"}}, ver);
             }
             auto stub = conferenceStub(ep);
@@ -765,14 +1469,14 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 owt::conference_agent::ParticipantsReply rep;
                 auto st = stub->GetParticipants(&ctx, owt::Empty{}, &rep);
                 if (!st.ok()) {
-                    return jsonResponse(http::status::internal_server_error,
+                    return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
                 }
                 json arr = json::array();
                 for (const auto& p : rep.result()) {
                     arr.push_back(participantToJson(p));
                 }
-                return jsonResponse(http::status::ok, arr, ver);
+                return jsonResponse(req, http::status::ok, arr, ver);
             }
 
             if (parts.size() == 5) {
@@ -782,15 +1486,15 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     owt::conference_agent::ParticipantsReply rep;
                     auto st = stub->GetParticipants(&ctx, owt::Empty{}, &rep);
                     if (!st.ok()) {
-                        return jsonResponse(http::status::internal_server_error,
+                        return jsonResponse(req, http::status::internal_server_error,
                                             json{{"error", st.error_message()}}, ver);
                     }
                     for (const auto& p : rep.result()) {
                         if (p.id() == pid) {
-                            return jsonResponse(http::status::ok, participantToJson(p), ver);
+                            return jsonResponse(req, http::status::ok, participantToJson(p), ver);
                         }
                     }
-                    return jsonResponse(http::status::not_found,
+                    return jsonResponse(req, http::status::not_found,
                                         json{{"error", "Participant not found"}}, ver);
                 }
                 if (method == http::verb::patch) {
@@ -802,12 +1506,15 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     auto st = stub->ControlParticipant(&ctx, greq, &rep);
                     if (!st.ok()) {
                         return jsonResponse(
+                            req,
                             st.error_code() == grpc::StatusCode::NOT_FOUND
                                 ? http::status::not_found
                                 : http::status::internal_server_error,
                             json{{"error", st.error_message()}}, ver);
                     }
-                    return jsonResponse(http::status::ok, participantToJson(rep), ver);
+                    m_store.appendAuditLog(
+                        principal->id, principal->kindString(), "participant.patch", roomId + "/" + pid, 200);
+                    return jsonResponse(req, http::status::ok, participantToJson(rep), ver);
                 }
                 if (method == http::verb::delete_) {
                     grpc::ClientContext ctx;
@@ -817,12 +1524,15 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     auto st = stub->DropParticipant(&ctx, greq, &rep);
                     if (!st.ok()) {
                         return jsonResponse(
+                            req,
                             st.error_code() == grpc::StatusCode::NOT_FOUND
                                 ? http::status::not_found
                                 : http::status::internal_server_error,
                             json{{"error", st.error_message()}}, ver);
                     }
-                    return textResponse(http::status::ok, "Participant dropped", ver);
+                    m_store.appendAuditLog(
+                        principal->id, principal->kindString(), "participant.drop", roomId + "/" + pid, 200);
+                    return textResponse(req, http::status::ok, "Participant dropped", ver);
                 }
             }
         }
@@ -831,7 +1541,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
         if (parts.size() >= 4 && parts[3] == "streams") {
             const std::string ep = resolveConferenceEndpoint(roomId, false);
             if (ep.empty()) {
-                return jsonResponse(http::status::service_unavailable,
+                return jsonResponse(req, http::status::service_unavailable,
                                     json{{"error", "Conference agent unavailable"}}, ver);
             }
             auto stub = conferenceStub(ep);
@@ -841,14 +1551,14 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 owt::conference_agent::StreamsReply rep;
                 auto st = stub->GetStreams(&ctx, owt::Empty{}, &rep);
                 if (!st.ok()) {
-                    return jsonResponse(http::status::internal_server_error,
+                    return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
                 }
                 json arr = json::array();
                 for (const auto& s : rep.result()) {
                     arr.push_back(streamToJson(s));
                 }
-                return jsonResponse(http::status::ok, arr, ver);
+                return jsonResponse(req, http::status::ok, arr, ver);
             }
 
             if (parts.size() == 5) {
@@ -861,12 +1571,13 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     auto st = stub->GetStreamInfo(&ctx, greq, &rep);
                     if (!st.ok()) {
                         return jsonResponse(
+                            req,
                             st.error_code() == grpc::StatusCode::NOT_FOUND
                                 ? http::status::not_found
                                 : http::status::internal_server_error,
                             json{{"error", st.error_message()}}, ver);
                     }
-                    return jsonResponse(http::status::ok, streamToJson(rep), ver);
+                    return jsonResponse(req, http::status::ok, streamToJson(rep), ver);
                 }
                 if (method == http::verb::patch) {
                     auto ops = json::parse(req.body(), nullptr, false);
@@ -884,12 +1595,13 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     auto st = stub->ControlStream(&ctx, greq, &rep);
                     if (!st.ok()) {
                         return jsonResponse(
+                            req,
                             st.error_code() == grpc::StatusCode::NOT_FOUND
                                 ? http::status::not_found
                                 : http::status::internal_server_error,
                             json{{"error", st.error_message()}}, ver);
                     }
-                    return jsonResponse(http::status::ok, streamToJson(rep), ver);
+                    return jsonResponse(req, http::status::ok, streamToJson(rep), ver);
                 }
                 if (method == http::verb::delete_) {
                     grpc::ClientContext ctx;
@@ -898,18 +1610,20 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     owt::SimpleReply rep;
                     auto st = stub->DeleteStream(&ctx, greq, &rep);
                     if (!st.ok()) {
-                        return jsonResponse(http::status::internal_server_error,
+                        return jsonResponse(req, http::status::internal_server_error,
                                             json{{"error", st.error_message()}}, ver);
                     }
-                    return textResponse(http::status::ok, "Stream deleted", ver);
+                    return textResponse(req, http::status::ok, "Stream deleted", ver);
                 }
             }
         }
-        // /v1/rooms/:room/recordings[/:id]
-        if (parts.size() >= 4 && (parts[3] == "recordings" || parts[3] == "streaming-outs" || parts[3] == "analytics")) {
+
+        // /v1/rooms/:room/{recordings|streaming-outs|analytics}[/:id]
+        if (parts.size() >= 4 &&
+            (parts[3] == "recordings" || parts[3] == "streaming-outs" || parts[3] == "analytics")) {
             const std::string ep = resolveConferenceEndpoint(roomId, true);
             if (ep.empty()) {
-                return jsonResponse(http::status::service_unavailable,
+                return jsonResponse(req, http::status::service_unavailable,
                                     json{{"error", "Conference agent unavailable"}}, ver);
             }
             auto stub = conferenceStub(ep);
@@ -923,7 +1637,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 owt::conference_agent::SubscriptionsReply rep;
                 auto st = stub->GetSubscriptions(&ctx, greq, &rep);
                 if (!st.ok()) {
-                    return jsonResponse(http::status::internal_server_error,
+                    return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
                 }
                 json arr = json::array();
@@ -934,12 +1648,12 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     if (s.has_analytics()) item["analytics"] = s.analytics();
                     arr.push_back(std::move(item));
                 }
-                return jsonResponse(http::status::ok, arr, ver);
+                return jsonResponse(req, http::status::ok, arr, ver);
             }
             if (parts.size() == 4 && method == http::verb::post) {
                 auto body = json::parse(req.body(), nullptr, false);
                 if (body.is_discarded() || !body.is_object()) {
-                    return jsonResponse(http::status::bad_request, json{{"error", "Invalid JSON"}}, ver);
+                    return jsonResponse(req, http::status::bad_request, json{{"error", "Invalid JSON"}}, ver);
                 }
                 grpc::ClientContext ctx;
                 owt::conference_agent::ServerSubRequest greq;
@@ -969,14 +1683,14 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 owt::conference_agent::Subscription rep;
                 auto st = stub->AddServerSideSubscription(&ctx, greq, &rep);
                 if (!st.ok()) {
-                    return jsonResponse(http::status::internal_server_error,
+                    return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
                 }
                 json item = {{"id", rep.id()}, {"type", subType}};
                 if (rep.has_storage()) item["storage"] = rep.storage();
                 if (rep.has_url()) item["url"] = rep.url();
                 if (rep.has_analytics()) item["analytics"] = rep.analytics();
-                return jsonResponse(http::status::ok, item, ver);
+                return jsonResponse(req, http::status::ok, item, ver);
             }
             if (parts.size() == 5 && method == http::verb::delete_) {
                 grpc::ClientContext ctx;
@@ -986,10 +1700,10 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 owt::conference_agent::JoinReply rep;
                 auto st = stub->DeleteSubscription(&ctx, greq, &rep);
                 if (!st.ok()) {
-                    return jsonResponse(http::status::internal_server_error,
+                    return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
                 }
-                return textResponse(http::status::ok, "Subscription deleted", ver);
+                return textResponse(req, http::status::ok, "Subscription deleted", ver);
             }
         }
 
@@ -997,12 +1711,12 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
         if (parts.size() == 4 && parts[3] == "streaming-ins" && method == http::verb::post) {
             const std::string ep = resolveConferenceEndpoint(roomId, true);
             if (ep.empty()) {
-                return jsonResponse(http::status::service_unavailable,
+                return jsonResponse(req, http::status::service_unavailable,
                                     json{{"error", "Conference agent unavailable"}}, ver);
             }
             auto body = json::parse(req.body(), nullptr, false);
             if (body.is_discarded() || !body.is_object() || !body.contains("url")) {
-                return jsonResponse(http::status::bad_request, json{{"error", "url required"}}, ver);
+                return jsonResponse(req, http::status::bad_request, json{{"error", "url required"}}, ver);
             }
             grpc::ClientContext ctx;
             owt::conference_agent::StreamingInRequest greq;
@@ -1018,17 +1732,17 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             owt::conference_agent::Stream rep;
             auto st = conferenceStub(ep)->AddStreamingIn(&ctx, greq, &rep);
             if (!st.ok()) {
-                return jsonResponse(http::status::internal_server_error,
+                return jsonResponse(req, http::status::internal_server_error,
                                     json{{"error", st.error_message()}}, ver);
             }
-            return jsonResponse(http::status::ok, streamToJson(rep), ver);
+            return jsonResponse(req, http::status::ok, streamToJson(rep), ver);
         }
 
         // /v1/rooms/:room/sipcalls[/:id]
         if (parts.size() >= 4 && parts[3] == "sipcalls") {
             const std::string ep = resolveConferenceEndpoint(roomId, true);
             if (ep.empty()) {
-                return jsonResponse(http::status::service_unavailable,
+                return jsonResponse(req, http::status::service_unavailable,
                                     json{{"error", "Conference agent unavailable"}}, ver);
             }
             auto stub = conferenceStub(ep);
@@ -1037,19 +1751,19 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 owt::conference_agent::SipCallsReply rep;
                 auto st = stub->GetSipCalls(&ctx, owt::Empty{}, &rep);
                 if (!st.ok()) {
-                    return jsonResponse(http::status::internal_server_error,
+                    return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
                 }
                 json arr = json::array();
                 for (const auto& c : rep.result()) {
                     arr.push_back({{"id", c.id()}, {"peer", c.peer()}, {"type", c.type()}, {"input", c.input()}});
                 }
-                return jsonResponse(http::status::ok, arr, ver);
+                return jsonResponse(req, http::status::ok, arr, ver);
             }
             if (parts.size() == 4 && method == http::verb::post) {
                 auto body = json::parse(req.body(), nullptr, false);
                 if (body.is_discarded() || !body.is_object() || !body.contains("peer")) {
-                    return jsonResponse(http::status::bad_request, json{{"error", "peer required"}}, ver);
+                    return jsonResponse(req, http::status::bad_request, json{{"error", "peer required"}}, ver);
                 }
                 grpc::ClientContext ctx;
                 owt::conference_agent::MakeSipCallRequest greq;
@@ -1059,10 +1773,10 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 owt::conference_agent::SipCall rep;
                 auto st = stub->makeSipCall(&ctx, greq, &rep);
                 if (!st.ok()) {
-                    return jsonResponse(http::status::internal_server_error,
+                    return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
                 }
-                return jsonResponse(http::status::ok,
+                return jsonResponse(req, http::status::ok,
                                     json{{"id", rep.id()}, {"peer", rep.peer()}, {"type", rep.type()}, {"input", rep.input()}}, ver);
             }
             if (parts.size() == 5 && method == http::verb::delete_) {
@@ -1072,10 +1786,10 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 owt::SimpleReply rep;
                 auto st = stub->endSipCall(&ctx, greq, &rep);
                 if (!st.ok()) {
-                    return jsonResponse(http::status::internal_server_error,
+                    return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
                 }
-                return textResponse(http::status::ok, "SIP call ended", ver);
+                return textResponse(req, http::status::ok, "SIP call ended", ver);
             }
         }
 
@@ -1083,7 +1797,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
         if (parts.size() >= 4 && parts[3] == "cascades") {
             const std::string ep = resolveConferenceEndpoint(roomId, true);
             if (ep.empty()) {
-                return jsonResponse(http::status::service_unavailable,
+                return jsonResponse(req, http::status::service_unavailable,
                                     json{{"error", "Conference agent unavailable"}}, ver);
             }
             auto stub = conferenceStub(ep);
@@ -1092,7 +1806,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 owt::conference_agent::CascadesReply rep;
                 auto st = stub->GetCascades(&ctx, owt::Empty{}, &rep);
                 if (!st.ok()) {
-                    return jsonResponse(http::status::internal_server_error,
+                    return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
                 }
                 json arr = json::array();
@@ -1103,12 +1817,12 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                                    {"localStreamId", c.localstreamid()},
                                    {"status", c.status()}});
                 }
-                return jsonResponse(http::status::ok, arr, ver);
+                return jsonResponse(req, http::status::ok, arr, ver);
             }
             if (parts.size() == 4 && method == http::verb::post) {
                 auto body = json::parse(req.body(), nullptr, false);
                 if (body.is_discarded() || !body.is_object()) {
-                    return jsonResponse(http::status::bad_request, json{{"error", "Invalid JSON"}}, ver);
+                    return jsonResponse(req, http::status::bad_request, json{{"error", "Invalid JSON"}}, ver);
                 }
                 grpc::ClientContext ctx;
                 owt::conference_agent::CascadeRequest greq;
@@ -1120,10 +1834,10 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 owt::conference_agent::CascadeInfo rep;
                 auto st = stub->StartCascade(&ctx, greq, &rep);
                 if (!st.ok()) {
-                    return jsonResponse(http::status::internal_server_error,
+                    return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
                 }
-                return jsonResponse(http::status::ok,
+                return jsonResponse(req, http::status::ok,
                                     json{{"id", rep.id()},
                                          {"remoteConferenceAddress", rep.remoteconferenceaddress()},
                                          {"remoteStreamId", rep.remotestreamid()},
@@ -1137,15 +1851,15 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 owt::SimpleReply rep;
                 auto st = stub->StopCascade(&ctx, greq, &rep);
                 if (!st.ok()) {
-                    return jsonResponse(http::status::internal_server_error,
+                    return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
                 }
-                return textResponse(http::status::ok, "Cascade stopped", ver);
+                return textResponse(req, http::status::ok, "Cascade stopped", ver);
             }
         }
     }
 
-    return jsonResponse(http::status::not_found, json{{"error", "not found"}}, ver);
+    return jsonResponse(req, http::status::not_found, json{{"error", "not found"}}, ver);
 }
 
 } // namespace owt_mgmt

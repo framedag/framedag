@@ -192,13 +192,11 @@
 <div class="layout">
   <div>
     <div class="card">
-      <h2>连接与鉴权 (MAuth / WSS)</h2>
+      <h2>连接与鉴权 (Bearer API Key / WSS)</h2>
       <label for="mgmtUrl">Management API 地址</label>
       <input id="mgmtUrl" type="text">
-      <label for="serviceId">Service ID</label>
-      <input id="serviceId" type="text" value="superService">
-      <label for="serviceKey">Service Key</label>
-      <input id="serviceKey" type="text" value="superServiceKey">
+      <label for="apiKey">API Key (owt_sk_...)</label>
+      <input id="apiKey" type="password" placeholder="粘贴 owt_sk_... API Key">
       <label for="roomId">Room ID</label>
       <input id="roomId" type="text" placeholder="点击创建房间或输入已有 Room ID">
       <label for="userName">用户名</label>
@@ -335,33 +333,13 @@
       .join('');
   }
 
-  // Exact match with source/management_api/cpp/MAuth.cpp:
-  // base64Encode(hmacSha256Hex(key, timestamp + "," + cnonce))
-  async function makeMAuthHeader(serviceId, serviceKey) {
-    const timestamp = String(Date.now());
-    const cnonce = String(Math.floor(Math.random() * 1000000000));
-    const toSign = `${timestamp},${cnonce}`;
-    const enc = new TextEncoder();
-    const cryptoKey = await window.crypto.subtle.importKey(
-      'raw',
-      enc.encode(serviceKey),
-      { name: 'HMAC', hash: 'SHA-256' },
-      false,
-      ['sign']
-    );
-    const sigBuf = await window.crypto.subtle.sign('HMAC', cryptoKey, enc.encode(toSign));
-    const sigHex = bytesToHex(sigBuf);
-    const signature = btoa(sigHex);
-    return `MAuth realm="http://marte3.dit.upm.es",mauth_signature_method=HMAC_SHA256,mauth_serviceid=${serviceId},mauth_cnonce=${cnonce},mauth_timestamp=${timestamp},mauth_signature=${signature}`;
-  }
-
   async function apiRequest(method, path, bodyObj) {
     const base = $('mgmtUrl').value.replace(/\/+$/, '');
-    const auth = await makeMAuthHeader($('serviceId').value.trim(), $('serviceKey').value.trim());
+    const apiKey = $('apiKey').value.trim();
     const res = await fetch(`${base}${path}`, {
       method,
       headers: {
-        'Authorization': auth,
+        'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
       body: bodyObj !== undefined ? JSON.stringify(bodyObj) : undefined,
@@ -373,8 +351,17 @@
     return text;
   }
 
-  function decodeToken(b64) {
-    return JSON.parse(atob(b64));
+  function decodeToken(jwt) {
+    const parts = jwt.trim().split('.');
+    if (parts.length !== 3) throw new Error('Invalid JWT format');
+    let payload = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    while (payload.length % 4) payload += '=';
+    const obj = JSON.parse(atob(payload));
+    return {
+      host: obj.owt ? obj.owt.host : obj.host,
+      secure: obj.owt ? Boolean(obj.owt.secure) : Boolean(obj.secure),
+      payload: obj,
+    };
   }
 
   function wsSend(event, data) {
