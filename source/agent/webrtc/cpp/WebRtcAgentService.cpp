@@ -280,6 +280,7 @@ grpc::Status WebRtcAgentService::ProcessSignaling(grpc::ServerContext* /*context
         if (!transport->processSignalingOffer(sig.sdp(), &answerSdp)) {
             return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT, "failed to process offer SDP");
         }
+        rebindTransportBindings(request->id());
         response->set_message("ok");
         return grpc::Status::OK;
     }
@@ -287,6 +288,7 @@ grpc::Status WebRtcAgentService::ProcessSignaling(grpc::ServerContext* /*context
         if (!transport->processSignalingAnswer(sig.sdp())) {
             return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT, "failed to process answer SDP");
         }
+        rebindTransportBindings(request->id());
         response->set_message("ok");
         return grpc::Status::OK;
     }
@@ -443,50 +445,158 @@ grpc::Status WebRtcAgentService::Linkup(grpc::ServerContext* /*context*/,
         dest = sit->second.localDest;
     }
 
-    auto linkTrack = [&](const owt::LinkSource::TrackInfo& trackInfo, bool isVideo) {
-        if (trackInfo.id().empty() || !dest) {
-            return;
-        }
-        owt_base::FrameSource* localSrc = nullptr;
-        {
-            std::scoped_lock lock(m_mutex);
-            if (auto pit = m_publications.find(trackInfo.id()); pit != m_publications.end()) {
-                localSrc = pit->second.localSource;
-            }
-        }
-        if (localSrc) {
-            if (isVideo) {
-                localSrc->addVideoDestination(dest);
-            } else {
-                localSrc->addAudioDestination(dest);
-            }
-            std::scoped_lock lock(m_mutex);
-            m_links[subId].localLinks.emplace_back(localSrc, dest);
-        } else if (trackInfo.has_ip() && trackInfo.has_port() && trackInfo.port() > 0) {
-            auto client = std::make_unique<owt_base::InternalClient>(
-                trackInfo.id(), "tcp", trackInfo.ip(),
-                static_cast<unsigned int>(trackInfo.port()), nullptr);
-            if (isVideo) {
-                client->addVideoDestination(dest);
-            } else {
-                client->addAudioDestination(dest);
-            }
-            std::scoped_lock lock(m_mutex);
-            m_links[subId].remoteClients.push_back(std::move(client));
-        }
-    };
-
+    std::vector<PendingLink> tracks;
     if (request->has_from()) {
         if (request->from().has_audio()) {
-            linkTrack(request->from().audio(), false);
+            const auto& t = request->from().audio();
+            tracks.push_back(PendingLink{t.id(), t.ip(), t.port(), false});
         }
         if (request->from().has_video()) {
-            linkTrack(request->from().video(), true);
+            const auto& t = request->from().video();
+            tracks.push_back(PendingLink{t.id(), t.ip(), t.port(), true});
+        }
+    }
+
+    for (const auto& track : tracks) {
+        if (dest) {
+            mountLink(subId, dest, track);
+        } else if (!track.id.empty()) {
+            std::scoped_lock lock(m_mutex);
+            m_links[subId].pending.push_back(track);
         }
     }
 
     response->set_message("ok");
     return grpc::Status::OK;
+}
+
+void WebRtcAgentService::mountLink(const std::string& subId,
+                                   owt_base::FrameDestination* dest,
+                                   const PendingLink& pendingLink)
+{
+    if (pendingLink.id.empty() || !dest) {
+        return;
+    }
+    owt_base::FrameSource* localSrc = nullptr;
+    {
+        std::scoped_lock lock(m_mutex);
+        if (auto pit = m_publications.find(pendingLink.id); pit != m_publications.end()) {
+            localSrc = pit->second.localSource;
+        }
+    }
+    if (localSrc) {
+        if (pendingLink.isVideo) {
+            localSrc->addVideoDestination(dest);
+        } else {
+            localSrc->addAudioDestination(dest);
+        }
+        std::scoped_lock lock(m_mutex);
+        m_links[subId].localLinks.emplace_back(localSrc, dest);
+    } else if (!pendingLink.ip.empty() && pendingLink.port > 0) {
+        auto client = std::make_unique<owt_base::InternalClient>(
+            pendingLink.id, "tcp", pendingLink.ip,
+            static_cast<unsigned int>(pendingLink.port), nullptr);
+        if (pendingLink.isVideo) {
+            client->addVideoDestination(dest);
+        } else {
+            client->addAudioDestination(dest);
+        }
+        std::scoped_lock lock(m_mutex);
+        m_links[subId].remoteClients.push_back(std::move(client));
+    } else {
+        // Source publication may not have completed signaling yet.
+        std::scoped_lock lock(m_mutex);
+        m_links[subId].pending.push_back(pendingLink);
+    }
+}
+
+void WebRtcAgentService::drainPendingLinks()
+{
+    std::vector<std::pair<std::string, std::vector<PendingLink>>> work;
+    {
+        std::scoped_lock lock(m_mutex);
+        for (auto& [subId, link] : m_links) {
+            if (!link.pending.empty()) {
+                work.emplace_back(subId, std::move(link.pending));
+                link.pending.clear();
+            }
+        }
+    }
+    for (const auto& [subId, pending] : work) {
+        owt_base::FrameDestination* dest = nullptr;
+        {
+            std::scoped_lock lock(m_mutex);
+            if (auto sit = m_subscriptions.find(subId); sit != m_subscriptions.end()) {
+                dest = sit->second.localDest;
+            }
+        }
+        for (const auto& item : pending) {
+            if (dest) {
+                mountLink(subId, dest, item);
+            } else {
+                std::scoped_lock lock(m_mutex);
+                m_links[subId].pending.push_back(item);
+            }
+        }
+    }
+}
+
+void WebRtcAgentService::rebindTransportBindings(const std::string& transportId)
+{
+    std::shared_ptr<WebRtcTransport> transport;
+    std::vector<std::pair<std::string, std::string>> pendingPubs;
+    std::vector<std::pair<std::string, std::string>> pendingSubs;
+    {
+        std::scoped_lock lock(m_mutex);
+        auto it = m_transports.find(transportId);
+        if (it == m_transports.end()) {
+            return;
+        }
+        transport = it->second;
+        for (const auto& [id, binding] : m_publications) {
+            if (binding.transportId == transportId && binding.localSource == nullptr) {
+                pendingPubs.emplace_back(id, binding.mid);
+            }
+        }
+        for (const auto& [id, binding] : m_subscriptions) {
+            if (binding.transportId == transportId && binding.localDest == nullptr) {
+                pendingSubs.emplace_back(id, binding.mid);
+            }
+        }
+    }
+
+    for (const auto& [id, mid] : pendingPubs) {
+        auto* src = transport->getInboundTrackSource(mid);
+        if (!src) {
+            continue;
+        }
+        bool bound = false;
+        {
+            std::scoped_lock lock(m_mutex);
+            if (auto pit = m_publications.find(id);
+                pit != m_publications.end() && pit->second.localSource == nullptr) {
+                pit->second.localSource = src;
+                bound = true;
+            }
+        }
+        if (bound && m_internalServer) {
+            m_internalServer->addSource(id, src);
+        }
+    }
+
+    for (const auto& [id, mid] : pendingSubs) {
+        auto* dest = transport->getOutboundTrackDest(mid);
+        if (!dest) {
+            continue;
+        }
+        std::scoped_lock lock(m_mutex);
+        if (auto sit = m_subscriptions.find(id);
+            sit != m_subscriptions.end() && sit->second.localDest == nullptr) {
+            sit->second.localDest = dest;
+        }
+    }
+
+    drainPendingLinks();
 }
 
 void WebRtcAgentService::cleanupLink(LinkState& link, owt_base::FrameDestination* dest)

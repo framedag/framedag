@@ -558,7 +558,9 @@ std::string SdpEngine::serialize(const SdpSession& session)
             out += "\r\n";
         }
         for (const auto& cand : m.candidates) {
-            out += "a=";
+            if (!cand.starts_with("a=")) {
+                out += "a=";
+            }
             out += cand;
             out += "\r\n";
         }
@@ -667,6 +669,13 @@ NegotiatedAnswer SdpEngine::negotiateAnswer(const SdpSession& remoteOffer,
             }
         }
 
+        if (am.direction != MediaDirection::Inactive) {
+            for (const auto& cand : localParams.iceCandidates) {
+                if (std::ranges::find(am.candidates, cand) == am.candidates.end()) {
+                    am.candidates.push_back(cand);
+                }
+            }
+        }
         result.answer.bundleMids.push_back(am.mid);
         result.answer.media.push_back(std::move(am));
         result.tracks.push_back(std::move(nt));
@@ -774,6 +783,13 @@ GeneratedOffer SdpEngine::generateOffer(const LocalSdpParams& localParams)
         nt.absSendTimeExtId = absSendTimeExtId;
         nt.rids = m.rids;
 
+        if (m.direction != MediaDirection::Inactive) {
+            for (const auto& cand : localParams.iceCandidates) {
+                if (std::ranges::find(m.candidates, cand) == m.candidates.end()) {
+                    m.candidates.push_back(cand);
+                }
+            }
+        }
         result.offer.bundleMids.push_back(m.mid);
         result.offer.media.push_back(std::move(m));
         result.tracks.push_back(std::move(nt));

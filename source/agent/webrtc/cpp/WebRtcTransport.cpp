@@ -5,6 +5,7 @@
 #include "WebRtcTransport.h"
 
 #include <algorithm>
+#include <chrono>
 #include <array>
 #include <cctype>
 #include <ranges>
@@ -710,9 +711,23 @@ bool WebRtcTransport::ensureIceStarted(bool controlling)
 
     IceTransport::Callbacks iceCbs;
     iceCbs.onLocalCandidate = [this](const std::string& cand) {
+        {
+            std::scoped_lock lock(m_mutex);
+            if (std::ranges::find(m_localCandidates, cand) == m_localCandidates.end()) {
+                m_localCandidates.push_back(cand);
+            }
+        }
+        m_gatherCv.notify_all();
         if (m_callbacks.onLocalCandidate) {
             m_callbacks.onLocalCandidate(cand);
         }
+    };
+    iceCbs.onGatheringDone = [this]() {
+        {
+            std::scoped_lock lock(m_mutex);
+            m_gatheringDone = true;
+        }
+        m_gatherCv.notify_all();
     };
     iceCbs.onStateChanged = [this](IceState state) {
         onIceStateChanged(state);
@@ -951,11 +966,22 @@ bool WebRtcTransport::processSignalingOffer(const std::string& offerSdp, std::st
         return false;
     }
 
+    // Wait briefly for host/local ICE candidates so non-trickle HTTP clients
+    // (WHEP/WHIP) receive a directly usable answer SDP.
+    std::vector<std::string> localCandidates;
+    {
+        std::unique_lock<std::mutex> lock(m_mutex);
+        m_gatherCv.wait_for(lock, std::chrono::milliseconds(500),
+                            [this] { return m_gatheringDone; });
+        localCandidates = m_localCandidates;
+    }
+
     // Negotiate answer first using SdpEngine so outbound tracks use the exact negotiated codec/PT.
     LocalSdpParams previewParams;
     previewParams.iceUfrag = m_ice->getLocalUfrag();
     previewParams.icePwd = m_ice->getLocalPwd();
     previewParams.fingerprint = m_cert->fingerprintSha256();
+    previewParams.iceCandidates = localCandidates;
     auto preview = SdpEngine::negotiateAnswer(*parsed, previewParams);
 
     std::vector<uint32_t> videoSsrcs;

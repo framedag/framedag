@@ -96,6 +96,7 @@ struct LocalSdpParams {
     std::string fingerprint;
     std::vector<uint32_t> videoSsrcsToAssign;
     std::vector<uint32_t> audioSsrcsToAssign;
+    std::vector<std::string> iceCandidates;
     std::vector<LocalTrackOffer> offerTracks;
 };
 

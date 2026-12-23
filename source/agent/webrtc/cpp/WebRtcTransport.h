@@ -6,6 +6,7 @@
 #define OWT_WEBRTC_TRANSPORT_H_
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -126,6 +127,9 @@ private:
     bool m_iceConnected = false;
     bool m_remoteDescSet = false;
     bool m_dtlsStarted = false;
+    bool m_gatheringDone = false;
+    std::condition_variable m_gatherCv;
+    std::vector<std::string> m_localCandidates;
 
     std::unordered_map<std::string, TrackInfo> m_trackInfos;
     std::unordered_map<std::string, std::unique_ptr<InboundVideoTrack>> m_inboundVideo;

@@ -102,9 +102,17 @@ private:
         owt_base::FrameDestination* localDest = nullptr;
     };
 
+    struct PendingLink {
+        std::string id;
+        std::string ip;
+        int32_t port = 0;
+        bool isVideo = false;
+    };
+
     struct LinkState {
         std::vector<std::pair<owt_base::FrameSource*, owt_base::FrameDestination*>> localLinks;
         std::vector<std::unique_ptr<owt_base::InternalClient>> remoteClients;
+        std::vector<PendingLink> pending;
     };
 
     void broadcastNotification(const owt::ProgressNotification& notification);
@@ -114,6 +122,11 @@ private:
                          const owt::webrtc_agent::TrackUpdateData& data);
     void emitMediaUpdate(const std::string& trackId, int width, int height, const std::string& codec);
     void cleanupLink(LinkState& link, owt_base::FrameDestination* dest);
+    void mountLink(const std::string& subId,
+                   owt_base::FrameDestination* dest,
+                   const PendingLink& pendingLink);
+    void rebindTransportBindings(const std::string& transportId);
+    void drainPendingLinks();
 
     WebRtcAgentConfig m_config;
     std::shared_ptr<DtlsCertificate> m_cert;
