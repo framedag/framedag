@@ -5,7 +5,10 @@
 #include "MediaRecorder.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
+
+#include "FFmpegUtils.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -136,8 +139,8 @@ std::vector<uint8_t> extractParameterSetsAnnexB(FrameFormat fmt, const std::vect
             isParam = (t == 32 || t == 33 || t == 34); // VPS, SPS, PPS
         }
         if (isParam) {
-            static const uint8_t kStartCode[4] = {0, 0, 0, 1};
-            out.insert(out.end(), kStartCode, kStartCode + 4);
+            static constexpr std::array<uint8_t, 4> kStartCode{0, 0, 0, 1};
+            out.insert(out.end(), kStartCode.begin(), kStartCode.end());
             out.insert(out.end(), data.begin() + static_cast<ptrdiff_t>(nal.offset),
                        data.begin() + static_cast<ptrdiff_t>(nal.offset + nal.size));
         }
@@ -341,24 +344,22 @@ bool MediaRecorder::ensureHeaderWrittenLocked()
     if (!(m_fmtCtx->oformat->flags & AVFMT_NOFILE)) {
         ret = avio_open(&m_fmtCtx->pb, m_config.outputPath.c_str(), AVIO_FLAG_WRITE);
         if (ret < 0) {
-            ELOG_ERROR("Failed to open output file %s", m_config.outputPath.c_str());
+            ELOG_ERROR("Failed to open output file %s: %s",
+                       m_config.outputPath.c_str(), ffmpegErrorString(ret).c_str());
             avformat_free_context(m_fmtCtx);
             m_fmtCtx = nullptr;
             return false;
         }
     }
 
-    AVDictionary* opts = nullptr;
+    AVDictionaryHandle opts;
     if (fmtName == "mp4") {
-        av_dict_set(&opts, "movflags", "frag_keyframe+empty_moov+default_base_moof", 0);
+        av_dict_set(opts.out(), "movflags", "frag_keyframe+empty_moov+default_base_moof", 0);
     }
-    ret = avformat_write_header(m_fmtCtx, &opts);
-    av_dict_free(&opts);
+    ret = avformat_write_header(m_fmtCtx, opts.out());
     if (ret < 0) {
-        char errbuf[256] = {};
-        av_strerror(ret, errbuf, sizeof(errbuf));
         ELOG_ERROR("avformat_write_header failed for %s: %s",
-                   m_config.outputPath.c_str(), errbuf);
+                   m_config.outputPath.c_str(), ffmpegErrorString(ret).c_str());
         if (!(m_fmtCtx->oformat->flags & AVFMT_NOFILE) && m_fmtCtx->pb) {
             avio_closep(&m_fmtCtx->pb);
         }
@@ -389,12 +390,11 @@ bool MediaRecorder::writePacketLocked(const PendingFrame& pf)
         return false;
     }
 
-    AVPacket* pkt = av_packet_alloc();
+    AVPacketPtr pkt(av_packet_alloc());
     if (!pkt) {
         return false;
     }
-    if (av_new_packet(pkt, static_cast<int>(pf.data.size())) < 0) {
-        av_packet_free(&pkt);
+    if (av_new_packet(pkt.get(), static_cast<int>(pf.data.size())) < 0) {
         return false;
     }
     std::memcpy(pkt->data, pf.data.data(), pf.data.size());
@@ -436,8 +436,7 @@ bool MediaRecorder::writePacketLocked(const PendingFrame& pf)
         pkt->flags |= AV_PKT_FLAG_KEY;
     }
 
-    const int ret = av_interleaved_write_frame(m_fmtCtx, pkt);
-    av_packet_free(&pkt);
+    const int ret = av_interleaved_write_frame(m_fmtCtx, pkt.get());
     if (ret < 0) {
         return false;
     }

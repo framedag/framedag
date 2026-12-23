@@ -19,6 +19,8 @@
 #include "VideoAgentService.h"
 #include "WebRtcAgentService.h"
 
+
+using namespace std::chrono_literals;
 namespace {
 
 using json = nlohmann::json;
@@ -64,7 +66,7 @@ TEST(ConferenceAgentTest, RoomStateOamAndNotifications)
     int gotJoin = 0, gotText = 0, gotStreamAdd = 0, gotDrop = 0;
 
     grpc::ClientContext listenCtx;
-    std::thread listenThread([&] {
+    std::jthread listenThread([&] {
         owt::IdRequest lreq;
         lreq.set_id("p1");
         auto reader = stub->ListenToNotifications(&listenCtx, lreq);
@@ -84,7 +86,7 @@ TEST(ConferenceAgentTest, RoomStateOamAndNotifications)
             notifCv.notify_all();
         }
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::this_thread::sleep_for(50ms);
 
     // Join p1 & p2
     for (const char* pid : {"p1", "p2"}) {
@@ -169,7 +171,7 @@ TEST(ConferenceAgentTest, RoomStateOamAndNotifications)
 
     {
         std::unique_lock<std::mutex> lock(notifMutex);
-        ASSERT_TRUE(notifCv.wait_for(lock, std::chrono::seconds(2), [&] {
+        ASSERT_TRUE(notifCv.wait_for(lock, 2s, [&] {
             return gotJoin >= 1 && gotText >= 1 && gotStreamAdd >= 1 && gotDrop >= 1;
         })) << "join=" << gotJoin << " text=" << gotText
             << " add=" << gotStreamAdd << " drop=" << gotDrop;
@@ -277,7 +279,7 @@ TEST(ConferenceAgentTest, FullOrchestrationWithClusterWebRtcAndMcu)
     std::condition_variable sdpCv;
     bool gotAnswer = false;
     grpc::ClientContext listenCtx;
-    std::thread listenThread([&] {
+    std::jthread listenThread([&] {
         owt::IdRequest lreq;
         lreq.set_id("alice");
         auto reader = confStub->ListenToNotifications(&listenCtx, lreq);
@@ -294,7 +296,7 @@ TEST(ConferenceAgentTest, FullOrchestrationWithClusterWebRtcAndMcu)
             }
         }
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::this_thread::sleep_for(50ms);
 
     // Join triggers AudioAgent + VideoAgent mixer init
     owt::conference_agent::JoinReply joinRep;
@@ -336,7 +338,7 @@ TEST(ConferenceAgentTest, FullOrchestrationWithClusterWebRtcAndMcu)
     }
     {
         std::unique_lock<std::mutex> lock(sdpMutex);
-        ASSERT_TRUE(sdpCv.wait_for(lock, std::chrono::seconds(5), [&] {
+        ASSERT_TRUE(sdpCv.wait_for(lock, 5s, [&] {
             return gotAnswer;
         })) << "Did not receive relayed SDP answer from WebRtcAgent";
     }

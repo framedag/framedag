@@ -167,7 +167,7 @@ void AudioMixerEngine::start()
     if (m_running.exchange(true, std::memory_order_acq_rel)) {
         return;
     }
-    m_mixerThread = std::thread(&AudioMixerEngine::mixerLoop, this);
+    m_mixerThread = std::jthread(&AudioMixerEngine::mixerLoop, this);
 }
 
 void AudioMixerEngine::stop()
@@ -467,8 +467,8 @@ void AudioMixerEngine::mixOnce()
 
 void AudioMixerEngine::mixerLoop()
 {
-    auto nextTick = std::chrono::steady_clock::now() +
-                    std::chrono::milliseconds(kMixFrameMs);
+    constexpr auto kMixFrameDuration = std::chrono::milliseconds{kMixFrameMs};
+    auto nextTick = std::chrono::steady_clock::now() + kMixFrameDuration;
     while (m_running.load(std::memory_order_acquire)) {
         {
             std::unique_lock<std::mutex> lock(m_loopMutex);
@@ -480,10 +480,10 @@ void AudioMixerEngine::mixerLoop()
             break;
         }
         mixOnce();
-        nextTick += std::chrono::milliseconds(kMixFrameMs);
+        nextTick += kMixFrameDuration;
         const auto now = std::chrono::steady_clock::now();
-        if (nextTick < now - std::chrono::milliseconds(kMixFrameMs * 2)) {
-            nextTick = now + std::chrono::milliseconds(kMixFrameMs);
+        if (nextTick < now - kMixFrameDuration * 2) {
+            nextTick = now + kMixFrameDuration;
         }
     }
 }

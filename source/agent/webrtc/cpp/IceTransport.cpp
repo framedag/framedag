@@ -14,6 +14,37 @@ DEFINE_LOGGER(IceTransport, "owt.IceTransport");
 
 namespace {
 
+struct GFreeDeleter {
+    void operator()(gpointer ptr) const noexcept { g_free(ptr); }
+};
+
+struct GSListFreeDeleter {
+    void operator()(GSList* list) const noexcept
+    {
+        if (list) {
+            g_slist_free(list);
+        }
+    }
+};
+
+struct NiceCandidateDeleter {
+    void operator()(NiceCandidate* candidate) const noexcept
+    {
+        if (candidate) {
+            nice_candidate_free(candidate);
+        }
+    }
+};
+
+struct NiceCandidateListDeleter {
+    void operator()(GSList* list) const noexcept
+    {
+        if (list) {
+            g_slist_free_full(list, reinterpret_cast<GDestroyNotify>(nice_candidate_free));
+        }
+    }
+};
+
 class NiceMainLoop {
 public:
     static NiceMainLoop& instance()
@@ -74,7 +105,7 @@ private:
         std::mutex readyMtx;
         std::condition_variable readyCv;
         bool ready = false;
-        m_thread = std::thread([this, &readyMtx, &readyCv, &ready]() {
+        m_thread = std::jthread([this, &readyMtx, &readyCv, &ready]() {
             g_main_context_push_thread_default(m_context);
             {
                 std::scoped_lock lock(readyMtx);
@@ -106,31 +137,37 @@ private:
 
     GMainContext* m_context = nullptr;
     GMainLoop* m_loop = nullptr;
-    std::thread m_thread;
+    std::jthread m_thread;
 };
 
-std::string stripAttributePrefix(const std::string& sdpLine)
+std::string_view trimTrailingNewlines(std::string_view line) noexcept
 {
-    std::string line = sdpLine;
     while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) {
-        line.pop_back();
-    }
-    if (line.starts_with("a=")) {
-        return line.substr(2);
+        line.remove_suffix(1);
     }
     return line;
 }
 
-std::string ensureAttributePrefix(const std::string& candidateLine)
+std::string_view stripAttributePrefix(std::string_view sdpLine) noexcept
 {
-    std::string line = candidateLine;
-    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) {
-        line.pop_back();
-    }
+    std::string_view line = trimTrailingNewlines(sdpLine);
     if (line.starts_with("a=")) {
-        return line;
+        line.remove_prefix(2);
     }
-    return "a=" + line;
+    return line;
+}
+
+std::string ensureAttributePrefix(std::string_view candidateLine)
+{
+    const std::string_view line = trimTrailingNewlines(candidateLine);
+    if (line.starts_with("a=")) {
+        return std::string(line);
+    }
+    std::string out;
+    out.reserve(2 + line.size());
+    out += "a=";
+    out += line;
+    return out;
 }
 
 IceState mapNiceState(NiceComponentState s)
@@ -251,16 +288,16 @@ bool IceTransport::start()
                 m_emittedCandidates.clear();
             }
 
-            gchar* ufrag = nullptr;
-            gchar* pwd = nullptr;
-            if (nice_agent_get_local_credentials(m_agent, m_streamId, &ufrag, &pwd)) {
+            gchar* rawUfrag = nullptr;
+            gchar* rawPwd = nullptr;
+            if (nice_agent_get_local_credentials(m_agent, m_streamId, &rawUfrag, &rawPwd)) {
+                const std::unique_ptr<gchar, GFreeDeleter> ufrag(rawUfrag);
+                const std::unique_ptr<gchar, GFreeDeleter> pwd(rawPwd);
                 if (ufrag) {
-                    m_localUfrag = ufrag;
-                    g_free(ufrag);
+                    m_localUfrag = ufrag.get();
                 }
                 if (pwd) {
-                    m_localPwd = pwd;
-                    g_free(pwd);
+                    m_localPwd = pwd.get();
                 }
             }
 
@@ -351,11 +388,11 @@ bool IceTransport::setRemoteCredentials(const std::string& ufrag, const std::str
     return ok;
 }
 
-bool IceTransport::addRemoteCandidate(const std::string& candidateSdp)
+bool IceTransport::addRemoteCandidate(std::string_view candidateSdp)
 {
-    std::string trimmed = candidateSdp;
-    while (!trimmed.empty() && (trimmed.back() == '\r' || trimmed.back() == '\n' || trimmed.back() == ' ')) {
-        trimmed.pop_back();
+    std::string_view trimmed = trimTrailingNewlines(candidateSdp);
+    while (!trimmed.empty() && trimmed.back() == ' ') {
+        trimmed.remove_suffix(1);
     }
     if (trimmed.empty() || trimmed.find("end-of-candidates") != std::string::npos) {
         bool ok = false;
@@ -422,30 +459,31 @@ void IceTransport::onNewCandidateFull(NiceAgent* agent,
     if (!self || !agent || !candidate || !self->m_alive.load(std::memory_order_acquire)) {
         return;
     }
-    gchar* sdp = nice_agent_generate_local_candidate_sdp(agent, candidate);
+    const std::unique_ptr<gchar, GFreeDeleter> sdp(
+        nice_agent_generate_local_candidate_sdp(agent, candidate));
     if (sdp) {
-        self->emitCandidate(sdp);
-        g_free(sdp);
+        self->emitCandidate(sdp.get());
     }
 }
 
-void IceTransport::emitCandidate(const std::string& candidateSdp)
+void IceTransport::emitCandidate(std::string_view candidateSdp)
 {
     if (!m_alive.load(std::memory_order_acquire)) {
         return;
     }
-    std::string stripped = stripAttributePrefix(candidateSdp);
+    const std::string_view stripped = stripAttributePrefix(candidateSdp);
     if (stripped.empty()) {
         return;
     }
+    std::string candidate(stripped);
     {
         std::scoped_lock lock(m_candMutex);
-        if (!m_emittedCandidates.insert(stripped).second) {
+        if (!m_emittedCandidates.insert(candidate).second) {
             return;
         }
     }
     if (m_callbacks.onLocalCandidate) {
-        m_callbacks.onLocalCandidate(stripped);
+        m_callbacks.onLocalCandidate(candidate);
     }
 }
 
@@ -456,16 +494,16 @@ void IceTransport::onGatheringDone(NiceAgent* agent, guint streamId, gpointer us
         return;
     }
     // Emit any remaining local candidates not yet trickled via new-candidate-full.
-    GSList* cands = nice_agent_get_local_candidates(agent, streamId, 1);
-    for (GSList* it = cands; it != nullptr; it = it->next) {
+    const std::unique_ptr<GSList, NiceCandidateListDeleter> cands(
+        nice_agent_get_local_candidates(agent, streamId, 1));
+    for (GSList* it = cands.get(); it != nullptr; it = it->next) {
         auto* cand = static_cast<NiceCandidate*>(it->data);
-        gchar* sdp = nice_agent_generate_local_candidate_sdp(agent, cand);
+        const std::unique_ptr<gchar, GFreeDeleter> sdp(
+            nice_agent_generate_local_candidate_sdp(agent, cand));
         if (sdp) {
-            self->emitCandidate(sdp);
-            g_free(sdp);
+            self->emitCandidate(sdp.get());
         }
     }
-    g_slist_free_full(cands, reinterpret_cast<GDestroyNotify>(nice_candidate_free));
     self->handleGatheringDone();
 }
 

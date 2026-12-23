@@ -19,6 +19,8 @@
 #include "VideoLayoutEngine.h"
 #include "VideoMixerEngine.h"
 
+
+using namespace std::chrono_literals;
 namespace {
 
 std::shared_ptr<owt_base::I420Buffer> makeSolidI420(int w, int h, uint8_t yVal, uint8_t uVal, uint8_t vVal)
@@ -235,7 +237,7 @@ TEST(VideoMixerEngineTest, Vp8DecodeCompositeEncodeRoundTrip)
 
     {
         std::unique_lock<std::mutex> lock(decMutex);
-        ASSERT_TRUE(decCv.wait_for(lock, std::chrono::seconds(5), [&] {
+        ASSERT_TRUE(decCv.wait_for(lock, 5s, [&] {
             return decodedBuf != nullptr;
         }));
     }

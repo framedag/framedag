@@ -40,7 +40,7 @@ public:
 private:
     boost::asio::io_context m_service;
     boost::asio::executor_work_guard<boost::asio::io_context::executor_type> m_work;
-    std::thread m_thread;
+    std::jthread m_thread;
 };
 
 TimingRuntime& timingRuntime()
@@ -114,7 +114,7 @@ struct JobTimer::State : std::enable_shared_from_this<JobTimer::State> {
 
 JobTimer::JobTimer(unsigned int frequency, JobTimerListener* listener)
     : m_state(std::make_shared<State>(
-          std::chrono::milliseconds(std::max(1u, 1000u / std::max(1u, frequency))),
+          std::chrono::milliseconds{std::max(1u, 1000u / std::max(1u, frequency))},
           listener))
 {
 }

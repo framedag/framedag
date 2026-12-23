@@ -10,6 +10,7 @@
 
 extern "C" {
 #include <libavcodec/avcodec.h>
+#include <libavutil/dict.h>
 #include <libavutil/error.h>
 #include <libavutil/frame.h>
 #include <libswscale/swscale.h>
@@ -51,6 +52,22 @@ struct SwsContextDeleter {
             sws_freeContext(ctx);
         }
     }
+};
+
+class AVDictionaryHandle final {
+public:
+    AVDictionaryHandle() = default;
+    ~AVDictionaryHandle() { av_dict_free(&m_dict); }
+
+    AVDictionaryHandle(const AVDictionaryHandle&) = delete;
+    AVDictionaryHandle& operator=(const AVDictionaryHandle&) = delete;
+
+    [[nodiscard]] AVDictionary** out() noexcept { return &m_dict; }
+    [[nodiscard]] AVDictionary* get() const noexcept { return m_dict; }
+    void reset() noexcept { av_dict_free(&m_dict); }
+
+private:
+    AVDictionary* m_dict = nullptr;
 };
 
 using AVCodecContextPtr = std::unique_ptr<AVCodecContext, AVCodecContextDeleter>;

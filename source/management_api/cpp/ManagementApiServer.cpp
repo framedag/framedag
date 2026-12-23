@@ -11,7 +11,7 @@
 #include <fstream>
 #include <iostream>
 #include <ranges>
-#include <sstream>
+#include <iterator>
 #include <string_view>
 #include <vector>
 
@@ -106,9 +106,8 @@ std::optional<std::string> readTextFile(const std::string& path)
     if (!ifs.is_open()) {
         return std::nullopt;
     }
-    std::ostringstream oss;
-    oss << ifs.rdbuf();
-    return oss.str();
+    return std::string(std::istreambuf_iterator<char>(ifs),
+                       std::istreambuf_iterator<char>());
 }
 
 std::string extractBearerToken(const ManagementApiServer::HttpRequest& req)
@@ -395,7 +394,7 @@ bool ManagementApiServer::start()
     }
 
     doAccept();
-    m_ioThread = std::thread([this] { m_ioc.run(); });
+    m_ioThread = std::jthread([this] { m_ioc.run(); });
     ELOG_INFO("ManagementApiServer listening on %s://%s:%u (kid=%s, oidc=%s, db=%s)",
               m_sslCtx ? "https" : "http",
               m_config.httpIp.c_str(),
@@ -1124,8 +1123,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             }
             const std::string kindStr =
                 rotated->userId.starts_with("oidc:") ? "oidc_user" : "admin_user";
-            const bool isAdmin = std::find(rotated->scopes.begin(), rotated->scopes.end(),
-                                           "keys:manage") != rotated->scopes.end();
+            const bool isAdmin = std::ranges::find(rotated->scopes, "keys:manage") != rotated->scopes.end();
             const std::string role = isAdmin ? "admin" : "operator";
             const std::string accessToken = issueAccessToken(
                 rotated->userId, rotated->subject, role, kindStr, rotated->scopes);

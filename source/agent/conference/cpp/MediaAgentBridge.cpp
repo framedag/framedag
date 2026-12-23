@@ -817,7 +817,7 @@ void MediaAgentBridge::startWebRtcListener(const std::string& endpoint,
     listener->ctx = std::make_unique<grpc::ClientContext>();
     grpc::ClientContext* rawCtx = listener->ctx.get();
     auto ch = getOrCreateChannel(endpoint);
-    listener->thread = std::thread([ch, endpoint, listenerId, rawCtx, cb = std::move(cb)] {
+    listener->thread = std::jthread([ch, endpoint, listenerId, rawCtx, cb = std::move(cb)] {
         auto stub = owt::webrtc_agent::WebRTCAgent::NewStub(ch);
         owt::ListenRequest req;
         req.set_id(listenerId);
@@ -846,7 +846,7 @@ void MediaAgentBridge::startAudioListener(const std::string& endpoint,
     listener->ctx = std::make_unique<grpc::ClientContext>();
     grpc::ClientContext* rawCtx = listener->ctx.get();
     auto ch = getOrCreateChannel(endpoint);
-    listener->thread = std::thread([ch, endpoint, listenerId, rawCtx, cb = std::move(cb)] {
+    listener->thread = std::jthread([ch, endpoint, listenerId, rawCtx, cb = std::move(cb)] {
         auto stub = owt::audio_agent::AudioAgent::NewStub(ch);
         owt::ListenRequest req;
         req.set_id(listenerId);
@@ -875,7 +875,7 @@ void MediaAgentBridge::startVideoListener(const std::string& endpoint,
     listener->ctx = std::make_unique<grpc::ClientContext>();
     grpc::ClientContext* rawCtx = listener->ctx.get();
     auto ch = getOrCreateChannel(endpoint);
-    listener->thread = std::thread([ch, endpoint, listenerId, rawCtx, cb = std::move(cb)] {
+    listener->thread = std::jthread([ch, endpoint, listenerId, rawCtx, cb = std::move(cb)] {
         auto stub = owt::video_agent::VideoAgent::NewStub(ch);
         owt::ListenRequest req;
         req.set_id(listenerId);

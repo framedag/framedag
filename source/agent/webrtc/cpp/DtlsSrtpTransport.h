@@ -33,13 +33,19 @@ public:
 
     ~DtlsCertificate();
 
-    X509* x509() const { return m_cert; }
-    EVP_PKEY* pkey() const { return m_pkey; }
-    const std::string& fingerprintSha256() const { return m_fingerprint; }
+    struct PrivateCtorTag {
+    private:
+        PrivateCtorTag() = default;
+        friend class DtlsCertificate;
+    };
+
+    DtlsCertificate(PrivateCtorTag, X509* cert, EVP_PKEY* pkey, std::string fingerprint);
+
+    [[nodiscard]] X509* x509() const noexcept { return m_cert; }
+    [[nodiscard]] EVP_PKEY* pkey() const noexcept { return m_pkey; }
+    [[nodiscard]] const std::string& fingerprintSha256() const noexcept { return m_fingerprint; }
 
 private:
-    DtlsCertificate(X509* cert, EVP_PKEY* pkey, std::string fingerprint);
-
     X509* m_cert = nullptr;
     EVP_PKEY* m_pkey = nullptr;
     std::string m_fingerprint;
@@ -77,12 +83,14 @@ public:
 
     DtlsSrtpTransport(const DtlsSrtpTransport&) = delete;
     DtlsSrtpTransport& operator=(const DtlsSrtpTransport&) = delete;
+    DtlsSrtpTransport(DtlsSrtpTransport&&) = delete;
+    DtlsSrtpTransport& operator=(DtlsSrtpTransport&&) = delete;
 
     void setRemoteFingerprint(std::string_view fingerprintSha256);
     void setRole(Role role);
-    Role role() const { return m_role; }
-    State state() const { return m_state.load(std::memory_order_acquire); }
-    bool isReady() const { return state() == State::Connected; }
+    [[nodiscard]] Role role() const noexcept { return m_role; }
+    [[nodiscard]] State state() const noexcept { return m_state.load(std::memory_order_acquire); }
+    [[nodiscard]] bool isReady() const noexcept { return state() == State::Connected; }
 
     bool startHandshake();
     void onIncomingPacket(std::span<const uint8_t> data);

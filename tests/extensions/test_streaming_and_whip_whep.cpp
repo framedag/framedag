@@ -23,6 +23,7 @@ extern "C" {
 }
 
 #include <AudioAgentService.h>
+#include <CliParse.h>
 #include <ClusterManagerService.h>
 #include <ConferenceAgentService.h>
 #include <FFmpegFrameEncoder.h>
@@ -36,6 +37,8 @@ extern "C" {
 #include <internal/InternalClient.h>
 #include <internal/InternalServer.h>
 
+
+using namespace std::chrono_literals;
 using namespace owt_base;
 namespace beast = boost::beast;
 namespace http = beast::http;
@@ -205,7 +208,7 @@ TEST(StreamingAndWhipWhepTest, HlsFlvEgressAndDemuxIngress)
         EXPECT_EQ(rep2.format(), "hls");
     }
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    std::this_thread::sleep_for(150ms);
 
     FFmpegFrameEncoder enc(FRAME_FORMAT_H264);
     const int32_t sid = enc.generateStream(160, 120, 15, 300, 1, &h264Src);
@@ -220,10 +223,10 @@ TEST(StreamingAndWhipWhepTest, HlsFlvEgressAndDemuxIngress)
         vf.additionalInfo.video.width = 160;
         vf.additionalInfo.video.height = 120;
         enc.onFrame(vf);
-        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        std::this_thread::sleep_for(15ms);
     }
     enc.degenerateStream(sid);
-    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    std::this_thread::sleep_for(150ms);
 
     {
         grpc::ClientContext c1, c2;
@@ -259,7 +262,7 @@ TEST(StreamingAndWhipWhepTest, HlsFlvEgressAndDemuxIngress)
         client.addVideoDestination(&dest);
 
         for (int i = 0; i < 30 && dest.videoCount.load() == 0; ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            std::this_thread::sleep_for(20ms);
         }
         EXPECT_GT(dest.videoCount.load(), 0);
         client.removeVideoDestination(&dest);
@@ -300,7 +303,12 @@ TEST(StreamingAndWhipWhepTest, WhipAndWhepHttpSignalingLifecycle)
     std::unique_ptr<grpc::Server> confServer;
     const std::string confAddr = startGrpcServer(&confSvc, confServer);
 
-    const uint16_t confPort = static_cast<uint16_t>(std::stoi(confAddr.substr(confAddr.rfind(':') + 1)));
+    const auto confPortOffset = confAddr.rfind(':');
+    ASSERT_NE(confPortOffset, std::string::npos);
+    const auto confPortOpt = owt_common::parseNumber<uint16_t>(
+        std::string_view(confAddr).substr(confPortOffset + 1));
+    ASSERT_TRUE(confPortOpt.has_value());
+    const uint16_t confPort = *confPortOpt;
     {
         auto cmStub = owt::cluster_manager::ClusterManager::NewStub(
             grpc::CreateChannel(cmAddr, grpc::InsecureChannelCredentials()));

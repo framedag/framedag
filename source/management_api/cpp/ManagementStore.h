@@ -9,6 +9,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -140,8 +141,8 @@ public:
                                             const nlohmann::json& options);
 
 private:
-    static std::string generateId(const std::string& prefix);
-    static std::vector<std::string> parseScopes(const std::string& scopesJson);
+    [[nodiscard]] static std::string generateId(std::string_view prefix);
+    [[nodiscard]] static std::vector<std::string> parseScopes(std::string_view scopesJson);
     bool execSql(const char* sql) const;
 
     mutable std::mutex m_mutex;

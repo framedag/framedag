@@ -5,7 +5,9 @@
 #include "WebRtcTransport.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -89,14 +91,14 @@ void writeU32Be(uint8_t* p, uint32_t v)
     p[3] = static_cast<uint8_t>(v & 0xFF);
 }
 
-void buildRtcpPli(uint8_t out[12], uint32_t senderSsrc, uint32_t mediaSsrc)
+void buildRtcpPli(std::array<uint8_t, 12>& out, uint32_t senderSsrc, uint32_t mediaSsrc)
 {
     out[0] = 0x81; // V=2, P=0, FMT=1 (PLI)
     out[1] = 206;  // PT=PSFB
     out[2] = 0x00;
     out[3] = 0x02; // length = 2 (12 bytes total)
-    writeU32Be(out + 4, senderSsrc);
-    writeU32Be(out + 8, mediaSsrc);
+    writeU32Be(out.data() + 4, senderSsrc);
+    writeU32Be(out.data() + 8, mediaSsrc);
 }
 
 std::string extractRtpRid(const uint8_t* data, size_t len, int ridExtId)
@@ -162,11 +164,12 @@ std::string extractRtpRid(const uint8_t* data, size_t len, int ridExtId)
     return {};
 }
 
-std::string upperCopy(std::string s)
+std::string upperCopy(std::string_view s)
 {
-    std::transform(s.begin(), s.end(), s.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-    return s;
+    std::string out(s);
+    std::ranges::transform(out, out.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    return out;
 }
 
 } // namespace
@@ -402,7 +405,7 @@ private:
         if (!m_parent || mediaSsrc == 0) {
             return;
         }
-        uint8_t pli[12];
+        std::array<uint8_t, 12> pli{};
         buildRtcpPli(pli, 1u, mediaSsrc);
         m_parent->sendRawRtcp(pli);
     }

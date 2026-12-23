@@ -13,6 +13,7 @@
 #include <mutex>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -62,6 +63,8 @@ public:
 
     IceTransport(const IceTransport&) = delete;
     IceTransport& operator=(const IceTransport&) = delete;
+    IceTransport(IceTransport&&) = delete;
+    IceTransport& operator=(IceTransport&&) = delete;
 
     bool start();
     void close();
@@ -69,9 +72,9 @@ public:
     std::string getLocalUfrag() const;
     std::string getLocalPwd() const;
     bool setRemoteCredentials(const std::string& ufrag, const std::string& pwd);
-    bool addRemoteCandidate(const std::string& candidateSdp);
+    bool addRemoteCandidate(std::string_view candidateSdp);
     int sendPacket(std::span<const uint8_t> data);
-    IceState state() const { return m_state.load(std::memory_order_acquire); }
+    [[nodiscard]] IceState state() const noexcept { return m_state.load(std::memory_order_acquire); }
 
 private:
     static void onNewCandidateFull(NiceAgent* agent,
@@ -92,7 +95,7 @@ private:
                        gchar* buf,
                        gpointer userData);
 
-    void emitCandidate(const std::string& candidateSdp);
+    void emitCandidate(std::string_view candidateSdp);
     void handleGatheringDone();
     void handleStateChanged(NiceComponentState niceState);
     void handleRecv(std::span<const uint8_t> data);

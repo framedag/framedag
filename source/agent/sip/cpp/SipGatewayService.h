@@ -48,7 +48,12 @@ public:
     explicit SipGatewayService(SipGatewayConfig config = {});
     ~SipGatewayService() override;
 
-    bool start();
+    SipGatewayService(const SipGatewayService&) = delete;
+    SipGatewayService& operator=(const SipGatewayService&) = delete;
+    SipGatewayService(SipGatewayService&&) = delete;
+    SipGatewayService& operator=(SipGatewayService&&) = delete;
+
+    [[nodiscard]] bool start();
     void shutdown();
 
     [[nodiscard]] uint16_t sipListeningPort() const noexcept { return m_sipListeningPort; }
@@ -129,7 +134,7 @@ private:
     };
 
     void sipReceiveLoop();
-    void handleIncomingSip(const std::string& raw,
+    void handleIncomingSip(std::string_view raw,
                            const boost::asio::ip::udp::endpoint& sender);
     void handleIncomingInvite(const SipMessage& msg,
                               const boost::asio::ip::udp::endpoint& sender);
@@ -151,7 +156,7 @@ private:
     std::atomic<bool> m_running{false};
     std::atomic<bool> m_shuttingDown{false};
     std::atomic<uint64_t> m_idCounter{1};
-    std::thread m_sipThread;
+    std::jthread m_sipThread;
 
     std::mutex m_mutex;
     std::unordered_map<std::string, AccountEntry> m_accounts;

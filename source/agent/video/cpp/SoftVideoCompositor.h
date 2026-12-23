@@ -79,7 +79,7 @@ private:
     std::atomic<bool> m_running{false};
     std::mutex m_loopMutex;
     std::condition_variable m_loopCv;
-    std::thread m_renderThread;
+    std::jthread m_renderThread;
 
     mutable std::mutex m_mutex;
     uint32_t m_width = 640;

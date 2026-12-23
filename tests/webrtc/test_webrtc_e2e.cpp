@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -15,6 +16,8 @@
 #include "I420Buffer.h"
 #include "WebRtcTransport.h"
 
+
+using namespace std::chrono_literals;
 using namespace owt_base;
 using namespace owt_webrtc;
 
@@ -149,7 +152,7 @@ TEST(WebRtcE2ETest, FullLoopbackIceDtlsSrtpVideoAndAudio) {
 
     {
         std::unique_lock<std::mutex> lock(mtx);
-        ASSERT_TRUE(cv.wait_for(lock, std::chrono::seconds(10), [&]() {
+        ASSERT_TRUE(cv.wait_for(lock, 10s, [&]() {
             return (readyA && readyB) || !failReason.empty();
         })) << "Timed out waiting for ICE+DTLS-SRTP ready (readyA=" << readyA << ", readyB=" << readyB << ")";
         ASSERT_TRUE(failReason.empty()) << failReason;
@@ -190,28 +193,28 @@ TEST(WebRtcE2ETest, FullLoopbackIceDtlsSrtpVideoAndAudio) {
         vf.additionalInfo.video.width = 320;
         vf.additionalInfo.video.height = 240;
         encoder.onFrame(vf);
-        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        std::this_thread::sleep_for(15ms);
     }
 
-    uint8_t opusData[16] = {0xF8, 0xFF, 0xFE, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13};
+    std::array<uint8_t, 16> opusData{0xF8, 0xFF, 0xFE, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13};
     for (int i = 0; i < 3; ++i) {
         Frame af{};
         af.format = FRAME_FORMAT_OPUS;
-        af.payload = opusData;
-        af.length = sizeof(opusData);
+        af.payload = opusData.data();
+        af.length = static_cast<uint32_t>(opusData.size());
         af.timeStamp = static_cast<uint32_t>(i * 960);
         af.additionalInfo.audio.isRtpPacket = 0;
         outAudio->onFrame(af);
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        std::this_thread::sleep_for(10ms);
     }
 
-    ASSERT_TRUE(decodedWaiter.waitFor(1, std::chrono::seconds(5)));
+    ASSERT_TRUE(decodedWaiter.waitFor(1, 5s));
     EXPECT_EQ(decodedWaiter.width, 320);
     EXPECT_EQ(decodedWaiter.height, 240);
 
-    ASSERT_TRUE(audioWaiter.waitFor(1, std::chrono::seconds(5)));
+    ASSERT_TRUE(audioWaiter.waitFor(1, 5s));
     EXPECT_EQ(audioWaiter.lastFormat, FRAME_FORMAT_OPUS);
-    EXPECT_EQ(audioWaiter.lastLen, sizeof(opusData));
+    EXPECT_EQ(audioWaiter.lastLen, opusData.size());
 
     encoder.degenerateStream(streamId);
     peerB->close();

@@ -5,12 +5,12 @@
 #include "SdpEngine.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <map>
 #include <optional>
 #include <ranges>
-#include <sstream>
 #include <string_view>
 
 namespace owt_webrtc {
@@ -27,9 +27,19 @@ constexpr const char* kExtAbsSendTime =
 std::string toUpper(std::string_view sv)
 {
     std::string s(sv);
-    std::transform(s.begin(), s.end(), s.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    std::ranges::transform(s, s.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
     return s;
+}
+
+template <typename T>
+void appendNumber(std::string& out, T value)
+{
+    std::array<char, 32> buf{};
+    const auto [ptr, ec] = std::to_chars(buf.data(), buf.data() + buf.size(), value);
+    if (ec == std::errc{}) {
+        out.append(buf.data(), static_cast<size_t>(ptr - buf.data()));
+    }
 }
 
 std::string trimCr(std::string_view sv)
@@ -407,100 +417,154 @@ std::optional<SdpSession> SdpEngine::parse(std::string_view sdp)
 
 std::string SdpEngine::serialize(const SdpSession& session)
 {
-    std::ostringstream oss;
-    oss << "v=0\r\n";
-    oss << "o=- " << session.sessionId << " " << session.sessionVersion << " IN IP4 127.0.0.1\r\n";
-    oss << "s=-\r\n";
-    oss << "t=0 0\r\n";
+    std::string out;
+    out.reserve(1024);
+    out += "v=0\r\no=- ";
+    out += session.sessionId;
+    out += ' ';
+    out += session.sessionVersion;
+    out += " IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n";
     if (!session.bundleMids.empty()) {
-        oss << "a=group:BUNDLE";
+        out += "a=group:BUNDLE";
         for (const auto& mid : session.bundleMids) {
-            oss << " " << mid;
+            out += ' ';
+            out += mid;
         }
-        oss << "\r\n";
+        out += "\r\n";
     }
-    oss << "a=extmap-allow-mixed\r\n";
-    oss << "a=msid-semantic: WMS *\r\n";
+    out += "a=extmap-allow-mixed\r\na=msid-semantic: WMS *\r\n";
 
     for (const auto& m : session.media) {
-        const std::string kindStr = (m.kind == MediaKind::Audio) ? "audio" : "video";
-        oss << "m=" << kindStr << " " << m.port << " " << m.protocol;
+        out += "m=";
+        out += (m.kind == MediaKind::Audio) ? "audio" : "video";
+        out += ' ';
+        appendNumber(out, m.port);
+        out += ' ';
+        out += m.protocol;
         for (const auto& c : m.codecs) {
-            oss << " " << c.payloadType;
+            out += ' ';
+            appendNumber(out, c.payloadType);
         }
-        oss << "\r\n";
-        oss << "c=IN IP4 0.0.0.0\r\n";
-        oss << "a=rtcp:9 IN IP4 0.0.0.0\r\n";
+        out += "\r\nc=IN IP4 0.0.0.0\r\na=rtcp:9 IN IP4 0.0.0.0\r\n";
         const std::string& ufrag = !m.iceUfrag.empty() ? m.iceUfrag : session.iceUfrag;
         const std::string& pwd = !m.icePwd.empty() ? m.icePwd : session.icePwd;
         const std::string& fpAlg = !m.fingerprintAlg.empty() ? m.fingerprintAlg : session.fingerprintAlg;
         const std::string& fp = !m.fingerprint.empty() ? m.fingerprint : session.fingerprint;
         const std::string& setup = !m.setup.empty() ? m.setup : session.setup;
         if (!ufrag.empty()) {
-            oss << "a=ice-ufrag:" << ufrag << "\r\n";
+            out += "a=ice-ufrag:";
+            out += ufrag;
+            out += "\r\n";
         }
         if (!pwd.empty()) {
-            oss << "a=ice-pwd:" << pwd << "\r\n";
+            out += "a=ice-pwd:";
+            out += pwd;
+            out += "\r\n";
         }
-        oss << "a=ice-options:trickle\r\n";
+        out += "a=ice-options:trickle\r\n";
         if (!fp.empty()) {
-            oss << "a=fingerprint:" << fpAlg << " " << fp << "\r\n";
+            out += "a=fingerprint:";
+            out += fpAlg;
+            out += ' ';
+            out += fp;
+            out += "\r\n";
         }
-        oss << "a=setup:" << setup << "\r\n";
+        out += "a=setup:";
+        out += setup;
+        out += "\r\n";
         if (!m.mid.empty()) {
-            oss << "a=mid:" << m.mid << "\r\n";
+            out += "a=mid:";
+            out += m.mid;
+            out += "\r\n";
         }
         for (const auto& ext : m.extmaps) {
-            oss << "a=extmap:" << ext.id << " " << ext.uri << "\r\n";
+            out += "a=extmap:";
+            appendNumber(out, ext.id);
+            out += ' ';
+            out += ext.uri;
+            out += "\r\n";
         }
-        oss << "a=" << directionToString(m.direction) << "\r\n";
+        out += "a=";
+        out += directionToString(m.direction);
+        out += "\r\n";
         if (!m.msid.empty()) {
-            oss << "a=msid:" << m.msid << "\r\n";
+            out += "a=msid:";
+            out += m.msid;
+            out += "\r\n";
         }
         if (m.rtcpMux) {
-            oss << "a=rtcp-mux\r\n";
+            out += "a=rtcp-mux\r\n";
         }
         for (const auto& c : m.codecs) {
-            oss << "a=rtpmap:" << c.payloadType << " " << c.name << "/" << c.clockRate;
+            out += "a=rtpmap:";
+            appendNumber(out, c.payloadType);
+            out += ' ';
+            out += c.name;
+            out += '/';
+            appendNumber(out, c.clockRate);
             if (c.channels > 0) {
-                oss << "/" << c.channels;
+                out += '/';
+                appendNumber(out, c.channels);
             }
-            oss << "\r\n";
+            out += "\r\n";
             for (const auto& fb : c.rtcpFb) {
-                oss << "a=rtcp-fb:" << c.payloadType << " " << fb << "\r\n";
+                out += "a=rtcp-fb:";
+                appendNumber(out, c.payloadType);
+                out += ' ';
+                out += fb;
+                out += "\r\n";
             }
             if (!c.fmtp.empty()) {
-                oss << "a=fmtp:" << c.payloadType << " " << c.fmtp << "\r\n";
+                out += "a=fmtp:";
+                appendNumber(out, c.payloadType);
+                out += ' ';
+                out += c.fmtp;
+                out += "\r\n";
             }
         }
         for (const auto& ssrc : m.ssrcs) {
-            const std::string cname = ssrc.cname.empty() ? "owt-server" : ssrc.cname;
-            oss << "a=ssrc:" << ssrc.ssrc << " cname:" << cname << "\r\n";
+            const std::string_view cname = ssrc.cname.empty() ? std::string_view("owt-server") : std::string_view(ssrc.cname);
+            out += "a=ssrc:";
+            appendNumber(out, ssrc.ssrc);
+            out += " cname:";
+            out += cname;
+            out += "\r\n";
             if (!ssrc.msid.empty()) {
-                oss << "a=ssrc:" << ssrc.ssrc << " msid:" << ssrc.msid << "\r\n";
+                out += "a=ssrc:";
+                appendNumber(out, ssrc.ssrc);
+                out += " msid:";
+                out += ssrc.msid;
+                out += "\r\n";
             }
         }
         if (!m.rids.empty()) {
-            const std::string scDir = m.simulcastDirection.empty() ? "recv" : m.simulcastDirection;
+            const std::string_view scDir = m.simulcastDirection.empty() ? std::string_view("recv") : std::string_view(m.simulcastDirection);
             for (const auto& rid : m.rids) {
-                oss << "a=rid:" << rid << " " << scDir << "\r\n";
+                out += "a=rid:";
+                out += rid;
+                out += ' ';
+                out += scDir;
+                out += "\r\n";
             }
-            oss << "a=simulcast:" << scDir << " ";
+            out += "a=simulcast:";
+            out += scDir;
+            out += ' ';
             for (size_t ri = 0; ri < m.rids.size(); ++ri) {
                 if (ri > 0) {
-                    oss << ";";
+                    out += ';';
                 }
-                oss << m.rids[ri];
+                out += m.rids[ri];
             }
-            oss << "\r\n";
+            out += "\r\n";
         }
         for (const auto& cand : m.candidates) {
-            oss << "a=" << cand << "\r\n";
+            out += "a=";
+            out += cand;
+            out += "\r\n";
         }
     }
-    return oss.str();
+    return out;
 }
-
 NegotiatedAnswer SdpEngine::negotiateAnswer(const SdpSession& remoteOffer,
                                             const LocalSdpParams& localParams)
 {

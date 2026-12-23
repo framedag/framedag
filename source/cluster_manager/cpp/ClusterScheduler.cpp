@@ -5,6 +5,7 @@
 #include "ClusterScheduler.h"
 
 #include <algorithm>
+#include <ranges>
 #include <limits>
 
 namespace owt_cluster {
@@ -275,7 +276,7 @@ std::string ClusterScheduler::selectWorker(const std::string& purpose,
             sortedIds.push_back(w->id);
         }
         std::sort(sortedIds.begin(), sortedIds.end());
-        auto it = std::find(sortedIds.begin(), sortedIds.end(), state.roundRobinLast);
+        auto it = std::ranges::find(sortedIds, state.roundRobinLast);
         if (it == sortedIds.end() || std::next(it) == sortedIds.end()) {
             state.roundRobinLast = sortedIds.front();
         } else {
@@ -367,7 +368,7 @@ std::optional<owt::cluster_manager::JoinInfo> ClusterScheduler::schedule(
         const int ttl = reserveTimeMs > 0 ? reserveTimeMs : m_config.scheduleReserveTimeMs;
         m_reservations[taskKey(purpose, task)] = TaskReservation{
             chosenId,
-            std::chrono::steady_clock::now() + std::chrono::milliseconds(ttl)
+            std::chrono::steady_clock::now() + std::chrono::milliseconds{ttl}
         };
     }
 

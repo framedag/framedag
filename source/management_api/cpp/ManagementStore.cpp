@@ -32,7 +32,11 @@ int64_t nowSec()
 
 struct StmtGuard {
     sqlite3_stmt* stmt = nullptr;
-    explicit StmtGuard(sqlite3_stmt* s) : stmt(s) {}
+    explicit StmtGuard(sqlite3_stmt* s) noexcept : stmt(s) {}
+    StmtGuard(const StmtGuard&) = delete;
+    StmtGuard& operator=(const StmtGuard&) = delete;
+    StmtGuard(StmtGuard&&) = delete;
+    StmtGuard& operator=(StmtGuard&&) = delete;
     ~StmtGuard()
     {
         if (stmt) {
@@ -54,15 +58,17 @@ ManagementStore::~ManagementStore()
     close();
 }
 
-std::string ManagementStore::generateId(const std::string& prefix)
+std::string ManagementStore::generateId(std::string_view prefix)
 {
-    return prefix + owt_auth::randomHex(6);
+    std::string out(prefix);
+    out += owt_auth::randomHex(6);
+    return out;
 }
 
-std::vector<std::string> ManagementStore::parseScopes(const std::string& scopesJson)
+std::vector<std::string> ManagementStore::parseScopes(std::string_view scopesJson)
 {
     std::vector<std::string> out;
-    auto parsed = json::parse(scopesJson, nullptr, false);
+    auto parsed = json::parse(scopesJson.begin(), scopesJson.end(), nullptr, false);
     if (!parsed.is_discarded() && parsed.is_array()) {
         for (const auto& item : parsed) {
             if (item.is_string()) {

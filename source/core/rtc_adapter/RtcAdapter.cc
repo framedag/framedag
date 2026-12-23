@@ -8,9 +8,9 @@
 #include <VideoReceiveAdapter.h>
 #include <VideoSendAdapter.h>
 
-#include <map>
 #include <memory>
 #include <mutex>
+#include <unordered_map>
 
 #include <api/environment/environment_factory.h>
 #include <api/field_trials.h>
@@ -125,9 +125,9 @@ private:
     ControllerSendPtr m_transportControllerSend;
 
     std::mutex m_bitrateMutex;
-    std::map<uint32_t, uint32_t> m_sendBitrate;
-    std::map<uint32_t, bool> m_adjustBitrate;
-    std::map<uint32_t, uint32_t> m_allocBitrate;
+    std::unordered_map<uint32_t, uint32_t> m_sendBitrate;
+    std::unordered_map<uint32_t, bool> m_adjustBitrate;
+    std::unordered_map<uint32_t, uint32_t> m_allocBitrate;
     uint32_t m_estimatedBandwidth = 0;
 };
 
@@ -242,39 +242,42 @@ void RtcAdapterImpl::notifyBitrate(uint32_t total_bitrate_bps,
                                    uint32_t ssrc)
 {
     std::scoped_lock guard(m_bitrateMutex);
-    if (!m_sendBitrate.contains(ssrc)) {
+    const auto sendIt = m_sendBitrate.find(ssrc);
+    if (sendIt == m_sendBitrate.end()) {
         return;
     }
-    m_sendBitrate[ssrc] = total_bitrate_bps;
-    m_adjustBitrate[ssrc] = adjustable;
+    sendIt->second = total_bitrate_bps;
+    m_adjustBitrate.insert_or_assign(ssrc, adjustable);
 
     uint64_t total = 0;
-    for (const auto& [k, v] : m_sendBitrate) {
-        (void)k;
-        total += static_cast<uint64_t>(v);
+    for (const auto& [key, bitrate] : m_sendBitrate) {
+        (void)key;
+        total += static_cast<uint64_t>(bitrate);
     }
     if (total >= static_cast<uint64_t>(m_estimatedBandwidth)) {
-        for (const auto& [k, v] : m_sendBitrate) {
-            (void)v;
-            m_allocBitrate[k] = m_estimatedBandwidth;
+        for (const auto& [key, bitrate] : m_sendBitrate) {
+            (void)bitrate;
+            m_allocBitrate.insert_or_assign(key, m_estimatedBandwidth);
         }
     } else {
         uint64_t remaining = static_cast<uint64_t>(m_estimatedBandwidth);
         uint32_t adjustNum = 0;
-        for (const auto& [k, v] : m_sendBitrate) {
-            if (!m_adjustBitrate[k]) {
-                m_allocBitrate[k] = v;
-                remaining = (remaining >= v) ? (remaining - v) : 0;
+        for (const auto& [key, bitrate] : m_sendBitrate) {
+            const auto adjustIt = m_adjustBitrate.find(key);
+            if (adjustIt == m_adjustBitrate.end() || !adjustIt->second) {
+                m_allocBitrate.insert_or_assign(key, bitrate);
+                remaining = (remaining >= bitrate) ? (remaining - bitrate) : 0;
             } else {
                 ++adjustNum;
             }
         }
         if (adjustNum > 0) {
             const uint32_t adjustBitrate = static_cast<uint32_t>(remaining / adjustNum);
-            for (const auto& [k, v] : m_sendBitrate) {
-                (void)v;
-                if (m_adjustBitrate[k]) {
-                    m_allocBitrate[k] = adjustBitrate;
+            for (const auto& [key, bitrate] : m_sendBitrate) {
+                (void)bitrate;
+                const auto adjustIt = m_adjustBitrate.find(key);
+                if (adjustIt != m_adjustBitrate.end() && adjustIt->second) {
+                    m_allocBitrate.insert_or_assign(key, adjustBitrate);
                 }
             }
         }

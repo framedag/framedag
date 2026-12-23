@@ -237,7 +237,7 @@ public:
 private:
     struct StreamListener {
         std::unique_ptr<grpc::ClientContext> ctx;
-        std::thread thread;
+        std::jthread thread;
     };
 
     [[nodiscard]] std::shared_ptr<grpc::Channel> getOrCreateChannel(const std::string& endpoint);

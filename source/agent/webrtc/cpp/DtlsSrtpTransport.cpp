@@ -9,9 +9,8 @@
 #include <cctype>
 #include <chrono>
 #include <cstring>
-#include <iomanip>
 #include <mutex>
-#include <sstream>
+#include <string_view>
 #include <vector>
 
 #include <boost/asio/post.hpp>
@@ -28,6 +27,26 @@ namespace {
 
 std::once_flag g_srtpInitOnce;
 
+struct X509Deleter {
+    void operator()(X509* cert) const noexcept
+    {
+        if (cert) {
+            X509_free(cert);
+        }
+    }
+};
+using X509Ptr = std::unique_ptr<X509, X509Deleter>;
+
+struct PkeyDeleter {
+    void operator()(EVP_PKEY* pkey) const noexcept
+    {
+        if (pkey) {
+            EVP_PKEY_free(pkey);
+        }
+    }
+};
+using PkeyPtr = std::unique_ptr<EVP_PKEY, PkeyDeleter>;
+
 void ensureSrtpInit()
 {
     std::call_once(g_srtpInitOnce, []() {
@@ -35,7 +54,7 @@ void ensureSrtpInit()
     });
 }
 
-std::string normalizeFingerprint(const std::string& fp)
+std::string normalizeFingerprint(std::string_view fp)
 {
     std::string out;
     out.reserve(fp.size());
@@ -52,20 +71,22 @@ std::string computeCertSha256(const X509* cert)
     if (!cert) {
         return {};
     }
-    unsigned char digest[EVP_MAX_MD_SIZE];
+    std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
     unsigned int digestLen = 0;
-    if (X509_digest(cert, EVP_sha256(), digest, &digestLen) != 1 || digestLen == 0) {
+    if (X509_digest(cert, EVP_sha256(), digest.data(), &digestLen) != 1 || digestLen == 0) {
         return {};
     }
-    std::ostringstream oss;
-    oss << std::uppercase << std::hex << std::setfill('0');
+    constexpr char kHexDigits[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(static_cast<size_t>(digestLen) * 3 - 1);
     for (unsigned int i = 0; i < digestLen; ++i) {
         if (i > 0) {
-            oss << ':';
+            out.push_back(':');
         }
-        oss << std::setw(2) << static_cast<unsigned int>(digest[i]);
+        out.push_back(kHexDigits[digest[i] >> 4]);
+        out.push_back(kHexDigits[digest[i] & 0x0F]);
     }
-    return oss.str();
+    return out;
 }
 
 int verifyAlwaysOk(int /*preverifyOk*/, X509_STORE_CTX* /*ctx*/)
@@ -80,14 +101,14 @@ std::string lastOpenSslError()
     if (err == 0) {
         return "unknown OpenSSL error";
     }
-    char buf[256] = {};
-    ERR_error_string_n(err, buf, sizeof(buf));
-    return std::string(buf);
+    std::array<char, 256> buf{};
+    ERR_error_string_n(err, buf.data(), buf.size());
+    return std::string(buf.data());
 }
 
 } // namespace
 
-DtlsCertificate::DtlsCertificate(X509* cert, EVP_PKEY* pkey, std::string fingerprint)
+DtlsCertificate::DtlsCertificate(PrivateCtorTag, X509* cert, EVP_PKEY* pkey, std::string fingerprint)
     : m_cert(cert)
     , m_pkey(pkey)
     , m_fingerprint(std::move(fingerprint))
@@ -106,37 +127,35 @@ DtlsCertificate::~DtlsCertificate()
 
 std::shared_ptr<DtlsCertificate> DtlsCertificate::generate()
 {
-    EVP_PKEY* pkey = EVP_EC_gen("P-256");
+    PkeyPtr pkey(EVP_EC_gen("P-256"));
     if (!pkey) {
         return nullptr;
     }
 
-    X509* x509 = X509_new();
+    X509Ptr x509(X509_new());
     if (!x509) {
-        EVP_PKEY_free(pkey);
         return nullptr;
     }
 
-    X509_set_version(x509, 2);
-    ASN1_INTEGER_set(X509_get_serialNumber(x509), 1);
-    X509_gmtime_adj(X509_get_notBefore(x509), -60);
-    X509_gmtime_adj(X509_get_notAfter(x509), 60L * 60L * 24L * 365L);
+    X509_set_version(x509.get(), 2);
+    ASN1_INTEGER_set(X509_get_serialNumber(x509.get()), 1);
+    X509_gmtime_adj(X509_get_notBefore(x509.get()), -60);
+    X509_gmtime_adj(X509_get_notAfter(x509.get()), 60L * 60L * 24L * 365L);
 
-    X509_set_pubkey(x509, pkey);
-    X509_NAME* name = X509_get_subject_name(x509);
+    X509_set_pubkey(x509.get(), pkey.get());
+    X509_NAME* name = X509_get_subject_name(x509.get());
     X509_NAME_add_entry_by_txt(
         name, "CN", MBSTRING_ASC,
         reinterpret_cast<const unsigned char*>("owt-webrtc-cpp20"), -1, -1, 0);
-    X509_set_issuer_name(x509, name);
+    X509_set_issuer_name(x509.get(), name);
 
-    if (X509_sign(x509, pkey, EVP_sha256()) == 0) {
-        X509_free(x509);
-        EVP_PKEY_free(pkey);
+    if (X509_sign(x509.get(), pkey.get(), EVP_sha256()) == 0) {
         return nullptr;
     }
 
-    std::string fp = computeCertSha256(x509);
-    return std::shared_ptr<DtlsCertificate>(new DtlsCertificate(x509, pkey, std::move(fp)));
+    std::string fp = computeCertSha256(x509.get());
+    return std::make_shared<DtlsCertificate>(
+        PrivateCtorTag{}, x509.release(), pkey.release(), std::move(fp));
 }
 
 std::shared_ptr<DtlsCertificate> DtlsCertificate::sharedDefault()
@@ -481,7 +500,7 @@ void DtlsSrtpTransport::scheduleTimeoutLocked()
     if (!m_timer) {
         m_timer = std::make_shared<boost::asio::steady_timer>(m_ioService->service());
     }
-    m_timer->expires_after(std::chrono::milliseconds(delayMs));
+    m_timer->expires_after(std::chrono::milliseconds{delayMs});
     auto timer = m_timer;
     timer->async_wait([this](const boost::system::error_code& waitEc) {
         if (!waitEc && m_alive.load(std::memory_order_acquire)) {

@@ -8,8 +8,8 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <ranges>
-#include <sstream>
 #include <vector>
 
 #include <openssl/bio.h>
@@ -336,9 +336,9 @@ Ed25519KeyPair Ed25519KeyPair::loadOrGenerate(const std::string& path)
         if (std::filesystem::exists(path, ec) && !ec) {
             std::ifstream ifs(path);
             if (ifs) {
-                std::ostringstream oss;
-                oss << ifs.rdbuf();
-                if (auto loaded = fromPrivatePem(oss.str())) {
+                const std::string pem{std::istreambuf_iterator<char>(ifs),
+                            std::istreambuf_iterator<char>()};
+                if (auto loaded = fromPrivatePem(pem)) {
                     return *loaded;
                 }
             }

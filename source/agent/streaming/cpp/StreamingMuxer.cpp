@@ -5,9 +5,14 @@
 #include "StreamingMuxer.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstring>
 #include <filesystem>
+#include <ranges>
+#include <string_view>
+
+#include "FFmpegUtils.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -48,14 +53,15 @@ AVCodecID toCodecId(owt_base::FrameFormat fmt)
     }
 }
 
-std::string toLower(std::string s)
+std::string toLower(std::string_view s)
 {
-    std::transform(s.begin(), s.end(), s.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return s;
+    std::string out(s);
+    std::ranges::transform(out, out.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return out;
 }
 
-std::string inferMuxerFormat(const std::string& url, const std::string& overrideFmt)
+std::string inferMuxerFormat(std::string_view url, std::string_view overrideFmt)
 {
     if (!overrideFmt.empty()) {
         std::string f = toLower(overrideFmt);
@@ -149,8 +155,8 @@ std::vector<uint8_t> extractParameterSetsAnnexB(owt_base::FrameFormat fmt,
             isParam = (t == 32 || t == 33 || t == 34);
         }
         if (isParam) {
-            static const uint8_t kStartCode[4] = {0, 0, 0, 1};
-            out.insert(out.end(), kStartCode, kStartCode + 4);
+            static constexpr std::array<uint8_t, 4> kStartCode{0, 0, 0, 1};
+            out.insert(out.end(), kStartCode.begin(), kStartCode.end());
             out.insert(out.end(), data.begin() + static_cast<ptrdiff_t>(nal.offset),
                        data.begin() + static_cast<ptrdiff_t>(nal.offset + nal.size));
         }
@@ -305,6 +311,19 @@ bool StreamingMuxer::ensureHeaderWrittenLocked()
         return false;
     }
 
+    auto fail = [this]() {
+        if (m_fmtCtx) {
+            if (!(m_fmtCtx->oformat->flags & AVFMT_NOFILE) && m_fmtCtx->pb) {
+                avio_closep(&m_fmtCtx->pb);
+            }
+            avformat_free_context(m_fmtCtx);
+            m_fmtCtx = nullptr;
+        }
+        m_videoStream = nullptr;
+        m_audioStream = nullptr;
+        return false;
+    };
+
     int ret = avformat_alloc_output_context2(
         &m_fmtCtx, nullptr, m_resolvedFormat.c_str(), m_config.url.c_str());
     if (ret < 0 || !m_fmtCtx) {
@@ -316,7 +335,7 @@ bool StreamingMuxer::ensureHeaderWrittenLocked()
     if (m_hasVideoSpec) {
         m_videoStream = avformat_new_stream(m_fmtCtx, nullptr);
         if (!m_videoStream) {
-            return false;
+            return fail();
         }
         auto* cp = m_videoStream->codecpar;
         cp->codec_type = AVMEDIA_TYPE_VIDEO;
@@ -349,7 +368,7 @@ bool StreamingMuxer::ensureHeaderWrittenLocked()
     if (m_hasAudioSpec) {
         m_audioStream = avformat_new_stream(m_fmtCtx, nullptr);
         if (!m_audioStream) {
-            return false;
+            return fail();
         }
         auto* cp = m_audioStream->codecpar;
         cp->codec_type = AVMEDIA_TYPE_AUDIO;
@@ -367,42 +386,32 @@ bool StreamingMuxer::ensureHeaderWrittenLocked()
     if (!(m_fmtCtx->oformat->flags & AVFMT_NOFILE)) {
         ret = avio_open(&m_fmtCtx->pb, m_config.url.c_str(), AVIO_FLAG_WRITE);
         if (ret < 0) {
-            char errbuf[256] = {};
-            av_strerror(ret, errbuf, sizeof(errbuf));
-            ELOG_ERROR("avio_open failed for %s: %s", m_config.url.c_str(), errbuf);
-            avformat_free_context(m_fmtCtx);
-            m_fmtCtx = nullptr;
-            return false;
+            ELOG_ERROR("avio_open failed for %s: %s",
+                       m_config.url.c_str(), owt_base::ffmpegErrorString(ret).c_str());
+            return fail();
         }
     }
 
-    AVDictionary* opts = nullptr;
+    owt_base::AVDictionaryHandle opts;
     if (m_resolvedFormat == "mp4") {
-        av_dict_set(&opts, "movflags", "frag_keyframe+empty_moov+default_base_moof", 0);
+        av_dict_set(opts.out(), "movflags", "frag_keyframe+empty_moov+default_base_moof", 0);
     } else if (m_resolvedFormat == "hls") {
-        av_dict_set_int(&opts, "hls_time", std::max(1, m_config.hlsTime), 0);
-        av_dict_set_int(&opts, "hls_list_size", std::max(0, m_config.hlsListSize), 0);
+        av_dict_set_int(opts.out(), "hls_time", std::max(1, m_config.hlsTime), 0);
+        av_dict_set_int(opts.out(), "hls_list_size", std::max(0, m_config.hlsListSize), 0);
         std::filesystem::path p(m_config.url);
         if (p.extension() == ".m3u8") {
             const std::string segPattern =
                 (p.parent_path() / (p.stem().string() + "_%03d.ts")).string();
-            av_dict_set(&opts, "hls_segment_filename", segPattern.c_str(), 0);
+            av_dict_set(opts.out(), "hls_segment_filename", segPattern.c_str(), 0);
         }
     }
 
-    ret = avformat_write_header(m_fmtCtx, &opts);
-    av_dict_free(&opts);
+    ret = avformat_write_header(m_fmtCtx, opts.out());
     if (ret < 0) {
-        char errbuf[256] = {};
-        av_strerror(ret, errbuf, sizeof(errbuf));
         ELOG_ERROR("avformat_write_header failed for %s (%s): %s",
-                   m_config.url.c_str(), m_resolvedFormat.c_str(), errbuf);
-        if (!(m_fmtCtx->oformat->flags & AVFMT_NOFILE) && m_fmtCtx->pb) {
-            avio_closep(&m_fmtCtx->pb);
-        }
-        avformat_free_context(m_fmtCtx);
-        m_fmtCtx = nullptr;
-        return false;
+                   m_config.url.c_str(), m_resolvedFormat.c_str(),
+                   owt_base::ffmpegErrorString(ret).c_str());
+        return fail();
     }
 
     m_headerWritten = true;
@@ -427,12 +436,11 @@ bool StreamingMuxer::writePacketLocked(const PendingFrame& pf)
         return false;
     }
 
-    AVPacket* pkt = av_packet_alloc();
+    owt_base::AVPacketPtr pkt(av_packet_alloc());
     if (!pkt) {
         return false;
     }
-    if (av_new_packet(pkt, static_cast<int>(pf.data.size())) < 0) {
-        av_packet_free(&pkt);
+    if (av_new_packet(pkt.get(), static_cast<int>(pf.data.size())) < 0) {
         return false;
     }
     std::memcpy(pkt->data, pf.data.data(), pf.data.size());
@@ -473,8 +481,7 @@ bool StreamingMuxer::writePacketLocked(const PendingFrame& pf)
         pkt->flags |= AV_PKT_FLAG_KEY;
     }
 
-    const int ret = av_interleaved_write_frame(m_fmtCtx, pkt);
-    av_packet_free(&pkt);
+    const int ret = av_interleaved_write_frame(m_fmtCtx, pkt.get());
     if (ret < 0) {
         return false;
     }

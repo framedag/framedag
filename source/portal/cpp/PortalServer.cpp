@@ -31,6 +31,8 @@ namespace owt_portal {
 
 DEFINE_LOGGER(PortalServer, "owt.PortalServer");
 
+using namespace std::chrono_literals;
+
 namespace {
 
 namespace beast = boost::beast;
@@ -297,7 +299,7 @@ private:
         auto ch = m_owner->getOrCreateChannel(confEndpoint);
         std::weak_ptr<WsSession> weakSelf = shared_from_this();
 
-        std::thread t([weakSelf, ch, participantId, rawCtx] {
+        std::jthread t([weakSelf, ch, participantId, rawCtx] {
             auto stub = owt::conference_agent::ConferenceAgent::NewStub(ch);
             owt::IdRequest req;
             req.set_id(participantId);
@@ -336,7 +338,7 @@ private:
 
     void stopNotificationThread()
     {
-        std::thread toJoin;
+        std::jthread toJoin;
         {
             std::scoped_lock lock(m_stateMutex);
             if (m_notifyCtx) {
@@ -470,7 +472,7 @@ private:
 
         const std::string pid = m_owner->nextParticipantId();
         startNotificationThread(confEp, pid);
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::this_thread::sleep_for(20ms);
 
         auto stub = m_owner->conferenceStub(confEp);
         grpc::ClientContext ctx;
@@ -541,7 +543,7 @@ private:
         }
 
         startNotificationThread(rec->confEndpoint, pid);
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::this_thread::sleep_for(20ms);
 
         auto stub = m_owner->conferenceStub(rec->confEndpoint);
         grpc::ClientContext ctx;
@@ -873,7 +875,7 @@ private:
     std::string m_role;
     std::string m_confEndpoint;
     std::unique_ptr<grpc::ClientContext> m_notifyCtx;
-    std::thread m_notifyThread;
+    std::jthread m_notifyThread;
 
     PortalServer* m_owner;
 };
@@ -1141,7 +1143,7 @@ bool PortalServer::start()
     }
 
     doAccept();
-    m_ioThread = std::thread([this] { m_ioc.run(); });
+    m_ioThread = std::jthread([this] { m_ioc.run(); });
     ELOG_INFO("PortalServer listening on %s://%s:%u",
               m_sslCtx ? "wss" : "ws",
               m_config.wsIp.c_str(), listeningPort());

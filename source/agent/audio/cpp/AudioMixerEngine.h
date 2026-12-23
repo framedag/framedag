@@ -128,7 +128,7 @@ private:
     std::atomic<bool> m_running{false};
     std::mutex m_loopMutex;
     std::condition_variable m_loopCv;
-    std::thread m_mixerThread;
+    std::jthread m_mixerThread;
 
     std::mutex m_mutex;
     std::unordered_map<std::string, std::shared_ptr<AudioInputNode>> m_inputs;

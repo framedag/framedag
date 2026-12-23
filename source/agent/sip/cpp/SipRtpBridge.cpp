@@ -7,6 +7,7 @@
 #include <array>
 #include <cstring>
 #include <poll.h>
+#include <span>
 
 #include <Metrics.h>
 
@@ -95,10 +96,11 @@ bool SipRtpBridge::bind()
     }
 }
 
-void SipRtpBridge::setRemote(const std::string& remoteIp, uint16_t audioPort, uint16_t videoPort)
+void SipRtpBridge::setRemote(std::string_view remoteIp, uint16_t audioPort, uint16_t videoPort)
 {
+    const std::string remoteIpStr(remoteIp);
     try {
-        const auto addr = boost::asio::ip::make_address(remoteIp);
+        const auto addr = boost::asio::ip::make_address(remoteIpStr);
         if (audioPort > 0) {
             m_remoteAudioEp = boost::asio::ip::udp::endpoint(addr, audioPort);
             m_hasRemoteAudio.store(true, std::memory_order_release);
@@ -108,7 +110,7 @@ void SipRtpBridge::setRemote(const std::string& remoteIp, uint16_t audioPort, ui
             m_hasRemoteVideo.store(true, std::memory_order_release);
         }
     } catch (const std::exception& ex) {
-        ELOG_ERROR("Invalid remote RTP endpoint %s: %s", remoteIp.c_str(), ex.what());
+        ELOG_ERROR("Invalid remote RTP endpoint %s: %s", remoteIpStr.c_str(), ex.what());
     }
 }
 
@@ -118,10 +120,10 @@ void SipRtpBridge::start()
         return;
     }
     if (m_audioSock.is_open()) {
-        m_audioRxThread = std::thread([this] { receiveLoop(m_audioSock, false); });
+        m_audioRxThread = std::jthread([this] { receiveLoop(m_audioSock, false); });
     }
     if (m_videoSock.is_open()) {
-        m_videoRxThread = std::thread([this] { receiveLoop(m_videoSock, true); });
+        m_videoRxThread = std::jthread([this] { receiveLoop(m_videoSock, true); });
     }
 }
 
@@ -155,16 +157,19 @@ void SipRtpBridge::sendRtpPacket(boost::asio::ip::udp::socket& sock,
     if (!sock.is_open() || payload.empty()) {
         return;
     }
-    std::vector<uint8_t> pkt(12 + payload.size());
-    pkt[0] = 0x80; // V=2
-    pkt[1] = static_cast<uint8_t>((marker ? 0x80 : 0x00) | (pt & 0x7F));
-    writeU16Be(pkt.data() + 2, seq++);
-    writeU32Be(pkt.data() + 4, ts);
-    writeU32Be(pkt.data() + 8, ssrc);
-    std::memcpy(pkt.data() + 12, payload.data(), payload.size());
+    std::array<uint8_t, 12> header{};
+    header[0] = 0x80; // V=2
+    header[1] = static_cast<uint8_t>((marker ? 0x80 : 0x00) | (pt & 0x7F));
+    writeU16Be(header.data() + 2, seq++);
+    writeU32Be(header.data() + 4, ts);
+    writeU32Be(header.data() + 8, ssrc);
 
+    const std::array<boost::asio::const_buffer, 2> buffers{
+        boost::asio::buffer(header),
+        boost::asio::buffer(payload.data(), payload.size()),
+    };
     boost::system::error_code ec;
-    sock.send_to(boost::asio::buffer(pkt), dst, 0, ec);
+    sock.send_to(buffers, dst, 0, ec);
     if (!ec) {
         m_packetsOut.fetch_add(1, std::memory_order_relaxed);
         owt_base::MetricsRegistry::instance().incrementCounter(
@@ -203,12 +208,13 @@ void SipRtpBridge::onFrame(const owt_base::Frame& frame)
             while (offset < frame.length) {
                 const size_t chunk = std::min(kMaxRtpPayload - 2, frame.length - offset);
                 const bool last = (offset + chunk >= frame.length);
-                std::vector<uint8_t> fu(2 + chunk);
+                std::array<uint8_t, 2 + kMaxRtpPayload> fu{};
                 fu[0] = static_cast<uint8_t>(nri | 28); // FU-A
                 fu[1] = static_cast<uint8_t>((first ? 0x80 : 0x00) | (last ? 0x40 : 0x00) | nalType);
                 std::memcpy(fu.data() + 2, frame.payload + offset, chunk);
                 sendRtpPacket(m_videoSock, m_remoteVideoEp, pt, m_videoSeq,
-                              frame.timeStamp, m_videoSsrc, last, fu);
+                              frame.timeStamp, m_videoSsrc, last,
+                              std::span<const uint8_t>(fu.data(), 2 + chunk));
                 offset += chunk;
                 first = false;
             }

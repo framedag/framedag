@@ -4,6 +4,7 @@
 
 #include "Crypto.h"
 
+#include <array>
 #include <cctype>
 #include <stdexcept>
 
@@ -168,23 +169,23 @@ std::string randomBase64Url(size_t byteCount)
 
 std::string sha256Hex(std::string_view input)
 {
-    uint8_t digest[SHA256_DIGEST_LENGTH];
-    SHA256(reinterpret_cast<const unsigned char*>(input.data()), input.size(), digest);
-    return bytesToHex(digest, SHA256_DIGEST_LENGTH);
+    std::array<uint8_t, SHA256_DIGEST_LENGTH> digest{};
+    SHA256(reinterpret_cast<const unsigned char*>(input.data()), input.size(), digest.data());
+    return bytesToHex(digest.data(), digest.size());
 }
 
 std::string hmacSha256Raw(std::string_view key, std::string_view message)
 {
-    unsigned char digest[EVP_MAX_MD_SIZE];
+    std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
     unsigned int len = 0;
     HMAC(EVP_sha256(),
          key.data(),
          static_cast<int>(key.size()),
          reinterpret_cast<const unsigned char*>(message.data()),
          message.size(),
-         digest,
+         digest.data(),
          &len);
-    return std::string(reinterpret_cast<const char*>(digest), len);
+    return std::string(reinterpret_cast<const char*>(digest.data()), len);
 }
 
 bool constantTimeEquals(std::string_view a, std::string_view b)

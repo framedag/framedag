@@ -66,7 +66,7 @@ void SoftVideoCompositor::start()
     if (m_running.exchange(true, std::memory_order_acq_rel)) {
         return;
     }
-    m_renderThread = std::thread(&SoftVideoCompositor::renderLoop, this);
+    m_renderThread = std::jthread(&SoftVideoCompositor::renderLoop, this);
 }
 
 void SoftVideoCompositor::stop()
@@ -260,7 +260,7 @@ void SoftVideoCompositor::renderLoop()
             std::scoped_lock lock(m_mutex);
             fps = std::max<uint32_t>(1, m_fps);
         }
-        const auto interval = std::chrono::microseconds(1000000 / fps);
+        const auto interval = std::chrono::microseconds{1'000'000 / fps};
         const auto nextTick = std::chrono::steady_clock::now() + interval;
 
         const uint32_t ts = m_timestamp90k;

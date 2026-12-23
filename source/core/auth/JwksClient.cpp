@@ -6,7 +6,7 @@
 
 #include <cctype>
 #include <fstream>
-#include <sstream>
+#include <iterator>
 
 #include <boost/asio/connect.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -117,9 +117,9 @@ HttpJsonResult performHttpRequest(const std::string& url,
             result.error = "failed to open file: " + parsed->target;
             return result;
         }
-        std::ostringstream oss;
-        oss << ifs.rdbuf();
-        auto json = nlohmann::json::parse(oss.str(), nullptr, false);
+        const std::string content{std::istreambuf_iterator<char>(ifs),
+                                  std::istreambuf_iterator<char>()};
+        auto json = nlohmann::json::parse(content, nullptr, false);
         if (json.is_discarded()) {
             result.error = "invalid JSON in file: " + parsed->target;
             return result;
@@ -153,7 +153,7 @@ HttpJsonResult performHttpRequest(const std::string& url,
 
         beast::flat_buffer buffer;
         http::response<http::string_body> res;
-        const auto timeout = std::chrono::milliseconds(timeoutMs > 0 ? timeoutMs : 4000);
+        const auto timeout = std::chrono::milliseconds{timeoutMs > 0 ? timeoutMs : 4000};
 
         if (parsed->scheme == "https") {
             ssl::context sslCtx(ssl::context::tls_client);

@@ -6,7 +6,6 @@
 
 #include <chrono>
 #include <condition_variable>
-#include <sstream>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -26,6 +25,25 @@ using json = nlohmann::json;
 namespace {
 
 using namespace std::chrono_literals;
+
+template <typename Fn>
+void forEachLine(std::string_view text, Fn&& fn)
+{
+    size_t pos = 0;
+    while (pos < text.size()) {
+        const size_t nl = text.find('\n', pos);
+        const size_t end = nl == std::string_view::npos ? text.size() : nl;
+        std::string_view line = text.substr(pos, end - pos);
+        if (!line.empty() && line.back() == '\r') {
+            line.remove_suffix(1);
+        }
+        fn(line);
+        if (nl == std::string_view::npos) {
+            break;
+        }
+        pos = nl + 1;
+    }
+}
 
 std::string stripQuery(std::string_view target, std::string& queryOut)
 {
@@ -65,11 +83,8 @@ struct ParsedOfferMedia {
 ParsedOfferMedia parseOfferMedia(std::string_view sdp)
 {
     ParsedOfferMedia out;
-    std::istringstream iss{std::string(sdp)};
-    std::string line;
-    std::string curKind;
-    while (std::getline(iss, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
+    std::string_view curKind;
+    forEachLine(sdp, [&](std::string_view line) {
         if (line.starts_with("m=audio")) {
             out.hasAudio = true;
             curKind = "audio";
@@ -77,11 +92,11 @@ ParsedOfferMedia parseOfferMedia(std::string_view sdp)
             out.hasVideo = true;
             curKind = "video";
         } else if (line.starts_with("a=mid:")) {
-            const std::string mid = line.substr(6);
+            const std::string mid(line.substr(6));
             if (curKind == "audio") out.audioMid = mid;
             else if (curKind == "video") out.videoMid = mid;
         }
-    }
+    });
     if (!out.hasAudio && !out.hasVideo) {
         out.hasVideo = true;
     }
@@ -107,11 +122,11 @@ struct AnswerWaiter {
     bool done = false;
     std::string sdp;
     grpc::ClientContext ctx;
-    std::thread thread;
+    std::jthread thread;
 
     void start(std::shared_ptr<grpc::Channel> ch, const std::string& participantId)
     {
-        thread = std::thread([this, ch = std::move(ch), participantId] {
+        thread = std::jthread([this, ch = std::move(ch), participantId] {
             auto stub = owt::conference_agent::ConferenceAgent::NewStub(ch);
             owt::IdRequest req;
             req.set_id(participantId);
@@ -579,16 +594,13 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePatchResource(const HttpReq
     }
 
     auto stub = m_server->conferenceStub(resource.confEndpoint);
-    std::istringstream iss(req.body());
-    std::string line;
     std::string currentMid = "0";
     int currentMlineIdx = -1;
-    while (std::getline(iss, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
+    forEachLine(req.body(), [&](std::string_view line) {
         if (line.starts_with("m=")) {
             ++currentMlineIdx;
         } else if (line.starts_with("a=mid:")) {
-            currentMid = line.substr(6);
+            currentMid.assign(line.substr(6));
         } else if (line.starts_with("a=candidate:")) {
             grpc::ClientContext ctx;
             owt::conference_agent::SignalingRequest sreq;
@@ -598,7 +610,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePatchResource(const HttpReq
             auto* cand = sig->mutable_candidate();
             cand->set_sdpmid(currentMid);
             cand->set_sdpmlineindex(std::to_string(std::max(0, currentMlineIdx)));
-            cand->set_candidate(line.substr(2));
+            cand->set_candidate(std::string(line.substr(2)));
             owt::SimpleReply srep;
             stub->OnSessionSignaling(&ctx, sreq, &srep);
         } else if (line == "a=end-of-candidates") {
@@ -614,7 +626,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePatchResource(const HttpReq
             owt::SimpleReply srep;
             stub->OnSessionSignaling(&ctx, sreq, &srep);
         }
-    }
+    });
 
     HttpResponse res{http::status::no_content, req.version()};
     applyCorsHeaders(res);

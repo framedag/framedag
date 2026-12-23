@@ -7,12 +7,16 @@
 #include <chrono>
 #include <vector>
 
+#include "FFmpegUtils.h"
+
 extern "C" {
 #include <libavutil/mathematics.h>
 #include <libavutil/opt.h>
 }
 
 namespace owt_streaming {
+
+using namespace std::chrono_literals;
 
 DEFINE_LOGGER(StreamingDemuxer, "owt.StreamingDemuxer");
 
@@ -59,26 +63,23 @@ bool StreamingDemuxer::start()
         return false;
     }
 
-    AVDictionary* opts = nullptr;
+    owt_base::AVDictionaryHandle opts;
     if (m_config.url.starts_with("rtsp://") && !m_config.transportProtocol.empty()) {
-        av_dict_set(&opts, "rtsp_transport", m_config.transportProtocol.c_str(), 0);
+        av_dict_set(opts.out(), "rtsp_transport", m_config.transportProtocol.c_str(), 0);
     }
 
-    int ret = avformat_open_input(&m_fmtCtx, m_config.url.c_str(), nullptr, &opts);
-    av_dict_free(&opts);
+    int ret = avformat_open_input(&m_fmtCtx, m_config.url.c_str(), nullptr, opts.out());
     if (ret < 0 || !m_fmtCtx) {
-        char errbuf[256] = {};
-        av_strerror(ret, errbuf, sizeof(errbuf));
-        ELOG_ERROR("Failed to open input %s: %s", m_config.url.c_str(), errbuf);
+        ELOG_ERROR("Failed to open input %s: %s",
+                   m_config.url.c_str(), owt_base::ffmpegErrorString(ret).c_str());
         cleanup();
         return false;
     }
 
     ret = avformat_find_stream_info(m_fmtCtx, nullptr);
     if (ret < 0) {
-        char errbuf[256] = {};
-        av_strerror(ret, errbuf, sizeof(errbuf));
-        ELOG_ERROR("avformat_find_stream_info failed for %s: %s", m_config.url.c_str(), errbuf);
+        ELOG_ERROR("avformat_find_stream_info failed for %s: %s",
+                   m_config.url.c_str(), owt_base::ffmpegErrorString(ret).c_str());
         cleanup();
         return false;
     }
@@ -149,7 +150,7 @@ bool StreamingDemuxer::start()
     m_packetsRead.store(0, std::memory_order_release);
     m_seenVideoKeyframe = false;
     m_running.store(true, std::memory_order_release);
-    m_thread = std::thread([this] { demuxLoop(); });
+    m_thread = std::jthread([this] { demuxLoop(); });
     return true;
 }
 
@@ -179,24 +180,22 @@ void StreamingDemuxer::cleanup()
 
 void StreamingDemuxer::demuxLoop()
 {
-    AVPacket* pkt = av_packet_alloc();
-    AVPacket* filtPkt = av_packet_alloc();
+    owt_base::AVPacketPtr pkt(av_packet_alloc());
+    owt_base::AVPacketPtr filtPkt(av_packet_alloc());
     if (!pkt || !filtPkt) {
-        av_packet_free(&pkt);
-        av_packet_free(&filtPkt);
         m_running.store(false, std::memory_order_release);
         return;
     }
 
     const bool isLocalFile = (m_config.url.find("://") == std::string::npos);
     while (m_running.load(std::memory_order_acquire)) {
-        const int ret = av_read_frame(m_fmtCtx, pkt);
+        const int ret = av_read_frame(m_fmtCtx, pkt.get());
         if (ret < 0) {
             if (ret == AVERROR_EOF) {
                 break;
             }
             if (ret == AVERROR(EAGAIN)) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                std::this_thread::sleep_for(5ms);
                 continue;
             }
             break;
@@ -208,32 +207,30 @@ void StreamingDemuxer::demuxLoop()
                  m_videoFormat == owt_base::FRAME_FORMAT_H265) &&
                 !m_seenVideoKeyframe) {
                 if ((pkt->flags & AV_PKT_FLAG_KEY) == 0) {
-                    av_packet_unref(pkt);
+                    av_packet_unref(pkt.get());
                     continue;
                 }
                 m_seenVideoKeyframe = true;
             }
             if (isLocalFile) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                std::this_thread::sleep_for(20ms);
             }
             if (m_videoBsf) {
-                if (av_bsf_send_packet(m_videoBsf, pkt) >= 0) {
-                    while (av_bsf_receive_packet(m_videoBsf, filtPkt) >= 0) {
-                        emitVideoPacket(filtPkt, st);
-                        av_packet_unref(filtPkt);
+                if (av_bsf_send_packet(m_videoBsf, pkt.get()) >= 0) {
+                    while (av_bsf_receive_packet(m_videoBsf, filtPkt.get()) >= 0) {
+                        emitVideoPacket(filtPkt.get(), st);
+                        av_packet_unref(filtPkt.get());
                     }
                 }
             } else {
-                emitVideoPacket(pkt, st);
+                emitVideoPacket(pkt.get(), st);
             }
         } else if (pkt->stream_index == m_audioStreamIdx) {
-            emitAudioPacket(pkt, m_fmtCtx->streams[m_audioStreamIdx]);
+            emitAudioPacket(pkt.get(), m_fmtCtx->streams[m_audioStreamIdx]);
         }
-        av_packet_unref(pkt);
+        av_packet_unref(pkt.get());
     }
 
-    av_packet_free(&pkt);
-    av_packet_free(&filtPkt);
     m_running.store(false, std::memory_order_release);
 }
 

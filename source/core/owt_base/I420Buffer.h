@@ -21,12 +21,34 @@ class I420Buffer final {
 public:
     static constexpr int kMaxDimension = 16384;
 
+    struct PrivateCtorTag {
+    private:
+        PrivateCtorTag() = default;
+        friend class I420Buffer;
+    };
+
     [[nodiscard]] static std::shared_ptr<I420Buffer> Create(int width, int height)
     {
         if (width <= 0 || height <= 0 || width > kMaxDimension || height > kMaxDimension) {
             return nullptr;
         }
-        return std::shared_ptr<I420Buffer>(new I420Buffer(width, height));
+        return std::make_shared<I420Buffer>(PrivateCtorTag{}, width, height);
+    }
+
+    I420Buffer(PrivateCtorTag, int width, int height)
+        : m_width(width)
+        , m_height(height)
+        , m_strideY(alignUp(width, 32))
+        , m_strideU(alignUp((width + 1) / 2, 32))
+        , m_strideV(alignUp((width + 1) / 2, 32))
+    {
+        const size_t sizeY = static_cast<size_t>(m_strideY) * static_cast<size_t>(m_height);
+        const int chromaH = (m_height + 1) / 2;
+        const size_t sizeU = static_cast<size_t>(m_strideU) * static_cast<size_t>(chromaH);
+        const size_t sizeV = static_cast<size_t>(m_strideV) * static_cast<size_t>(chromaH);
+        m_offsetU = sizeY;
+        m_offsetV = sizeY + sizeU;
+        m_data.resize(sizeY + sizeU + sizeV, 0);
     }
 
     [[nodiscard]] int width() const noexcept { return m_width; }
@@ -66,24 +88,8 @@ private:
         return (value + alignment - 1) & ~(alignment - 1);
     }
 
-    I420Buffer(int width, int height)
-        : m_width(width)
-        , m_height(height)
-        , m_strideY(alignUp(width, 32))
-        , m_strideU(alignUp((width + 1) / 2, 32))
-        , m_strideV(alignUp((width + 1) / 2, 32))
-    {
-        const size_t sizeY = static_cast<size_t>(m_strideY) * static_cast<size_t>(m_height);
-        const int chromaH = (m_height + 1) / 2;
-        const size_t sizeU = static_cast<size_t>(m_strideU) * static_cast<size_t>(chromaH);
-        const size_t sizeV = static_cast<size_t>(m_strideV) * static_cast<size_t>(chromaH);
-        m_offsetU = sizeY;
-        m_offsetV = sizeY + sizeU;
-        m_data.resize(sizeY + sizeU + sizeV, 0);
-    }
-
-    int m_width;
-    int m_height;
+    int m_width = 0;
+    int m_height = 0;
     int m_strideY;
     int m_strideU;
     int m_strideV;

@@ -5,12 +5,14 @@
 #include "SipMessage.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
-#include <iomanip>
 #include <optional>
-#include <sstream>
+#include <ranges>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include <openssl/evp.h>
 
@@ -18,15 +20,16 @@ namespace owt_sip {
 
 namespace {
 
-std::string toLower(std::string_view sv)
+bool startsWithICase(std::string_view text, std::string_view prefix) noexcept
 {
-    std::string out(sv);
-    std::transform(out.begin(), out.end(), out.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return out;
+    return text.size() >= prefix.size() &&
+           std::ranges::equal(prefix, text.substr(0, prefix.size()),
+                              [](unsigned char a, unsigned char b) {
+                                  return std::tolower(a) == std::tolower(b);
+                              });
 }
 
-std::string trim(std::string_view sv)
+std::string_view trimView(std::string_view sv) noexcept
 {
     size_t start = 0;
     while (start < sv.size() && std::isspace(static_cast<unsigned char>(sv[start]))) {
@@ -36,23 +39,24 @@ std::string trim(std::string_view sv)
     while (end > start && std::isspace(static_cast<unsigned char>(sv[end - 1]))) {
         --end;
     }
-    return std::string(sv.substr(start, end - start));
+    return sv.substr(start, end - start);
 }
 
-bool iequals(std::string_view a, std::string_view b)
+std::string trim(std::string_view sv)
 {
-    if (a.size() != b.size()) return false;
-    for (size_t i = 0; i < a.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(a[i])) !=
-            std::tolower(static_cast<unsigned char>(b[i]))) {
-            return false;
-        }
-    }
-    return true;
+    return std::string(trimView(sv));
+}
+
+bool iequals(std::string_view a, std::string_view b) noexcept
+{
+    return a.size() == b.size() &&
+           std::ranges::equal(a, b, [](unsigned char x, unsigned char y) {
+               return std::tolower(x) == std::tolower(y);
+           });
 }
 
 template <typename T>
-std::optional<T> parseUnsigned(std::string_view text)
+std::optional<T> parseUnsigned(std::string_view text) noexcept
 {
     if (text.empty()) {
         return std::nullopt;
@@ -63,6 +67,58 @@ std::optional<T> parseUnsigned(std::string_view text)
         return std::nullopt;
     }
     return value;
+}
+
+bool nextLine(std::string_view& rest, std::string_view& line) noexcept
+{
+    if (rest.empty()) {
+        return false;
+    }
+    const size_t nl = rest.find('\n');
+    if (nl == std::string_view::npos) {
+        line = rest;
+        rest = {};
+    } else {
+        line = rest.substr(0, nl);
+        rest.remove_prefix(nl + 1);
+    }
+    if (!line.empty() && line.back() == '\r') {
+        line.remove_suffix(1);
+    }
+    return true;
+}
+
+bool isSpace(char c) noexcept
+{
+    return std::isspace(static_cast<unsigned char>(c)) != 0;
+}
+
+std::vector<std::string_view> splitTokens(std::string_view line)
+{
+    std::vector<std::string_view> tokens;
+    size_t i = 0;
+    while (i < line.size()) {
+        while (i < line.size() && isSpace(line[i])) {
+            ++i;
+        }
+        const size_t start = i;
+        while (i < line.size() && !isSpace(line[i])) {
+            ++i;
+        }
+        if (i > start) {
+            tokens.push_back(line.substr(start, i - start));
+        }
+    }
+    return tokens;
+}
+
+void appendUnsigned(std::string& out, uint64_t value)
+{
+    std::array<char, 32> buf{};
+    const auto [ptr, ec] = std::to_chars(buf.data(), buf.data() + buf.size(), value);
+    if (ec == std::errc{}) {
+        out.append(buf.data(), static_cast<size_t>(ptr - buf.data()));
+    }
 }
 
 std::string expandCompactHeader(std::string_view name)
@@ -84,21 +140,26 @@ std::string expandCompactHeader(std::string_view name)
 
 } // namespace
 
-std::string SipMessage::getHeader(std::string_view name) const
+std::string_view SipMessage::getHeaderView(std::string_view name) const noexcept
 {
-    for (const auto& [k, v] : headers) {
-        if (iequals(k, name)) {
-            return v;
+    for (const auto& [key, value] : headers) {
+        if (iequals(key, name)) {
+            return value;
         }
     }
     return {};
 }
 
+std::string SipMessage::getHeader(std::string_view name) const
+{
+    return std::string(getHeaderView(name));
+}
+
 void SipMessage::setHeader(std::string_view name, std::string_view value)
 {
-    for (auto& [k, v] : headers) {
-        if (iequals(k, name)) {
-            v = std::string(value);
+    for (auto& [key, current] : headers) {
+        if (iequals(key, name)) {
+            current.assign(value);
             return;
         }
     }
@@ -112,41 +173,40 @@ void SipMessage::addHeader(std::string_view name, std::string_view value)
 
 std::optional<SipUri> parseSipUri(std::string_view uri)
 {
-    std::string s = trim(uri);
+    std::string_view s = trimView(uri);
     const size_t lt = s.find('<');
     const size_t gt = s.find('>');
-    if (lt != std::string::npos && gt != std::string::npos && gt > lt) {
+    if (lt != std::string_view::npos && gt != std::string_view::npos && gt > lt) {
         s = s.substr(lt + 1, gt - lt - 1);
     }
-    const size_t semi = s.find(';');
-    if (semi != std::string::npos) {
+    if (const size_t semi = s.find(';'); semi != std::string_view::npos) {
         s = s.substr(0, semi);
     }
-    if (toLower(s.substr(0, 4)) == "sip:") {
-        s = s.substr(4);
-    } else if (toLower(s.substr(0, 5)) == "sips:") {
-        s = s.substr(5);
+    if (startsWithICase(s, "sip:")) {
+        s.remove_prefix(4);
+    } else if (startsWithICase(s, "sips:")) {
+        s.remove_prefix(5);
     } else {
         return std::nullopt;
     }
 
     SipUri out;
     const size_t at = s.find('@');
-    std::string hostPort = s;
-    if (at != std::string::npos) {
-        out.user = s.substr(0, at);
+    std::string_view hostPort = s;
+    if (at != std::string_view::npos) {
+        out.user = std::string(s.substr(0, at));
         hostPort = s.substr(at + 1);
     }
     const size_t colon = hostPort.rfind(':');
-    if (colon != std::string::npos) {
-        out.host = hostPort.substr(0, colon);
+    if (colon != std::string_view::npos) {
+        out.host = std::string(hostPort.substr(0, colon));
         if (const auto port = parseUnsigned<uint16_t>(hostPort.substr(colon + 1))) {
             out.port = *port;
         } else {
             out.port = 5060;
         }
     } else {
-        out.host = hostPort;
+        out.host = std::string(hostPort);
         out.port = 5060;
     }
     if (out.host.empty()) {
@@ -167,48 +227,54 @@ std::optional<SipMessage> parseSipMessage(std::string_view raw)
         return std::nullopt;
     }
 
-    std::string headerBlock(raw.substr(0, headerEnd));
     SipMessage msg;
-    msg.body = std::string(raw.substr(headerEnd + delimLen));
+    msg.body.assign(raw.substr(headerEnd + delimLen));
 
-    std::istringstream iss(headerBlock);
-    std::string line;
-    if (!std::getline(iss, line)) {
-        return std::nullopt;
-    }
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    if (line.empty()) {
+    std::string_view rest = raw.substr(0, headerEnd);
+    std::string_view line;
+    if (!nextLine(rest, line) || line.empty()) {
         return std::nullopt;
     }
 
     if (line.starts_with("SIP/2.0 ")) {
         msg.isRequest = false;
-        std::istringstream ls(line);
-        std::string ver;
-        ls >> ver >> msg.statusCode;
-        std::getline(ls, msg.reasonPhrase);
-        msg.reasonPhrase = trim(msg.reasonPhrase);
+        const std::string_view statusLine = trimView(line.substr(8));
+        const size_t sep = statusLine.find_first_of(" \t");
+        const std::string_view codeToken =
+            sep == std::string_view::npos ? statusLine : statusLine.substr(0, sep);
+        if (const auto code = parseUnsigned<int>(codeToken)) {
+            msg.statusCode = *code;
+        }
+        if (sep != std::string_view::npos) {
+            msg.reasonPhrase = trim(statusLine.substr(sep + 1));
+        }
     } else {
         msg.isRequest = true;
-        std::istringstream ls(line);
-        std::string ver;
-        ls >> msg.method >> msg.requestUri >> ver;
-        if (msg.method.empty() || msg.requestUri.empty() || !ver.starts_with("SIP/")) {
+        const auto tokens = splitTokens(line);
+        if (tokens.size() < 3) {
+            return std::nullopt;
+        }
+        msg.method.assign(tokens[0]);
+        msg.requestUri.assign(tokens[1]);
+        if (msg.method.empty() || msg.requestUri.empty() || !tokens[2].starts_with("SIP/")) {
             return std::nullopt;
         }
     }
 
-    while (std::getline(iss, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.empty()) continue;
+    while (nextLine(rest, line)) {
+        if (line.empty()) {
+            continue;
+        }
         const size_t colon = line.find(':');
-        if (colon == std::string::npos) continue;
-        const std::string key = expandCompactHeader(trim(line.substr(0, colon)));
-        const std::string val = trim(line.substr(colon + 1));
-        msg.headers.emplace_back(key, val);
+        if (colon == std::string_view::npos) {
+            continue;
+        }
+        std::string key = expandCompactHeader(trimView(line.substr(0, colon)));
+        std::string val = trim(line.substr(colon + 1));
+        msg.headers.emplace_back(std::move(key), std::move(val));
     }
 
-    if (const std::string clStr = msg.getHeader("Content-Length"); !clStr.empty()) {
+    if (const std::string_view clStr = msg.getHeaderView("Content-Length"); !clStr.empty()) {
         if (const auto cl = parseUnsigned<size_t>(clStr); cl && msg.body.size() > *cl) {
             msg.body.resize(*cl);
         }
@@ -218,87 +284,114 @@ std::optional<SipMessage> parseSipMessage(std::string_view raw)
 
 std::string serializeSipMessage(const SipMessage& msg)
 {
-    std::ostringstream oss;
+    std::string out;
+    out.reserve(512 + msg.body.size());
     if (msg.isRequest) {
-        oss << msg.method << " " << msg.requestUri << " SIP/2.0\r\n";
+        out += msg.method;
+        out += ' ';
+        out += msg.requestUri;
+        out += " SIP/2.0\r\n";
     } else {
-        oss << "SIP/2.0 " << msg.statusCode << " " << msg.reasonPhrase << "\r\n";
+        out += "SIP/2.0 ";
+        appendUnsigned(out, static_cast<uint64_t>(msg.statusCode));
+        out += ' ';
+        out += msg.reasonPhrase;
+        out += "\r\n";
     }
 
     bool hasContentLength = false;
-    for (const auto& [k, v] : msg.headers) {
-        if (iequals(k, "Content-Length")) {
+    for (const auto& [key, value] : msg.headers) {
+        if (iequals(key, "Content-Length")) {
             hasContentLength = true;
-            oss << "Content-Length: " << msg.body.size() << "\r\n";
+            out += "Content-Length: ";
+            appendUnsigned(out, msg.body.size());
+            out += "\r\n";
         } else {
-            oss << k << ": " << v << "\r\n";
+            out += key;
+            out += ": ";
+            out += value;
+            out += "\r\n";
         }
     }
     if (!hasContentLength) {
-        oss << "Content-Length: " << msg.body.size() << "\r\n";
+        out += "Content-Length: ";
+        appendUnsigned(out, msg.body.size());
+        out += "\r\n";
     }
-    oss << "\r\n";
-    oss << msg.body;
-    return oss.str();
+    out += "\r\n";
+    out += msg.body;
+    return out;
 }
 
-std::string buildSipSdp(const std::string& ip,
+std::string buildSipSdp(std::string_view ip,
                         uint16_t audioPort,
                         uint16_t videoPort,
-                        const std::string& sessionName)
+                        std::string_view sessionName)
 {
-    std::ostringstream oss;
-    oss << "v=0\r\n"
-        << "o=- 100001 100001 IN IP4 " << ip << "\r\n"
-        << "s=" << sessionName << "\r\n"
-        << "c=IN IP4 " << ip << "\r\n"
-        << "t=0 0\r\n";
+    std::string out;
+    out.reserve(512);
+    out += "v=0\r\no=- 100001 100001 IN IP4 ";
+    out += ip;
+    out += "\r\ns=";
+    out += sessionName;
+    out += "\r\nc=IN IP4 ";
+    out += ip;
+    out += "\r\nt=0 0\r\n";
     if (audioPort > 0) {
-        oss << "m=audio " << audioPort << " RTP/AVP 0 8 111\r\n"
-            << "a=rtpmap:0 PCMU/8000\r\n"
-            << "a=rtpmap:8 PCMA/8000\r\n"
-            << "a=rtpmap:111 opus/48000/2\r\n"
-            << "a=sendrecv\r\n";
+        out += "m=audio ";
+        appendUnsigned(out, audioPort);
+        out += " RTP/AVP 0 8 111\r\n"
+               "a=rtpmap:0 PCMU/8000\r\n"
+               "a=rtpmap:8 PCMA/8000\r\n"
+               "a=rtpmap:111 opus/48000/2\r\n"
+               "a=sendrecv\r\n";
     }
     if (videoPort > 0) {
-        oss << "m=video " << videoPort << " RTP/AVP 96 97\r\n"
-            << "a=rtpmap:96 VP8/90000\r\n"
-            << "a=rtpmap:97 H264/90000\r\n"
-            << "a=sendrecv\r\n";
+        out += "m=video ";
+        appendUnsigned(out, videoPort);
+        out += " RTP/AVP 96 97\r\n"
+               "a=rtpmap:96 VP8/90000\r\n"
+               "a=rtpmap:97 H264/90000\r\n"
+               "a=sendrecv\r\n";
     }
-    return oss.str();
+    return out;
 }
 
 SipSdpInfo parseSipSdp(std::string_view sdp)
 {
     SipSdpInfo info;
-    std::istringstream iss(std::string(sdp), std::ios::in);
-    std::string line;
-    std::string section;
-    while (std::getline(iss, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
+    std::string_view rest = sdp;
+    std::string_view line;
+    while (nextLine(rest, line)) {
         if (line.starts_with("c=IN IP4 ")) {
             info.connectionIp = trim(line.substr(9));
-        } else if (line.starts_with("m=audio ")) {
-            section = "audio";
-            std::istringstream ls(line.substr(8));
-            int port = 0;
-            std::string proto;
-            ls >> port >> proto;
-            if (port > 0) info.audioPort = static_cast<uint16_t>(port);
-            int pt = 0;
-            while (ls >> pt) info.audioPayloadTypes.push_back(pt);
-        } else if (line.starts_with("m=video ")) {
-            section = "video";
-            std::istringstream ls(line.substr(8));
-            int port = 0;
-            std::string proto;
-            ls >> port >> proto;
-            if (port > 0) info.videoPort = static_cast<uint16_t>(port);
-            int pt = 0;
-            while (ls >> pt) info.videoPayloadTypes.push_back(pt);
-        } else if (line.starts_with("m=")) {
-            section.clear();
+            continue;
+        }
+        bool isAudio = false;
+        if (line.starts_with("m=audio ")) {
+            isAudio = true;
+        } else if (!line.starts_with("m=video ")) {
+            continue;
+        }
+        const auto tokens = splitTokens(line.substr(8));
+        if (tokens.size() < 2) {
+            continue;
+        }
+        if (const auto port = parseUnsigned<int>(tokens[0]); port && *port > 0) {
+            const auto value = static_cast<uint16_t>(*port);
+            if (isAudio) {
+                info.audioPort = value;
+            } else {
+                info.videoPort = value;
+            }
+        }
+        auto& payloadTypes = isAudio ? info.audioPayloadTypes : info.videoPayloadTypes;
+        for (size_t i = 2; i < tokens.size(); ++i) {
+            const auto pt = parseUnsigned<int>(tokens[i]);
+            if (!pt) {
+                break;
+            }
+            payloadTypes.push_back(*pt);
         }
     }
     return info;
@@ -306,29 +399,66 @@ SipSdpInfo parseSipSdp(std::string_view sdp)
 
 std::string computeMd5Hex(std::string_view input)
 {
-    unsigned char digest[EVP_MAX_MD_SIZE];
+    std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
     unsigned int len = 0;
-    EVP_Digest(input.data(), input.size(), digest, &len, EVP_md5(), nullptr);
-    std::ostringstream oss;
-    for (unsigned int i = 0; i < len; ++i) {
-        oss << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(digest[i]);
+    if (EVP_Digest(input.data(), input.size(), digest.data(), &len, EVP_md5(), nullptr) != 1) {
+        return {};
     }
-    return oss.str();
+    constexpr char kHexDigits[] = "0123456789abcdef";
+    std::string out(len * 2, '\0');
+    for (unsigned int i = 0; i < len; ++i) {
+        out[i * 2] = kHexDigits[digest[i] >> 4];
+        out[i * 2 + 1] = kHexDigits[digest[i] & 0x0F];
+    }
+    return out;
 }
 
-std::string buildDigestAuthHeader(const std::string& username,
-                                  const std::string& password,
-                                  const std::string& realm,
-                                  const std::string& nonce,
-                                  const std::string& method,
-                                  const std::string& uri)
+std::string buildDigestAuthHeader(std::string_view username,
+                                  std::string_view password,
+                                  std::string_view realm,
+                                  std::string_view nonce,
+                                  std::string_view method,
+                                  std::string_view uri)
 {
-    const std::string ha1 = computeMd5Hex(username + ":" + realm + ":" + password);
-    const std::string ha2 = computeMd5Hex(method + ":" + uri);
-    const std::string response = computeMd5Hex(ha1 + ":" + nonce + ":" + ha2);
-    return "Digest username=\"" + username + "\", realm=\"" + realm +
-           "\", nonce=\"" + nonce + "\", uri=\"" + uri +
-           "\", response=\"" + response + "\", algorithm=MD5";
+    std::string ha1Input;
+    ha1Input.reserve(username.size() + realm.size() + password.size() + 2);
+    ha1Input += username;
+    ha1Input += ':';
+    ha1Input += realm;
+    ha1Input += ':';
+    ha1Input += password;
+    const std::string ha1 = computeMd5Hex(ha1Input);
+
+    std::string ha2Input;
+    ha2Input.reserve(method.size() + uri.size() + 1);
+    ha2Input += method;
+    ha2Input += ':';
+    ha2Input += uri;
+    const std::string ha2 = computeMd5Hex(ha2Input);
+
+    std::string responseInput;
+    responseInput.reserve(ha1.size() + nonce.size() + ha2.size() + 2);
+    responseInput += ha1;
+    responseInput += ':';
+    responseInput += nonce;
+    responseInput += ':';
+    responseInput += ha2;
+    const std::string response = computeMd5Hex(responseInput);
+
+    std::string out;
+    out.reserve(128 + username.size() + realm.size() + nonce.size() + uri.size() + response.size());
+    out += "Digest username=\"";
+    out += username;
+    out += "\", realm=\"";
+    out += realm;
+    out += "\", nonce=\"";
+    out += nonce;
+    out += "\", uri=\"";
+    out += uri;
+    out += "\", response=\"";
+    out += response;
+    out += "\", algorithm=MD5";
+    return out;
 }
 
 } // namespace owt_sip

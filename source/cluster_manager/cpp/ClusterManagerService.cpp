@@ -16,7 +16,7 @@ ClusterManagerService::ClusterManagerService(ClusterManagerConfig config)
     : m_config(std::move(config))
     , m_scheduler(std::make_unique<ClusterScheduler>(m_config))
 {
-    m_watchdogThread = std::thread(&ClusterManagerService::watchdogLoop, this);
+    m_watchdogThread = std::jthread(&ClusterManagerService::watchdogLoop, this);
     ELOG_INFO("ClusterManagerService started (checkAlive=%dms x %d)",
               m_config.checkAlivePeriodMs, m_config.checkAliveCount);
 }

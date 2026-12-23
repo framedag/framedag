@@ -75,7 +75,7 @@ private:
 
     std::atomic<bool> m_running{false};
     std::atomic<uint64_t> m_packetsRead{0};
-    std::thread m_thread;
+    std::jthread m_thread;
 };
 
 } // namespace owt_streaming

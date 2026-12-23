@@ -192,7 +192,7 @@ public:
         m_port = m_acceptor->local_endpoint().port();
         m_issuer = "http://127.0.0.1:" + std::to_string(m_port);
         doAccept();
-        m_thread = std::thread([this] { m_ioc.run(); });
+        m_thread = std::jthread([this] { m_ioc.run(); });
     }
 
     ~MockOidcServer()
@@ -250,7 +250,7 @@ private:
     std::string m_idToken;
     boost::asio::io_context m_ioc;
     std::unique_ptr<tcp::acceptor> m_acceptor;
-    std::thread m_thread;
+    std::jthread m_thread;
     std::atomic<bool> m_running{true};
     uint16_t m_port = 0;
     std::string m_issuer;

@@ -84,7 +84,7 @@ private:
     std::atomic<bool> m_running{true};
     std::mutex m_watchdogMutex;
     std::condition_variable m_watchdogCv;
-    std::thread m_watchdogThread;
+    std::jthread m_watchdogThread;
 };
 
 } // namespace owt_cluster

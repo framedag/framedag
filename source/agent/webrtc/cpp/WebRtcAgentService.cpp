@@ -10,6 +10,8 @@ namespace owt_webrtc {
 
 DEFINE_LOGGER(WebRtcAgentService, "owt.WebRtcAgentService");
 
+using namespace std::chrono_literals;
+
 WebRtcAgentService::WebRtcAgentService(WebRtcAgentConfig config)
     : m_config(std::move(config))
     , m_cert(DtlsCertificate::generate())
@@ -574,7 +576,7 @@ grpc::Status WebRtcAgentService::ListenToNotifications(
 
     while (!context->IsCancelled() && !m_shuttingDown.load(std::memory_order_acquire)) {
         std::unique_lock<std::mutex> lock(queue->mutex);
-        queue->cv.wait_for(lock, std::chrono::milliseconds(50), [&]() {
+        queue->cv.wait_for(lock, 50ms, [&]() {
             return queue->closed || !queue->items.empty() ||
                    m_shuttingDown.load(std::memory_order_acquire);
         });

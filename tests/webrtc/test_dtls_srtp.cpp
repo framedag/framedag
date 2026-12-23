@@ -13,6 +13,8 @@
 
 #include "DtlsSrtpTransport.h"
 
+
+using namespace std::chrono_literals;
 using namespace owt_webrtc;
 
 TEST(DtlsSrtpTest, HandshakeAndBidirectionalRtpRtcpProtection) {
@@ -98,7 +100,7 @@ TEST(DtlsSrtpTest, HandshakeAndBidirectionalRtpRtcpProtection) {
 
     {
         std::unique_lock<std::mutex> lock(mtx);
-        ASSERT_TRUE(cv.wait_for(lock, std::chrono::seconds(5), [&]() {
+        ASSERT_TRUE(cv.wait_for(lock, 5s, [&]() {
             return (clientReady && serverReady) || !failReason.empty();
         }));
         ASSERT_TRUE(failReason.empty()) << failReason;

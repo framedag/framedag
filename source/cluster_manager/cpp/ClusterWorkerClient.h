@@ -69,7 +69,7 @@ private:
     std::atomic<uint64_t> m_rejoinCount{0};
     std::mutex m_cvMutex;
     std::condition_variable m_cv;
-    std::thread m_heartbeatThread;
+    std::jthread m_heartbeatThread;
 };
 
 } // namespace owt_cluster

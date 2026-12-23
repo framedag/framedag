@@ -21,6 +21,8 @@
 #include "AudioAgentService.h"
 #include "AudioCodec.h"
 
+
+using namespace std::chrono_literals;
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
@@ -112,7 +114,7 @@ TEST(AudioAgentGrpcTest, FullRpcLifecycleTcpMixingAndVad)
     std::mutex vadMutex;
     std::condition_variable vadCv;
     grpc::ClientContext listenCtx;
-    std::thread listenThread([&] {
+    std::jthread listenThread([&] {
         owt::ListenRequest lreq;
         lreq.set_id("ctrl-1");
         auto reader = stub->ListenToNotifications(&listenCtx, lreq);
@@ -213,7 +215,7 @@ TEST(AudioAgentGrpcTest, FullRpcLifecycleTcpMixingAndVad)
         outId, "tcp", "127.0.0.1", static_cast<unsigned int>(addrReply.port()), &cliListener);
     downstream.addAudioDestination(&rxSink);
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    std::this_thread::sleep_for(80ms);
 
     owt_audio::AudioEncoder encA, encB;
     ASSERT_TRUE(encA.init(owt_base::FRAME_FORMAT_OPUS));
@@ -223,12 +225,12 @@ TEST(AudioAgentGrpcTest, FullRpcLifecycleTcpMixingAndVad)
         auto pktB = encodeOpusTone(encB, 880.0, 14000.0);
         srcA.push(owt_base::FRAME_FORMAT_OPUS, pktA, static_cast<uint32_t>(i * 960));
         srcB.push(owt_base::FRAME_FORMAT_OPUS, pktB, static_cast<uint32_t>(i * 960));
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::this_thread::sleep_for(20ms);
     }
 
     {
         std::unique_lock<std::mutex> lock(rxMutex);
-        ASSERT_TRUE(rxCv.wait_for(lock, std::chrono::seconds(3), [&] {
+        ASSERT_TRUE(rxCv.wait_for(lock, 3s, [&] {
             return !firstOpus.empty();
         }));
     }
@@ -241,7 +243,7 @@ TEST(AudioAgentGrpcTest, FullRpcLifecycleTcpMixingAndVad)
 
     {
         std::unique_lock<std::mutex> lock(vadMutex);
-        EXPECT_TRUE(vadCv.wait_for(lock, std::chrono::seconds(3), [&] {
+        EXPECT_TRUE(vadCv.wait_for(lock, 3s, [&] {
             return gotVadNotif.load(std::memory_order_acquire);
         }));
         EXPECT_EQ(vadStreamId, "inB");

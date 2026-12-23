@@ -15,6 +15,8 @@
 #include "InternalClient.h"
 #include "InternalServer.h"
 
+
+using namespace std::chrono_literals;
 using namespace owt_base;
 
 namespace {
@@ -93,7 +95,7 @@ TEST(InternalTransportTest, LoopbackFrameAndFeedback) {
     MockDest dest;
     client.addVideoDestination(&dest);
 
-    ASSERT_TRUE(listener.waitForConnected("stream-123", std::chrono::seconds(5)));
+    ASSERT_TRUE(listener.waitForConnected("stream-123", 5s));
 
     std::vector<uint8_t> payload = {10, 20, 30, 40, 50, 60, 70, 80};
     Frame vf{};
@@ -106,14 +108,14 @@ TEST(InternalTransportTest, LoopbackFrameAndFeedback) {
     vf.additionalInfo.video.isKeyFrame = true;
     src.push(vf);
 
-    ASSERT_TRUE(dest.waitForFrame(std::chrono::seconds(5)));
+    ASSERT_TRUE(dest.waitForFrame(5s));
     EXPECT_EQ(dest.receivedFormat, FRAME_FORMAT_VP8);
     EXPECT_EQ(dest.receivedTs, 90000u);
     EXPECT_EQ(dest.received, payload);
 
     FeedbackMsg fb(VIDEO_FEEDBACK, REQUEST_KEY_FRAME);
     client.onFeedback(fb);
-    EXPECT_TRUE(src.waitForFeedback(REQUEST_KEY_FRAME, std::chrono::seconds(5)));
+    EXPECT_TRUE(src.waitForFeedback(REQUEST_KEY_FRAME, 5s));
 
     server.removeSource("stream-123");
 }
@@ -139,7 +141,7 @@ TEST(InternalTransportTest, TlsLoopbackFrameAndFeedback) {
         MockDest dest;
         client.addVideoDestination(&dest);
 
-        ASSERT_TRUE(listener.waitForConnected("stream-tls-1", std::chrono::seconds(5)));
+        ASSERT_TRUE(listener.waitForConnected("stream-tls-1", 5s));
 
         std::vector<uint8_t> payload = {0xDE, 0xAD, 0xBE, 0xEF, 1, 2, 3, 4, 5, 6};
         Frame vf{};
@@ -152,14 +154,14 @@ TEST(InternalTransportTest, TlsLoopbackFrameAndFeedback) {
         vf.additionalInfo.video.isKeyFrame = true;
         src.push(vf);
 
-        ASSERT_TRUE(dest.waitForFrame(std::chrono::seconds(5)));
+        ASSERT_TRUE(dest.waitForFrame(5s));
         EXPECT_EQ(dest.receivedFormat, FRAME_FORMAT_H265);
         EXPECT_EQ(dest.receivedTs, 180000u);
         EXPECT_EQ(dest.received, payload);
 
         FeedbackMsg fb(VIDEO_FEEDBACK, REQUEST_KEY_FRAME);
         client.onFeedback(fb);
-        EXPECT_TRUE(src.waitForFeedback(REQUEST_KEY_FRAME, std::chrono::seconds(5)));
+        EXPECT_TRUE(src.waitForFeedback(REQUEST_KEY_FRAME, 5s));
 
         server.removeSource("stream-tls-1");
     }
@@ -207,7 +209,7 @@ TEST(InternalTransportTest, OversizedLengthHeaderClosesSessionAndRapidClientClos
     ASSERT_EQ(::send(fd, &badLen, sizeof(badLen), 0), static_cast<ssize_t>(sizeof(badLen)));
     {
         std::unique_lock<std::mutex> lock(srvListener.mtx);
-        ASSERT_TRUE(srvListener.cv.wait_for(lock, std::chrono::seconds(3), [&]() {
+        ASSERT_TRUE(srvListener.cv.wait_for(lock, 3s, [&]() {
             return srvListener.removed.load() >= 1;
         }));
     }

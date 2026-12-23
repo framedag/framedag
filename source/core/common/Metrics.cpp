@@ -183,7 +183,7 @@ bool MetricsHttpServer::start()
         return false;
     }
     doAccept();
-    m_ioThread = std::thread([this] { m_ioc.run(); });
+    m_ioThread = std::jthread([this] { m_ioc.run(); });
     return true;
 }
 

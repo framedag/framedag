@@ -21,6 +21,8 @@
 #include <I420Buffer.h>
 #include <internal/InternalServer.h>
 
+
+using namespace std::chrono_literals;
 using namespace owt_base;
 using json = nlohmann::json;
 
@@ -95,7 +97,7 @@ TEST(AnalyticsAgentTest, MotionAudioEnergyAndCustomPluginEvents)
     std::mutex evMutex;
     std::vector<owt::analytics_agent::AnalyticsEvent> events;
     grpc::ClientContext evCtx;
-    std::thread evThread([&] {
+    std::jthread evThread([&] {
         owt::IdRequest req;
         req.set_id("*");
         auto reader = stub->ListenToEvents(&evCtx, req);
@@ -106,7 +108,7 @@ TEST(AnalyticsAgentTest, MotionAudioEnergyAndCustomPluginEvents)
         }
         (void)reader->Finish();
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::this_thread::sleep_for(50ms);
 
     // Start built-in motion + audio-energy session
     {
@@ -135,7 +137,7 @@ TEST(AnalyticsAgentTest, MotionAudioEnergyAndCustomPluginEvents)
         owt::analytics_agent::AnalysisSessionInfo rep;
         ASSERT_TRUE(stub->StartAnalysis(&ctx, req, &rep).ok());
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    std::this_thread::sleep_for(150ms);
 
     // Send VP8 video frames with big luminance jump (guarantees motionDetected=true)
     FFmpegFrameEncoder enc(FRAME_FORMAT_VP8);
@@ -151,7 +153,7 @@ TEST(AnalyticsAgentTest, MotionAudioEnergyAndCustomPluginEvents)
         vf.additionalInfo.video.width = 160;
         vf.additionalInfo.video.height = 120;
         enc.onFrame(vf);
-        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        std::this_thread::sleep_for(15ms);
     }
     enc.degenerateStream(sid);
 
@@ -175,12 +177,12 @@ TEST(AnalyticsAgentTest, MotionAudioEnergyAndCustomPluginEvents)
         af.additionalInfo.audio.sampleRate = 48000;
         af.additionalInfo.audio.channels = 2;
         mediaSrc.onFrame(af);
-        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        std::this_thread::sleep_for(15ms);
     }
 
     bool sawMotion = false, sawEnergy = false, sawCustom = false;
     for (int retry = 0; retry < 40 && !(sawMotion && sawEnergy && sawCustom); ++retry) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        std::this_thread::sleep_for(25ms);
         std::scoped_lock lock(evMutex);
         for (const auto& ev : events) {
             if (ev.kind() == "video_motion") {

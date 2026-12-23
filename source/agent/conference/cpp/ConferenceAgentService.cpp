@@ -13,6 +13,8 @@ namespace owt_conference {
 
 DEFINE_LOGGER(ConferenceAgentService, "owt.ConferenceAgentService");
 
+using namespace std::chrono_literals;
+
 namespace {
 
 using json = nlohmann::json;
@@ -1483,7 +1485,7 @@ grpc::Status ConferenceAgentService::ListenToNotifications(
         bool hasItem = false;
         {
             std::unique_lock<std::mutex> qlock(q->mutex);
-            q->cv.wait_for(qlock, std::chrono::milliseconds(50), [&] {
+            q->cv.wait_for(qlock, 50ms, [&] {
                 return q->closed || !q->items.empty() || context->IsCancelled();
             });
             if (q->closed && q->items.empty()) {

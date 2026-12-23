@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <ranges>
 #include <string_view>
 #include <vector>
 
@@ -38,8 +39,8 @@ HwAccelMode FFmpegFrameEncoder::detectHwAccelModeFromEnv()
         return HwAccelMode::SoftwareOnly;
     }
     std::string mode(env);
-    std::transform(mode.begin(), mode.end(), mode.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::ranges::transform(mode, mode.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (mode == "auto") return HwAccelMode::Auto;
     if (mode == "vaapi") return HwAccelMode::Vaapi;
     if (mode == "nvenc") return HwAccelMode::Nvenc;
@@ -97,14 +98,14 @@ std::vector<const AVCodec*> FFmpegFrameEncoder::findEncoderCandidates(FrameForma
     std::vector<const AVCodec*> result;
     for (const char* name : names) {
         if (const AVCodec* codec = avcodec_find_encoder_by_name(name)) {
-            if (std::find(result.begin(), result.end(), codec) == result.end()) {
+            if (std::ranges::find(result, codec) == result.end()) {
                 result.push_back(codec);
             }
         }
     }
     if (fallbackId != AV_CODEC_ID_NONE) {
         if (const AVCodec* codec = avcodec_find_encoder(fallbackId)) {
-            if (std::find(result.begin(), result.end(), codec) == result.end()) {
+            if (std::ranges::find(result, codec) == result.end()) {
                 result.push_back(codec);
             }
         }

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -29,9 +30,11 @@ public:
 
     SipRtpBridge(const SipRtpBridge&) = delete;
     SipRtpBridge& operator=(const SipRtpBridge&) = delete;
+    SipRtpBridge(SipRtpBridge&&) = delete;
+    SipRtpBridge& operator=(SipRtpBridge&&) = delete;
 
-    bool bind();
-    void setRemote(const std::string& remoteIp, uint16_t audioPort, uint16_t videoPort);
+    [[nodiscard]] bool bind();
+    void setRemote(std::string_view remoteIp, uint16_t audioPort, uint16_t videoPort);
     void start();
     void stop();
 
@@ -75,8 +78,8 @@ private:
     std::atomic<bool> m_running{false};
     std::atomic<uint64_t> m_packetsIn{0};
     std::atomic<uint64_t> m_packetsOut{0};
-    std::thread m_audioRxThread;
-    std::thread m_videoRxThread;
+    std::jthread m_audioRxThread;
+    std::jthread m_videoRxThread;
 };
 
 } // namespace owt_sip

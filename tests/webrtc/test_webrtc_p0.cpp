@@ -11,8 +11,8 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
-#include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -21,6 +21,8 @@
 #include "I420Buffer.h"
 #include "WebRtcTransport.h"
 
+
+using namespace std::chrono_literals;
 using namespace owt_base;
 using namespace owt_webrtc;
 
@@ -43,20 +45,27 @@ std::shared_ptr<I420Buffer> makePattern(int w, int h, uint8_t seed) {
     return buf;
 }
 
-std::string stripSsrcLines(const std::string& sdp) {
-    std::istringstream iss(sdp);
-    std::ostringstream oss;
-    std::string line;
-    while (std::getline(iss, line)) {
+std::string stripSsrcLines(std::string_view sdp) {
+    std::string out;
+    out.reserve(sdp.size());
+    size_t pos = 0;
+    while (pos < sdp.size()) {
+        const size_t nl = sdp.find('\n', pos);
+        const size_t end = nl == std::string_view::npos ? sdp.size() : nl;
+        std::string_view line = sdp.substr(pos, end - pos);
         if (!line.empty() && line.back() == '\r') {
-            line.pop_back();
+            line.remove_suffix(1);
         }
-        if (line.starts_with("a=ssrc:")) {
-            continue;
+        if (!line.starts_with("a=ssrc:")) {
+            out += line;
+            out += "\r\n";
         }
-        oss << line << "\r\n";
+        if (nl == std::string_view::npos) {
+            break;
+        }
+        pos = nl + 1;
     }
-    return oss.str();
+    return out;
 }
 
 class DecodedWaiter : public FrameDestination {
@@ -201,7 +210,7 @@ TEST(WebRtcP0Test, TrickleIceDynamicSsrcAndPli) {
     ASSERT_TRUE(pair.peerB->processSignalingOffer(offerWithoutSsrc, &answerSdp));
     ASSERT_FALSE(answerSdp.empty());
     ASSERT_TRUE(pair.peerA->processSignalingAnswer(answerSdp));
-    ASSERT_TRUE(pair.waitReady(std::chrono::seconds(10))) << pair.failReason;
+    ASSERT_TRUE(pair.waitReady(10s)) << pair.failReason;
 
     EXPECT_GT(pair.trickledA, 0);
     EXPECT_GT(pair.trickledB, 0);
@@ -234,17 +243,17 @@ TEST(WebRtcP0Test, TrickleIceDynamicSsrcAndPli) {
         vf.additionalInfo.video.width = 160;
         vf.additionalInfo.video.height = 120;
         encoder.onFrame(vf);
-        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        std::this_thread::sleep_for(15ms);
     }
 
-    ASSERT_TRUE(waiter.waitFor(1, std::chrono::seconds(5)));
+    ASSERT_TRUE(waiter.waitFor(1, 5s));
     EXPECT_EQ(waiter.width, 160);
     EXPECT_EQ(waiter.height, 120);
 
     // Trigger immediate RFC 4585 RTCP PLI from answerer back to offerer over SRTP.
     FeedbackMsg pliReq(VIDEO_FEEDBACK, REQUEST_KEY_FRAME);
     inVideo->onFeedback(pliReq);
-    EXPECT_TRUE(fbCapture.waitForCmd(REQUEST_KEY_FRAME, std::chrono::seconds(5)));
+    EXPECT_TRUE(fbCapture.waitForCmd(REQUEST_KEY_FRAME, 5s));
 
     encoder.degenerateStream(streamId);
     pair.close();
@@ -268,7 +277,7 @@ TEST(WebRtcP0Test, H265EndToEndLoopback) {
     ASSERT_TRUE(pair.peerB->processSignalingOffer(offerSdp, &answerSdp));
     ASSERT_NE(answerSdp.find("H265/90000"), std::string::npos);
     ASSERT_TRUE(pair.peerA->processSignalingAnswer(answerSdp));
-    ASSERT_TRUE(pair.waitReady(std::chrono::seconds(10))) << pair.failReason;
+    ASSERT_TRUE(pair.waitReady(10s)) << pair.failReason;
 
     FrameSource* inVideo = pair.peerB->getInboundTrackSource("v-hevc");
     FrameDestination* outVideo = pair.peerA->getOutboundTrackDest("v-hevc");
@@ -295,10 +304,10 @@ TEST(WebRtcP0Test, H265EndToEndLoopback) {
         vf.additionalInfo.video.width = 160;
         vf.additionalInfo.video.height = 120;
         encoder.onFrame(vf);
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::this_thread::sleep_for(20ms);
     }
 
-    ASSERT_TRUE(waiter.waitFor(1, std::chrono::seconds(8)));
+    ASSERT_TRUE(waiter.waitFor(1, 8s));
     EXPECT_EQ(waiter.width, 160);
     EXPECT_EQ(waiter.height, 120);
 
@@ -324,7 +333,7 @@ TEST(WebRtcP0Test, Av1EndToEndLoopback) {
     ASSERT_TRUE(pair.peerB->processSignalingOffer(offerSdp, &answerSdp));
     ASSERT_NE(answerSdp.find("AV1/90000"), std::string::npos);
     ASSERT_TRUE(pair.peerA->processSignalingAnswer(answerSdp));
-    ASSERT_TRUE(pair.waitReady(std::chrono::seconds(10))) << pair.failReason;
+    ASSERT_TRUE(pair.waitReady(10s)) << pair.failReason;
 
     FrameSource* inVideo = pair.peerB->getInboundTrackSource("v-av1");
     FrameDestination* outVideo = pair.peerA->getOutboundTrackDest("v-av1");
@@ -351,10 +360,10 @@ TEST(WebRtcP0Test, Av1EndToEndLoopback) {
         vf.additionalInfo.video.width = 160;
         vf.additionalInfo.video.height = 120;
         encoder.onFrame(vf);
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::this_thread::sleep_for(20ms);
     }
 
-    ASSERT_TRUE(waiter.waitFor(1, std::chrono::seconds(8)));
+    ASSERT_TRUE(waiter.waitFor(1, 8s));
     EXPECT_EQ(waiter.width, 160);
     EXPECT_EQ(waiter.height, 120);
 

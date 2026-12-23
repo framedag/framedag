@@ -140,7 +140,7 @@ private:
     boost::asio::io_context m_ioc;
     std::unique_ptr<boost::asio::ssl::context> m_sslCtx;
     std::unique_ptr<boost::asio::ip::tcp::acceptor> m_acceptor;
-    std::thread m_ioThread;
+    std::jthread m_ioThread;
     std::atomic<bool> m_running{false};
     std::atomic<uint16_t> m_listeningPort{0};
 

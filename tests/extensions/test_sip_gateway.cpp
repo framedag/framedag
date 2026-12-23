@@ -140,7 +140,7 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         std::atomic<int> rtpFromGw{0};
         uint16_t gwAudioPort = 0;
 
-        std::thread uasThread([&] {
+        std::jthread uasThread([&] {
             std::array<char, 8192> buf{};
             udp::endpoint from;
             while (!sawBye.load()) {
@@ -193,7 +193,7 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         });
 
         std::atomic<bool> stopRtp{false};
-        std::thread rtpRx([&] {
+        std::jthread rtpRx([&] {
             std::array<char, 2048> buf{};
             udp::endpoint from;
             while (!stopRtp.load()) {

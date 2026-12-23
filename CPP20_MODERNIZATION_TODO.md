@@ -227,3 +227,16 @@
 - [x] `tests/webrtc/test_webrtc_agent_grpc.cpp`
 - [x] `tests/webrtc/test_webrtc_e2e.cpp`
 - [x] `tests/webrtc/test_webrtc_p0.cpp`
+
+## 第二轮增量改造记录
+
+在清单全部完成的基础上继续做深度审查，增量改造涉及 64 个文件，重点包括：
+
+- SIP：`SipMessage.*` 重写解析与序列化，移除 `std::istringstream`/`std::ostringstream`，改用 `std::string_view`、`std::from_chars`、`std::to_chars`、`std::ranges` 与 `std::array`；`SipGatewayService`/`SipRtpBridge` 使用 `string_view`、`std::jthread` 与零拷贝分散发送
+- 流媒体/FFmpeg：`FFmpegUtils.h` 增加 `AVDictionaryHandle` RAII；`StreamingDemuxer`/`StreamingMuxer`/`MediaRecorder` 使用 `AVPacketPtr`、`AVDictionaryHandle`、`ffmpegErrorString`，补齐失败路径上下文清理
+- WebRTC：`DtlsSrtpTransport` 用 RAII 管理 `X509`/`EVP_PKEY`、`std::array` 与十六进制直接编码；`IceTransport` 使用 GLib 资源 RAII、`string_view`、`std::jthread`；`I420Buffer` 通过私有构造标签启用 `std::make_shared`
+- 并发：服务/测试中的线程统一迁移为 `std::jthread`，时间间隔改用 `std::chrono_literals`/花括号构造
+- 容器/算法：`RtcAdapter` 位图映射改为 `std::unordered_map` 并减少重复查找；多处 `std::find`/`std::transform` 迁移到 `std::ranges`
+- 测试：补齐 `CliParse.h` 数值解析、移除 `stringstream`/裸数组、统一 `std::array`/`std::jthread`/chrono literals
+
+验证：`cmake --build build -j` 构建通过，`ctest --test-dir build --output-on-failure --timeout 90` 通过 28/28。

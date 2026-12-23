@@ -14,6 +14,8 @@ namespace owt_sip {
 
 DEFINE_LOGGER(SipGatewayService, "owt.SipGatewayService");
 
+using namespace std::chrono_literals;
+
 namespace {
 
 class NoopServerListener final : public owt_base::InternalServer::Listener {
@@ -79,7 +81,7 @@ bool SipGatewayService::start()
         return false;
     }
 
-    m_sipThread = std::thread([this] { sipReceiveLoop(); });
+    m_sipThread = std::jthread([this] { sipReceiveLoop(); });
     ELOG_INFO("SipGatewayService started (sip=%s:%u, internal=%u)",
               m_config.sipIp.c_str(), m_sipListeningPort, internalListeningPort());
     return true;
@@ -221,11 +223,11 @@ void SipGatewayService::sipReceiveLoop()
             if (!m_running.load(std::memory_order_acquire)) break;
             continue;
         }
-        handleIncomingSip(std::string(buf.data(), n), sender);
+        handleIncomingSip(std::string_view(buf.data(), n), sender);
     }
 }
 
-void SipGatewayService::handleIncomingSip(const std::string& raw,
+void SipGatewayService::handleIncomingSip(std::string_view raw,
                                           const boost::asio::ip::udp::endpoint& sender)
 {
     auto parsed = parseSipMessage(raw);
@@ -574,7 +576,7 @@ grpc::Status SipGatewayService::MakeCall(
     std::string answerTo;
     {
         std::unique_lock<std::mutex> wl(call->waitMutex);
-        call->waitCv.wait_for(wl, std::chrono::seconds(5), [&] { return call->answerReceived; });
+        call->waitCv.wait_for(wl, 5s, [&] { return call->answerReceived; });
         ok = call->answerReceived && call->answerCode >= 200 && call->answerCode < 300;
         code = call->answerCode;
         answerSdp = call->answerSdp;
@@ -724,7 +726,7 @@ grpc::Status SipGatewayService::ListenToCallEvents(
         bool hasItem = false;
         {
             std::unique_lock<std::mutex> qlock(q->mutex);
-            q->cv.wait_for(qlock, std::chrono::milliseconds(50), [&] {
+            q->cv.wait_for(qlock, 50ms, [&] {
                 return q->closed || !q->items.empty() || context->IsCancelled();
             });
             if (q->closed && q->items.empty()) break;

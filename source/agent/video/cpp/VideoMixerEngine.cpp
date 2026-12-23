@@ -9,6 +9,7 @@
 #include <cctype>
 #include <charconv>
 #include <cstdlib>
+#include <ranges>
 #include <string_view>
 
 namespace owt_video {
@@ -21,10 +22,21 @@ namespace {
 std::string toLower(std::string_view s)
 {
     std::string out(s);
-    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) {
+    std::ranges::transform(out, out.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });
     return out;
+}
+
+double parseDoublePrefix(std::string_view text)
+{
+    double value = 0.0;
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (ec == std::errc{} && ptr != text.data()) {
+        return value;
+    }
+    const std::string fallback(text);
+    return std::strtod(fallback.c_str(), nullptr);
 }
 
 constexpr std::array<std::pair<std::string_view, owt_base::FrameFormat>, 5> kVideoCodecTable{{
@@ -40,6 +52,7 @@ constexpr std::array<std::pair<std::string_view, owt_base::FrameFormat>, 5> kVid
 std::vector<std::string> supportedVideoDecodeCodecs()
 {
     std::vector<std::string> out;
+    out.reserve(kVideoCodecTable.size());
     for (const auto& [name, fmt] : kVideoCodecTable) {
         if (owt_base::FFmpegFrameDecoder::supportFormat(fmt)) {
             out.emplace_back(name);
@@ -51,6 +64,7 @@ std::vector<std::string> supportedVideoDecodeCodecs()
 std::vector<std::string> supportedVideoEncodeCodecs()
 {
     std::vector<std::string> out;
+    out.reserve(kVideoCodecTable.size());
     for (const auto& [name, fmt] : kVideoCodecTable) {
         if (owt_base::FFmpegFrameEncoder::supportFormat(fmt)) {
             out.emplace_back(name);
@@ -62,19 +76,16 @@ std::vector<std::string> supportedVideoEncodeCodecs()
 owt_base::FrameFormat parseVideoCodec(std::string_view codec)
 {
     const std::string lower = toLower(codec);
-    if (lower == "vp8") {
-        return owt_base::FRAME_FORMAT_VP8;
+    const auto it = std::ranges::find_if(kVideoCodecTable, [&](const auto& entry) {
+        return entry.first == lower;
+    });
+    if (it != kVideoCodecTable.end()) {
+        return it->second;
     }
-    if (lower == "vp9") {
-        return owt_base::FRAME_FORMAT_VP9;
-    }
-    if (lower == "h264") {
-        return owt_base::FRAME_FORMAT_H264;
-    }
-    if (lower == "h265" || lower == "hevc") {
+    if (lower == "hevc") {
         return owt_base::FRAME_FORMAT_H265;
     }
-    if (lower == "av1" || lower == "av1x") {
+    if (lower == "av1x") {
         return owt_base::FRAME_FORMAT_AV1;
     }
     if (lower == "i420") {
@@ -97,14 +108,13 @@ uint32_t parseBitrateKbps(std::string_view bitrateSpec,
     if (bitrateSpec.empty() || bitrateSpec == "unspecified") {
         return static_cast<uint32_t>(baseKbps);
     }
-    const std::string spec(bitrateSpec);
     if (bitrateSpec[0] == 'x' || bitrateSpec[0] == 'X') {
-        const double factor = std::strtod(spec.c_str() + 1, nullptr);
+        const double factor = parseDoublePrefix(bitrateSpec.substr(1));
         if (factor > 0.0) {
             return static_cast<uint32_t>(std::clamp(baseKbps * factor, 100.0, 16000.0));
         }
     }
-    const double val = std::strtod(spec.c_str(), nullptr);
+    const double val = parseDoublePrefix(bitrateSpec);
     if (val > 0.0) {
         return static_cast<uint32_t>(std::clamp(val, 100.0, 16000.0));
     }

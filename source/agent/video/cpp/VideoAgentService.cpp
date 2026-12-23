@@ -11,6 +11,8 @@ namespace owt_video {
 
 DEFINE_LOGGER(VideoAgentService, "owt.VideoAgentService");
 
+using namespace std::chrono_literals;
+
 namespace {
 
 class NoopClientListener final : public owt_base::InternalClient::Listener {
@@ -454,7 +456,7 @@ grpc::Status VideoAgentService::ListenToNotifications(
         bool hasItem = false;
         {
             std::unique_lock<std::mutex> qlock(q->mutex);
-            q->cv.wait_for(qlock, std::chrono::milliseconds(50), [&] {
+            q->cv.wait_for(qlock, 50ms, [&] {
                 return q->closed || !q->items.empty() || context->IsCancelled();
             });
             if (q->closed && q->items.empty()) {

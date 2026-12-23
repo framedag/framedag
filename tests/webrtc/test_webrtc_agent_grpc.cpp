@@ -12,6 +12,8 @@
 
 #include "WebRtcAgentService.h"
 
+
+using namespace std::chrono_literals;
 using namespace owt_webrtc;
 
 namespace {
@@ -64,7 +66,7 @@ TEST(WebRtcAgentGrpcTest, FullRpcLifecycleAndNotifications) {
     bool gotAnswer = false;
     bool gotTrackAdded = false;
     grpc::ClientContext streamCtx;
-    std::thread readerThread([&]() {
+    std::jthread readerThread([&]() {
         owt::ListenRequest req;
         req.set_id("test-listener");
         auto reader = stub->ListenToNotifications(&streamCtx, req);
@@ -88,7 +90,7 @@ TEST(WebRtcAgentGrpcTest, FullRpcLifecycleAndNotifications) {
         }
     });
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    std::this_thread::sleep_for(100ms);
 
     // 2. GetInternalAddress
     {
@@ -122,7 +124,7 @@ TEST(WebRtcAgentGrpcTest, FullRpcLifecycleAndNotifications) {
 
     {
         std::unique_lock<std::mutex> lock(mtx);
-        ASSERT_TRUE(cv.wait_for(lock, std::chrono::seconds(5), [&]() {
+        ASSERT_TRUE(cv.wait_for(lock, 5s, [&]() {
             return gotAnswer && gotTrackAdded;
         }));
     }

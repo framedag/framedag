@@ -22,6 +22,8 @@
 
 #include "VideoAgentService.h"
 
+
+using namespace std::chrono_literals;
 namespace {
 
 std::shared_ptr<owt_base::I420Buffer> makeSolidI420(int w, int h, uint8_t yVal)
@@ -148,7 +150,7 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
     std::mutex layoutMutex;
     std::condition_variable layoutCv;
     grpc::ClientContext listenCtx;
-    std::thread listenThread([&] {
+    std::jthread listenThread([&] {
         owt::ListenRequest lreq;
         lreq.set_id("ctrl-v");
         auto reader = stub->ListenToNotifications(&listenCtx, lreq);
@@ -161,7 +163,7 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
         }
     });
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::this_thread::sleep_for(50ms);
 
     // 4. Add two VP8 inputs via InternalServer
     NoopServerListener srvListener;
@@ -183,7 +185,7 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
     // 5. Verify onVideoLayoutChange notification received
     {
         std::unique_lock<std::mutex> lock(layoutMutex);
-        EXPECT_TRUE(layoutCv.wait_for(lock, std::chrono::seconds(2), [&] {
+        EXPECT_TRUE(layoutCv.wait_for(lock, 2s, [&] {
             return layoutEvents.load(std::memory_order_acquire) >= 1;
         }));
     }
@@ -305,7 +307,7 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
         outId, "tcp", "127.0.0.1", static_cast<unsigned int>(addrReply.port()), &cliListener);
     downstream.addVideoDestination(&fwd);
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    std::this_thread::sleep_for(80ms);
     auto kf1 = encodeOneVp8(makeSolidI420(160, 160, 200), 0);
     auto kf2 = encodeOneVp8(makeSolidI420(160, 160, 50), 0);
     ASSERT_FALSE(kf1.empty());
@@ -323,7 +325,7 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
 
     {
         std::unique_lock<std::mutex> lock(decMutex);
-        ASSERT_TRUE(decCv.wait_for(lock, std::chrono::seconds(5), [&] {
+        ASSERT_TRUE(decCv.wait_for(lock, 5s, [&] {
             return decodedBuf != nullptr;
         }));
     }

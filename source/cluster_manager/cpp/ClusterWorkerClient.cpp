@@ -41,7 +41,7 @@ bool ClusterWorkerClient::start(std::string* errorOut)
     const bool joined = sendJoin(errorOut);
     m_joined.store(joined, std::memory_order_release);
 
-    m_heartbeatThread = std::thread(&ClusterWorkerClient::heartbeatLoop, this);
+    m_heartbeatThread = std::jthread(&ClusterWorkerClient::heartbeatLoop, this);
     return joined;
 }
 

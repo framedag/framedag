@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -13,6 +14,8 @@
 #include "I420Buffer.h"
 #include "RtcAdapter.h"
 
+
+using namespace std::chrono_literals;
 using namespace owt_base;
 using namespace rtc_adapter;
 
@@ -188,7 +191,7 @@ TEST(RtcAdapterTest, VideoSendReceiveAndDecodeRoundTrip) {
         }
     }
 
-    ASSERT_TRUE(frameWaiter.waitForFrames(1, std::chrono::seconds(5)));
+    ASSERT_TRUE(frameWaiter.waitForFrames(1, 5s));
 
     FFmpegFrameDecoder decoder;
     ASSERT_TRUE(decoder.init(FRAME_FORMAT_VP8));
@@ -235,18 +238,18 @@ TEST(RtcAdapterTest, AudioSendProducesRtpPacket) {
     ASSERT_NE(ssrc, 0u);
 
     // Send a dummy Opus packet payload (non-RTP frame path).
-    uint8_t opusPayload[20] = {0xF8, 0xFF, 0xFE, 1, 2, 3, 4, 5, 6, 7};
+    std::array<uint8_t, 20> opusPayload{0xF8, 0xFF, 0xFE, 1, 2, 3, 4, 5, 6, 7};
     Frame af{};
     af.format = FRAME_FORMAT_OPUS;
-    af.payload = opusPayload;
-    af.length = sizeof(opusPayload);
+    af.payload = opusPayload.data();
+    af.length = static_cast<uint32_t>(opusPayload.size());
     af.timeStamp = 960;
     af.additionalInfo.audio.isRtpPacket = 0;
     audioSender->onFrame(af);
 
     auto pkts = rtpCollector.takeAll();
     ASSERT_EQ(pkts.size(), 1u);
-    ASSERT_GE(pkts[0].size(), 12u + sizeof(opusPayload));
+    ASSERT_GE(pkts[0].size(), 12u + opusPayload.size());
 
     // Verify RTP header SSRC matches AudioSendAdapter::ssrc().
     const uint32_t pktSsrc =
