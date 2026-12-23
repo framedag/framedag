@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_CLUSTER_WORKER_CLIENT_H_
-#define OWT_CLUSTER_WORKER_CLIENT_H_
+#ifndef FRAMEDAG_CLUSTER_WORKER_CLIENT_H_
+#define FRAMEDAG_CLUSTER_WORKER_CLIENT_H_
 
 #include <atomic>
 #include <condition_variable>
@@ -20,7 +20,7 @@
 
 #include "cluster_manager.grpc.pb.h"
 
-namespace owt_cluster {
+namespace framedag_cluster {
 
 class ClusterWorkerClient {
     DECLARE_LOGGER();
@@ -62,7 +62,7 @@ private:
 
     Config m_config;
     std::shared_ptr<grpc::Channel> m_channel;
-    std::unique_ptr<owt::cluster_manager::ClusterManager::Stub> m_stub;
+    std::unique_ptr<framedag::cluster_manager::ClusterManager::Stub> m_stub;
 
     std::atomic<bool> m_running{false};
     std::atomic<bool> m_joined{false};
@@ -72,6 +72,6 @@ private:
     std::jthread m_heartbeatThread;
 };
 
-} // namespace owt_cluster
+} // namespace framedag_cluster
 
-#endif // OWT_CLUSTER_WORKER_CLIENT_H_
+#endif // FRAMEDAG_CLUSTER_WORKER_CLIENT_H_

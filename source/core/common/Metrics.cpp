@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -10,7 +10,7 @@
 
 #include <crow.h>
 
-namespace owt_base {
+namespace framedag_base {
 
 namespace {
 
@@ -214,4 +214,4 @@ void MetricsHttpServer::stop()
     m_listeningPort.store(0, std::memory_order_release);
 }
 
-} // namespace owt_base
+} // namespace framedag_base

@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -20,10 +20,10 @@ extern "C" {
 #include <libswresample/swresample.h>
 }
 
-namespace owt_audio {
+namespace framedag_audio {
 
-DEFINE_LOGGER(AudioDecoder, "owt.AudioDecoder");
-DEFINE_LOGGER(AudioEncoder, "owt.AudioEncoder");
+DEFINE_LOGGER(AudioDecoder, "framedag.AudioDecoder");
+DEFINE_LOGGER(AudioEncoder, "framedag.AudioEncoder");
 
 namespace {
 
@@ -116,16 +116,16 @@ int16_t alawToLinear(uint8_t aval)
     return static_cast<int16_t>((aval & 0x80) ? t : -t);
 }
 
-AVCodecID toFFmpegAudioCodecId(owt_base::FrameFormat format)
+AVCodecID toFFmpegAudioCodecId(framedag_base::FrameFormat format)
 {
     switch (format) {
-        case owt_base::FRAME_FORMAT_G722_16000_1:
-        case owt_base::FRAME_FORMAT_G722_16000_2:
+        case framedag_base::FRAME_FORMAT_G722_16000_1:
+        case framedag_base::FRAME_FORMAT_G722_16000_2:
             return AV_CODEC_ID_ADPCM_G722;
-        case owt_base::FRAME_FORMAT_AAC:
-        case owt_base::FRAME_FORMAT_AAC_48000_2:
+        case framedag_base::FRAME_FORMAT_AAC:
+        case framedag_base::FRAME_FORMAT_AAC_48000_2:
             return AV_CODEC_ID_AAC;
-        case owt_base::FRAME_FORMAT_AC3:
+        case framedag_base::FRAME_FORMAT_AC3:
             return AV_CODEC_ID_AC3;
         default:
             return AV_CODEC_ID_NONE;
@@ -170,59 +170,59 @@ void downsample48kStereoTo8kMono(const int16_t* pcm48kStereo,
 
 } // namespace
 
-owt_base::FrameFormat parseAudioCodec(std::string_view codec)
+framedag_base::FrameFormat parseAudioCodec(std::string_view codec)
 {
     const std::string lower = toLower(codec);
     if (lower == "opus" || lower == "opus_48000_2") {
-        return owt_base::FRAME_FORMAT_OPUS;
+        return framedag_base::FRAME_FORMAT_OPUS;
     }
     if (lower == "pcmu") {
-        return owt_base::FRAME_FORMAT_PCMU;
+        return framedag_base::FRAME_FORMAT_PCMU;
     }
     if (lower == "pcma") {
-        return owt_base::FRAME_FORMAT_PCMA;
+        return framedag_base::FRAME_FORMAT_PCMA;
     }
     if (lower == "pcm_48000_2" || lower == "pcm_raw" || lower == "pcm") {
-        return owt_base::FRAME_FORMAT_PCM_48000_2;
+        return framedag_base::FRAME_FORMAT_PCM_48000_2;
     }
     if (lower == "g722_16000_1" || lower == "g722") {
-        return owt_base::FRAME_FORMAT_G722_16000_1;
+        return framedag_base::FRAME_FORMAT_G722_16000_1;
     }
     if (lower == "g722_16000_2") {
-        return owt_base::FRAME_FORMAT_G722_16000_2;
+        return framedag_base::FRAME_FORMAT_G722_16000_2;
     }
     if (lower == "aac") {
-        return owt_base::FRAME_FORMAT_AAC;
+        return framedag_base::FRAME_FORMAT_AAC;
     }
     if (lower == "aac_48000_2") {
-        return owt_base::FRAME_FORMAT_AAC_48000_2;
+        return framedag_base::FRAME_FORMAT_AAC_48000_2;
     }
     if (lower == "ac3") {
-        return owt_base::FRAME_FORMAT_AC3;
+        return framedag_base::FRAME_FORMAT_AC3;
     }
-    return owt_base::FRAME_FORMAT_UNKNOWN;
+    return framedag_base::FRAME_FORMAT_UNKNOWN;
 }
 
-std::string audioFormatToCodecString(owt_base::FrameFormat format)
+std::string audioFormatToCodecString(framedag_base::FrameFormat format)
 {
     switch (format) {
-        case owt_base::FRAME_FORMAT_OPUS:
+        case framedag_base::FRAME_FORMAT_OPUS:
             return "opus_48000_2";
-        case owt_base::FRAME_FORMAT_PCMU:
+        case framedag_base::FRAME_FORMAT_PCMU:
             return "pcmu";
-        case owt_base::FRAME_FORMAT_PCMA:
+        case framedag_base::FRAME_FORMAT_PCMA:
             return "pcma";
-        case owt_base::FRAME_FORMAT_PCM_48000_2:
+        case framedag_base::FRAME_FORMAT_PCM_48000_2:
             return "pcm_48000_2";
-        case owt_base::FRAME_FORMAT_G722_16000_1:
+        case framedag_base::FRAME_FORMAT_G722_16000_1:
             return "g722_16000_1";
-        case owt_base::FRAME_FORMAT_G722_16000_2:
+        case framedag_base::FRAME_FORMAT_G722_16000_2:
             return "g722_16000_2";
-        case owt_base::FRAME_FORMAT_AAC:
+        case framedag_base::FRAME_FORMAT_AAC:
             return "aac";
-        case owt_base::FRAME_FORMAT_AAC_48000_2:
+        case framedag_base::FRAME_FORMAT_AAC_48000_2:
             return "aac_48000_2";
-        case owt_base::FRAME_FORMAT_AC3:
+        case framedag_base::FRAME_FORMAT_AC3:
             return "ac3";
         default:
             return "unknown";
@@ -282,10 +282,10 @@ void AudioDecoder::close()
     m_swrInChannels = 0;
     m_swrInFmt = -1;
     m_initialized = false;
-    m_format = owt_base::FRAME_FORMAT_UNKNOWN;
+    m_format = framedag_base::FRAME_FORMAT_UNKNOWN;
 }
 
-bool AudioDecoder::init(owt_base::FrameFormat format, int sampleRate, int channels)
+bool AudioDecoder::init(framedag_base::FrameFormat format, int sampleRate, int channels)
 {
     close();
     m_format = format;
@@ -293,11 +293,11 @@ bool AudioDecoder::init(owt_base::FrameFormat format, int sampleRate, int channe
     m_channels = channels > 0 ? channels : kMixChannels;
 
     switch (format) {
-        case owt_base::FRAME_FORMAT_OPUS:
+        case framedag_base::FRAME_FORMAT_OPUS:
             return initOpus();
-        case owt_base::FRAME_FORMAT_PCM_48000_2:
-        case owt_base::FRAME_FORMAT_PCMU:
-        case owt_base::FRAME_FORMAT_PCMA:
+        case framedag_base::FRAME_FORMAT_PCM_48000_2:
+        case framedag_base::FRAME_FORMAT_PCMU:
+        case framedag_base::FRAME_FORMAT_PCMA:
             m_initialized = true;
             return true;
         default:
@@ -318,11 +318,11 @@ bool AudioDecoder::initOpus()
     return true;
 }
 
-bool AudioDecoder::initFFmpeg(owt_base::FrameFormat format, int sampleRate, int channels)
+bool AudioDecoder::initFFmpeg(framedag_base::FrameFormat format, int sampleRate, int channels)
 {
     const AVCodecID codecId = toFFmpegAudioCodecId(format);
     if (codecId == AV_CODEC_ID_NONE) {
-        ELOG_ERROR("Unsupported audio decoder format: %s", owt_base::getFormatStr(format));
+        ELOG_ERROR("Unsupported audio decoder format: %s", framedag_base::getFormatStr(format));
         return false;
     }
     const AVCodec* dec = avcodec_find_decoder(codecId);
@@ -338,9 +338,9 @@ bool AudioDecoder::initFFmpeg(owt_base::FrameFormat format, int sampleRate, int 
         m_ffCtx->sample_rate = 16000;
 #if LIBAVUTIL_VERSION_MAJOR >= 57
         av_channel_layout_default(&m_ffCtx->ch_layout,
-                                  format == owt_base::FRAME_FORMAT_G722_16000_2 ? 2 : 1);
+                                  format == framedag_base::FRAME_FORMAT_G722_16000_2 ? 2 : 1);
 #else
-        const int ch = format == owt_base::FRAME_FORMAT_G722_16000_2 ? 2 : 1;
+        const int ch = format == framedag_base::FRAME_FORMAT_G722_16000_2 ? 2 : 1;
         m_ffCtx->channels = ch;
         m_ffCtx->channel_layout = av_get_default_channel_layout(ch);
 #endif
@@ -377,7 +377,7 @@ bool AudioDecoder::decode(const uint8_t* data, size_t len, std::vector<int16_t>&
     }
 
     switch (m_format) {
-        case owt_base::FRAME_FORMAT_OPUS: {
+        case framedag_base::FRAME_FORMAT_OPUS: {
             constexpr int kMaxOpusSamplesPerCh = 5760; // 120ms @ 48kHz
             pcmOut48kStereo.resize(kMaxOpusSamplesPerCh * kMixChannels);
             const int decoded = opus_decode(
@@ -395,13 +395,13 @@ bool AudioDecoder::decode(const uint8_t* data, size_t len, std::vector<int16_t>&
             pcmOut48kStereo.resize(static_cast<size_t>(decoded) * kMixChannels);
             return decoded > 0;
         }
-        case owt_base::FRAME_FORMAT_PCM_48000_2: {
+        case framedag_base::FRAME_FORMAT_PCM_48000_2: {
             const size_t numSamples = len / sizeof(int16_t);
             pcmOut48kStereo.resize(numSamples);
             std::memcpy(pcmOut48kStereo.data(), data, numSamples * sizeof(int16_t));
             return numSamples > 0;
         }
-        case owt_base::FRAME_FORMAT_PCMU: {
+        case framedag_base::FRAME_FORMAT_PCMU: {
             std::vector<int16_t> mono(len);
             for (size_t i = 0; i < len; ++i) {
                 mono[i] = ulawToLinear(data[i]);
@@ -409,7 +409,7 @@ bool AudioDecoder::decode(const uint8_t* data, size_t len, std::vector<int16_t>&
             upsample8kMonoTo48kStereo(mono, pcmOut48kStereo);
             return !pcmOut48kStereo.empty();
         }
-        case owt_base::FRAME_FORMAT_PCMA: {
+        case framedag_base::FRAME_FORMAT_PCMA: {
             std::vector<int16_t> mono(len);
             for (size_t i = 0; i < len; ++i) {
                 mono[i] = alawToLinear(data[i]);
@@ -542,19 +542,19 @@ void AudioEncoder::close()
     m_ffPcmFifo.clear();
     m_pts = 0;
     m_initialized = false;
-    m_format = owt_base::FRAME_FORMAT_UNKNOWN;
+    m_format = framedag_base::FRAME_FORMAT_UNKNOWN;
 }
 
-bool AudioEncoder::init(owt_base::FrameFormat format, int bitrateBps)
+bool AudioEncoder::init(framedag_base::FrameFormat format, int bitrateBps)
 {
     close();
     m_format = format;
     switch (format) {
-        case owt_base::FRAME_FORMAT_OPUS:
+        case framedag_base::FRAME_FORMAT_OPUS:
             return initOpus(bitrateBps);
-        case owt_base::FRAME_FORMAT_PCM_48000_2:
-        case owt_base::FRAME_FORMAT_PCMU:
-        case owt_base::FRAME_FORMAT_PCMA:
+        case framedag_base::FRAME_FORMAT_PCM_48000_2:
+        case framedag_base::FRAME_FORMAT_PCMU:
+        case framedag_base::FRAME_FORMAT_PCMA:
             m_initialized = true;
             return true;
         default:
@@ -577,11 +577,11 @@ bool AudioEncoder::initOpus(int bitrateBps)
     return true;
 }
 
-bool AudioEncoder::initFFmpeg(owt_base::FrameFormat format, int bitrateBps)
+bool AudioEncoder::initFFmpeg(framedag_base::FrameFormat format, int bitrateBps)
 {
     const AVCodecID codecId = toFFmpegAudioCodecId(format);
     if (codecId == AV_CODEC_ID_NONE) {
-        ELOG_ERROR("Unsupported audio encoder format: %s", owt_base::getFormatStr(format));
+        ELOG_ERROR("Unsupported audio encoder format: %s", framedag_base::getFormatStr(format));
         return false;
     }
     const AVCodec* enc = avcodec_find_encoder(codecId);
@@ -598,9 +598,9 @@ bool AudioEncoder::initFFmpeg(owt_base::FrameFormat format, int bitrateBps)
         m_ffCtx->sample_rate = 16000;
 #if LIBAVUTIL_VERSION_MAJOR >= 57
         av_channel_layout_default(&m_ffCtx->ch_layout,
-                                  format == owt_base::FRAME_FORMAT_G722_16000_2 ? 2 : 1);
+                                  format == framedag_base::FRAME_FORMAT_G722_16000_2 ? 2 : 1);
 #else
-        const int ch = format == owt_base::FRAME_FORMAT_G722_16000_2 ? 2 : 1;
+        const int ch = format == framedag_base::FRAME_FORMAT_G722_16000_2 ? 2 : 1;
         m_ffCtx->channels = ch;
         m_ffCtx->channel_layout = av_get_default_channel_layout(ch);
 #endif
@@ -675,7 +675,7 @@ bool AudioEncoder::encode(const int16_t* pcm48kStereo,
     }
 
     switch (m_format) {
-        case owt_base::FRAME_FORMAT_OPUS: {
+        case framedag_base::FRAME_FORMAT_OPUS: {
             encodedOut.resize(4000);
             const opus_int32 nbytes = opus_encode(
                 m_opusEnc,
@@ -691,13 +691,13 @@ bool AudioEncoder::encode(const int16_t* pcm48kStereo,
             encodedOut.resize(static_cast<size_t>(nbytes));
             return nbytes > 0;
         }
-        case owt_base::FRAME_FORMAT_PCM_48000_2: {
+        case framedag_base::FRAME_FORMAT_PCM_48000_2: {
             const size_t bytes = samplesPerChannel * kMixChannels * sizeof(int16_t);
             encodedOut.resize(bytes);
             std::memcpy(encodedOut.data(), pcm48kStereo, bytes);
             return true;
         }
-        case owt_base::FRAME_FORMAT_PCMU: {
+        case framedag_base::FRAME_FORMAT_PCMU: {
             std::vector<int16_t> mono;
             downsample48kStereoTo8kMono(pcm48kStereo, samplesPerChannel, mono);
             encodedOut.resize(mono.size());
@@ -706,7 +706,7 @@ bool AudioEncoder::encode(const int16_t* pcm48kStereo,
             }
             return !encodedOut.empty();
         }
-        case owt_base::FRAME_FORMAT_PCMA: {
+        case framedag_base::FRAME_FORMAT_PCMA: {
             std::vector<int16_t> mono;
             downsample48kStereoTo8kMono(pcm48kStereo, samplesPerChannel, mono);
             encodedOut.resize(mono.size());
@@ -776,4 +776,4 @@ bool AudioEncoder::encodeFFmpeg(const int16_t* pcm48kStereo,
     return !encodedOut.empty();
 }
 
-} // namespace owt_audio
+} // namespace framedag_audio

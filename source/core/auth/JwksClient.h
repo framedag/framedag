@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_AUTH_JWKS_CLIENT_H_
-#define OWT_AUTH_JWKS_CLIENT_H_
+#ifndef FRAMEDAG_AUTH_JWKS_CLIENT_H_
+#define FRAMEDAG_AUTH_JWKS_CLIENT_H_
 
 #include <chrono>
 #include <mutex>
@@ -16,7 +16,7 @@
 
 #include "Jwt.h"
 
-namespace owt_auth {
+namespace framedag_auth {
 
 struct OidcDiscoveryDoc {
     std::string issuer;
@@ -80,6 +80,6 @@ private:
     bool m_hasFetched = false;
 };
 
-} // namespace owt_auth
+} // namespace framedag_auth
 
-#endif // OWT_AUTH_JWKS_CLIENT_H_
+#endif // FRAMEDAG_AUTH_JWKS_CLIENT_H_

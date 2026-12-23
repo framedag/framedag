@@ -2,7 +2,7 @@ syntax = "proto3";
 
 import "access_agent.proto";
 
-package owt.analytics_agent;
+package framedag.analytics_agent;
 
 message InternalSource {
   string id = 1;
@@ -42,7 +42,7 @@ message AnalyticsEvent {
 
 service AnalyticsAgent {
   rpc StartAnalysis(StartAnalysisRequest) returns (AnalysisSessionInfo) {}
-  rpc StopAnalysis(owt.IdRequest) returns (owt.SimpleReply) {}
-  rpc ListAnalyses(owt.Empty) returns (AnalysisList) {}
-  rpc ListenToEvents(owt.IdRequest) returns (stream AnalyticsEvent) {}
+  rpc StopAnalysis(framedag.IdRequest) returns (framedag.SimpleReply) {}
+  rpc ListAnalyses(framedag.Empty) returns (AnalysisList) {}
+  rpc ListenToEvents(framedag.IdRequest) returns (stream AnalyticsEvent) {}
 }

@@ -18,7 +18,7 @@
 #include <rtc_base/time_utils.h>
 #include <rtputils.h>
 
-using namespace owt_base;
+using namespace framedag_base;
 
 namespace rtc_adapter {
 
@@ -44,7 +44,7 @@ int32_t VideoReceiveAdapterImpl::AdapterDecoder::Decode(const webrtc::EncodedIma
                                                         int64_t /*render_time_ms*/)
 {
     RTC_DLOG(LS_VERBOSE) << "AdapterDecoder Decode";
-    owt_base::FrameFormat format = FRAME_FORMAT_UNKNOWN;
+    framedag_base::FrameFormat format = FRAME_FORMAT_UNKNOWN;
 
     switch (m_codec) {
         case webrtc::VideoCodecType::kVideoCodecVP8:  format = FRAME_FORMAT_VP8; break;
@@ -116,7 +116,7 @@ int32_t VideoReceiveAdapterImpl::AdapterDecoder::Decode(const webrtc::EncodedIma
 
 VideoReceiveAdapterImpl::VideoReceiveAdapterImpl(CallOwner* owner, const RtcAdapter::Config& config)
     : m_config(config)
-    , m_format(owt_base::FRAME_FORMAT_UNKNOWN)
+    , m_format(framedag_base::FRAME_FORMAT_UNKNOWN)
     , m_width(0)
     , m_height(0)
     , m_frameListener(config.frame_listener)

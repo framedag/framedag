@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -28,7 +28,7 @@
 
 using namespace std::chrono_literals;
 
-using namespace owt_base;
+using namespace framedag_base;
 
 namespace {
 

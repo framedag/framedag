@@ -1,15 +1,15 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_AUDIO_AGENT_CONFIG_H_
-#define OWT_AUDIO_AGENT_CONFIG_H_
+#ifndef FRAMEDAG_AUDIO_AGENT_CONFIG_H_
+#define FRAMEDAG_AUDIO_AGENT_CONFIG_H_
 
 #include <cstdint>
 #include <string>
 #include <string_view>
 
-namespace owt_audio {
+namespace framedag_audio {
 
 struct AudioAgentConfig {
     std::string grpcIp = "127.0.0.1";
@@ -23,6 +23,6 @@ struct AudioAgentConfig {
     [[nodiscard]] static AudioAgentConfig loadFromToml(std::string_view path);
 };
 
-} // namespace owt_audio
+} // namespace framedag_audio
 
-#endif // OWT_AUDIO_AGENT_CONFIG_H_
+#endif // FRAMEDAG_AUDIO_AGENT_CONFIG_H_

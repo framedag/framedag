@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(owt_server VERSION 6.0.0 LANGUAGES C CXX)
+project(framedag VERSION 6.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,11 +10,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 
-option(OWT_BUILD_TESTS "Build OWT C++20 unit and integration tests" ON)
-option(OWT_ENABLE_SANITIZERS "Enable ASan + UBSan on host C++20 targets" OFF)
-set(OWT_WEBRTC_DIR "${CMAKE_SOURCE_DIR}/third_party/webrtc-m161" CACHE PATH "Path to unpacked Shiguredo WebRTC M161 directory")
+option(FRAMEDAG_BUILD_TESTS "Build FrameDAG C++20 unit and integration tests" ON)
+option(FRAMEDAG_ENABLE_SANITIZERS "Enable ASan + UBSan on host C++20 targets" OFF)
+set(FRAMEDAG_WEBRTC_DIR "${CMAKE_SOURCE_DIR}/third_party/webrtc-m161" CACHE PATH "Path to unpacked Shiguredo WebRTC M161 directory")
 
-if(OWT_ENABLE_SANITIZERS)
+if(FRAMEDAG_ENABLE_SANITIZERS)
   # Third-party gRPC/Crow and the libc++-built WebRTC adapter trigger known
   # bool/vptr sanitizer false positives; keep ASan + the remaining UBSan checks.
   add_compile_options(-fsanitize=address,undefined -fno-sanitize=bool,vptr -fno-omit-frame-pointer)
@@ -29,7 +29,7 @@ add_subdirectory(source/core/net)
 add_subdirectory(source/core/common)
 add_subdirectory(source/core/auth)
 add_subdirectory(source/core/rtc_adapter)
-add_subdirectory(source/core/owt_base)
+add_subdirectory(source/core/framedag_base)
 add_subdirectory(source/agent/webrtc/cpp)
 add_subdirectory(source/agent/audio/cpp)
 add_subdirectory(source/agent/video/cpp)
@@ -42,7 +42,7 @@ add_subdirectory(source/agent/conference/cpp)
 add_subdirectory(source/management_api/cpp)
 add_subdirectory(source/portal/cpp)
 
-if(OWT_BUILD_TESTS)
+if(FRAMEDAG_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests/core)
   add_subdirectory(tests/webrtc)

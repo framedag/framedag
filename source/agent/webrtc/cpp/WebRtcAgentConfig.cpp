@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -6,7 +6,7 @@
 
 #include <toml++/toml.hpp>
 
-namespace owt_webrtc {
+namespace framedag_webrtc {
 
 WebRtcAgentConfig WebRtcAgentConfig::loadFromToml(std::string_view path)
 {
@@ -65,4 +65,4 @@ WebRtcAgentConfig WebRtcAgentConfig::loadFromToml(std::string_view path)
     return cfg;
 }
 
-} // namespace owt_webrtc
+} // namespace framedag_webrtc

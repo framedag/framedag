@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -25,9 +25,9 @@ using namespace std::chrono_literals;
 namespace {
 
 using json = nlohmann::json;
-using WsClient = owt_test::TestWsClient;
+using WsClient = framedag_test::TestWsClient;
 
-owt_test::HttpResponseData doHttp(
+framedag_test::HttpResponseData doHttp(
     uint16_t port,
     std::string_view method,
     const std::string& target,
@@ -39,17 +39,17 @@ owt_test::HttpResponseData doHttp(
     if (!auth.empty()) {
         headers.emplace_back("Authorization", auth);
     }
-    return owt_test::httpRequest(port, method, target, body, headers);
+    return framedag_test::httpRequest(port, method, target, body, headers);
 }
 
 } // namespace
 
 TEST(P1ReliabilityTest, ClusterWorkerHeartbeatAndAutoRejoin)
 {
-    owt_cluster::ClusterManagerConfig cmCfg;
+    framedag_cluster::ClusterManagerConfig cmCfg;
     cmCfg.checkAlivePeriodMs = 80;
     cmCfg.checkAliveCount = 2;
-    owt_cluster::ClusterManagerService cmSvc(cmCfg);
+    framedag_cluster::ClusterManagerService cmSvc(cmCfg);
     int cmPort = 0;
     grpc::ServerBuilder cmB;
     cmB.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &cmPort);
@@ -58,7 +58,7 @@ TEST(P1ReliabilityTest, ClusterWorkerHeartbeatAndAutoRejoin)
     ASSERT_NE(cmServer, nullptr);
     const std::string cmAddr = "127.0.0.1:" + std::to_string(cmPort);
 
-    owt_cluster::ClusterWorkerClient::Config wc;
+    framedag_cluster::ClusterWorkerClient::Config wc;
     wc.clusterManagerAddress = cmAddr;
     wc.workerId = "hb-webrtc-1";
     wc.purpose = "webrtc";
@@ -67,21 +67,21 @@ TEST(P1ReliabilityTest, ClusterWorkerHeartbeatAndAutoRejoin)
     wc.heartbeatIntervalMs = 50;
     wc.loadProvider = []() { return 0.25; };
 
-    owt_cluster::ClusterWorkerClient worker(wc);
+    framedag_cluster::ClusterWorkerClient worker(wc);
     std::string err;
     ASSERT_TRUE(worker.start(&err)) << err;
 
     // Wait > 2x eviction timeout; heartbeats must keep worker alive.
     std::this_thread::sleep_for(350ms);
 
-    auto cmStub = owt::cluster_manager::ClusterManager::NewStub(
+    auto cmStub = framedag::cluster_manager::ClusterManager::NewStub(
         grpc::CreateChannel(cmAddr, grpc::InsecureChannelCredentials()));
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::ScheduleRequest req;
+        framedag::cluster_manager::ScheduleRequest req;
         req.set_purpose("webrtc");
         req.set_task("t1");
-        owt::cluster_manager::JoinInfo rep;
+        framedag::cluster_manager::JoinInfo rep;
         ASSERT_TRUE(cmStub->Schedule(&ctx, req, &rep).ok());
         EXPECT_EQ(rep.id(), "hb-webrtc-1");
         EXPECT_NEAR(rep.info().load(), 0.25, 0.01);
@@ -90,9 +90,9 @@ TEST(P1ReliabilityTest, ClusterWorkerHeartbeatAndAutoRejoin)
     // Simulate eviction / restart by calling Quit directly on ClusterManager.
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::TaskRequest req;
+        framedag::cluster_manager::TaskRequest req;
         req.set_id("hb-webrtc-1");
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         ASSERT_TRUE(cmStub->Quit(&ctx, req, &rep).ok());
     }
 
@@ -109,10 +109,10 @@ TEST(P1ReliabilityTest, ClusterWorkerHeartbeatAndAutoRejoin)
 
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::ScheduleRequest req;
+        framedag::cluster_manager::ScheduleRequest req;
         req.set_purpose("webrtc");
         req.set_task("t2");
-        owt::cluster_manager::JoinInfo rep;
+        framedag::cluster_manager::JoinInfo rep;
         ASSERT_TRUE(cmStub->Schedule(&ctx, req, &rep).ok());
         EXPECT_EQ(rep.id(), "hb-webrtc-1");
     }
@@ -123,8 +123,8 @@ TEST(P1ReliabilityTest, ClusterWorkerHeartbeatAndAutoRejoin)
 
 TEST(P1ReliabilityTest, PortalReloginAndPrometheusMetrics)
 {
-    owt_cluster::ClusterManagerConfig cmCfg;
-    owt_cluster::ClusterManagerService cmSvc(cmCfg);
+    framedag_cluster::ClusterManagerConfig cmCfg;
+    framedag_cluster::ClusterManagerService cmSvc(cmCfg);
     int cmPort = 0;
     grpc::ServerBuilder cmB;
     cmB.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &cmPort);
@@ -133,9 +133,9 @@ TEST(P1ReliabilityTest, PortalReloginAndPrometheusMetrics)
     ASSERT_NE(cmServer, nullptr);
     const std::string cmAddr = "127.0.0.1:" + std::to_string(cmPort);
 
-    owt_conference::ConferenceAgentConfig confCfg;
+    framedag_conference::ConferenceAgentConfig confCfg;
     confCfg.clusterManagerAddress = cmAddr;
-    owt_conference::ConferenceAgentService confSvc(confCfg);
+    framedag_conference::ConferenceAgentService confSvc(confCfg);
     int confPort = 0;
     grpc::ServerBuilder cB;
     cB.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &confPort);
@@ -143,23 +143,23 @@ TEST(P1ReliabilityTest, PortalReloginAndPrometheusMetrics)
     auto confServer = cB.BuildAndStart();
     ASSERT_NE(confServer, nullptr);
 
-    auto cmStub = owt::cluster_manager::ClusterManager::NewStub(
+    auto cmStub = framedag::cluster_manager::ClusterManager::NewStub(
         grpc::CreateChannel(cmAddr, grpc::InsecureChannelCredentials()));
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::JoinInfo req;
+        framedag::cluster_manager::JoinInfo req;
         req.set_id("conf-p1-1");
         req.set_purpose("conference");
         req.mutable_info()->set_ip("127.0.0.1");
         req.mutable_info()->set_grpcport(confPort);
         req.mutable_info()->set_maxload(1.0);
         req.mutable_info()->set_state(2);
-        owt::cluster_manager::JoinReply rep;
+        framedag::cluster_manager::JoinReply rep;
         ASSERT_TRUE(cmStub->Join(&ctx, req, &rep).ok());
     }
 
-    const auto apiKey = owt_auth::generateApiKey("testp1");
-    owt_mgmt::ManagementApiConfig apiCfg;
+    const auto apiKey = framedag_auth::generateApiKey("testp1");
+    framedag_mgmt::ManagementApiConfig apiCfg;
     apiCfg.httpIp = "127.0.0.1";
     apiCfg.httpPort = 0;
     apiCfg.dbPath = ":memory:";
@@ -167,18 +167,18 @@ TEST(P1ReliabilityTest, PortalReloginAndPrometheusMetrics)
     apiCfg.bootstrapAdminPassword = "TestPassword!23";
     apiCfg.bootstrapApiKey = apiKey.fullKey;
     apiCfg.internalToken = "p1-internal-token";
-    owt_mgmt::ManagementApiServer apiServer(apiCfg);
+    framedag_mgmt::ManagementApiServer apiServer(apiCfg);
     ASSERT_TRUE(apiServer.start());
     const uint16_t apiPort = apiServer.listeningPort();
 
-    owt_portal::PortalConfig portalCfg;
+    framedag_portal::PortalConfig portalCfg;
     portalCfg.wsIp = "127.0.0.1";
     portalCfg.wsPort = 0;
     portalCfg.workerId = "portal-p1-1";
     portalCfg.clusterManagerAddress = cmAddr;
     portalCfg.managementApiAddress = "127.0.0.1:" + std::to_string(apiPort);
     portalCfg.internalToken = "p1-internal-token";
-    owt_portal::PortalServer portalServer(portalCfg);
+    framedag_portal::PortalServer portalServer(portalCfg);
     ASSERT_TRUE(portalServer.start());
     std::string regErr;
     ASSERT_TRUE(portalServer.registerWithCluster(regErr)) << regErr;
@@ -214,13 +214,13 @@ TEST(P1ReliabilityTest, PortalReloginAndPrometheusMetrics)
         // Check Prometheus metrics on both servers while both clients are connected.
         auto mgmtMetrics = doHttp(apiPort, "GET", "/metrics");
         EXPECT_EQ(mgmtMetrics.status, 200);
-        EXPECT_NE(mgmtMetrics.body.find("owt_mgmt_rooms_created_total"), std::string::npos);
-        EXPECT_NE(mgmtMetrics.body.find("owt_mgmt_tokens_issued_total"), std::string::npos);
+        EXPECT_NE(mgmtMetrics.body.find("framedag_mgmt_rooms_created_total"), std::string::npos);
+        EXPECT_NE(mgmtMetrics.body.find("framedag_mgmt_tokens_issued_total"), std::string::npos);
 
         auto portalMetrics = doHttp(portalPort, "GET", "/metrics");
         EXPECT_EQ(portalMetrics.status, 200);
-        EXPECT_NE(portalMetrics.body.find("owt_portal_ws_connections_active"), std::string::npos);
-        EXPECT_NE(portalMetrics.body.find("owt_portal_logged_in_participants"), std::string::npos);
+        EXPECT_NE(portalMetrics.body.find("framedag_portal_ws_connections_active"), std::string::npos);
+        EXPECT_NE(portalMetrics.body.find("framedag_portal_logged_in_participants"), std::string::npos);
     }
 
     // Reconnect Alice on a brand new WebSocket using reconnectionTicket.

@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -8,19 +8,19 @@
 
 #include <Metrics.h>
 
-namespace owt_streaming {
+namespace framedag_streaming {
 
-DEFINE_LOGGER(StreamingAgentService, "owt.StreamingAgentService");
+DEFINE_LOGGER(StreamingAgentService, "framedag.StreamingAgentService");
 
 namespace {
 
-class NoopClientListener final : public owt_base::InternalClient::Listener {
+class NoopClientListener final : public framedag_base::InternalClient::Listener {
 public:
     void onConnected() override {}
     void onDisconnected() override {}
 };
 
-class NoopServerListener final : public owt_base::InternalServer::Listener {
+class NoopServerListener final : public framedag_base::InternalServer::Listener {
 public:
     void onConnected(const std::string&) override {}
     void onDisconnected(const std::string&) override {}
@@ -29,8 +29,8 @@ public:
 NoopClientListener g_noopClientListener;
 NoopServerListener g_noopServerListener;
 
-bool sameSource(const owt::streaming_agent::InternalSource& a,
-                const owt::streaming_agent::InternalSource& b)
+bool sameSource(const framedag::streaming_agent::InternalSource& a,
+                const framedag::streaming_agent::InternalSource& b)
 {
     return a.id() == b.id() && a.ip() == b.ip() && a.port() == b.port() &&
            a.usetls() == b.usetls();
@@ -42,11 +42,11 @@ StreamingAgentService::StreamingAgentService(StreamingAgentConfig config)
     : m_config(std::move(config))
 {
     if (!m_config.tlsCertFile.empty() && !m_config.tlsKeyFile.empty()) {
-        m_internalServer = std::make_unique<owt_base::InternalServer>(
+        m_internalServer = std::make_unique<framedag_base::InternalServer>(
             "tcp", m_config.internalMinPort, m_config.internalMaxPort,
             &g_noopServerListener, m_config.tlsCertFile, m_config.tlsKeyFile);
     } else {
-        m_internalServer = std::make_unique<owt_base::InternalServer>(
+        m_internalServer = std::make_unique<framedag_base::InternalServer>(
             "tcp", m_config.internalMinPort, m_config.internalMaxPort, &g_noopServerListener);
     }
     ELOG_INFO("StreamingAgentService started (internal port=%u)",
@@ -87,22 +87,22 @@ void StreamingAgentService::shutdown()
         s->audioClient.reset();
         s->videoClient.reset();
         if (s->muxer) s->muxer->stop();
-        owt_base::MetricsRegistry::instance().addGauge(
-            "owt_streaming_out_active", -1.0, "Active streaming-out egress sessions");
+        framedag_base::MetricsRegistry::instance().addGauge(
+            "framedag_streaming_out_active", -1.0, "Active streaming-out egress sessions");
     }
     for (auto& s : ins) {
         if (m_internalServer) {
             m_internalServer->removeSource(s->id);
         }
         if (s->demuxer) s->demuxer->stop();
-        owt_base::MetricsRegistry::instance().addGauge(
-            "owt_streaming_in_active", -1.0, "Active streaming-in ingress sessions");
+        framedag_base::MetricsRegistry::instance().addGauge(
+            "framedag_streaming_in_active", -1.0, "Active streaming-in ingress sessions");
     }
 }
 
-owt::streaming_agent::StreamingSessionInfo StreamingAgentService::toProto(const OutSession& s) const
+framedag::streaming_agent::StreamingSessionInfo StreamingAgentService::toProto(const OutSession& s) const
 {
-    owt::streaming_agent::StreamingSessionInfo info;
+    framedag::streaming_agent::StreamingSessionInfo info;
     info.set_id(s.id);
     info.set_direction("out");
     info.set_status(s.status);
@@ -114,9 +114,9 @@ owt::streaming_agent::StreamingSessionInfo StreamingAgentService::toProto(const 
     return info;
 }
 
-owt::streaming_agent::StreamingSessionInfo StreamingAgentService::toProto(const InSession& s) const
+framedag::streaming_agent::StreamingSessionInfo StreamingAgentService::toProto(const InSession& s) const
 {
-    owt::streaming_agent::StreamingSessionInfo info;
+    framedag::streaming_agent::StreamingSessionInfo info;
     info.set_id(s.id);
     info.set_direction("in");
     info.set_status(s.status);
@@ -137,8 +137,8 @@ owt::streaming_agent::StreamingSessionInfo StreamingAgentService::toProto(const 
 
 grpc::Status StreamingAgentService::StartStreamingOut(
     grpc::ServerContext* /*context*/,
-    const owt::streaming_agent::StreamingOutRequest* request,
-    owt::streaming_agent::StreamingSessionInfo* response)
+    const framedag::streaming_agent::StreamingOutRequest* request,
+    framedag::streaming_agent::StreamingSessionInfo* response)
 {
     if (request->url().empty()) {
         return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT, "url is required");
@@ -178,9 +178,9 @@ grpc::Status StreamingAgentService::StartStreamingOut(
     const bool shared =
         hasAudio && hasVideo && sameSource(request->audiosource(), request->videosource());
     sess->sharedClient = shared;
-    auto makeClient = [&](const owt::streaming_agent::InternalSource& src) {
+    auto makeClient = [&](const framedag::streaming_agent::InternalSource& src) {
         const std::string ca = src.tlscafile().empty() ? m_config.tlsCaFile : src.tlscafile();
-        return std::make_unique<owt_base::InternalClient>(
+        return std::make_unique<framedag_base::InternalClient>(
             src.id(), "tcp", src.ip(), static_cast<unsigned int>(src.port()),
             &g_noopClientListener, src.usetls(), ca);
     };
@@ -205,8 +205,8 @@ grpc::Status StreamingAgentService::StartStreamingOut(
         m_outSessions[id] = sess;
     }
 
-    owt_base::MetricsRegistry::instance().addGauge(
-        "owt_streaming_out_active", 1.0, "Active streaming-out egress sessions");
+    framedag_base::MetricsRegistry::instance().addGauge(
+        "framedag_streaming_out_active", 1.0, "Active streaming-out egress sessions");
     *response = toProto(*sess);
     ELOG_INFO("Started streaming-out id=%s format=%s url=%s",
               id.c_str(), sess->format.c_str(), sess->url.c_str());
@@ -215,8 +215,8 @@ grpc::Status StreamingAgentService::StartStreamingOut(
 
 grpc::Status StreamingAgentService::StopStreamingOut(
     grpc::ServerContext* /*context*/,
-    const owt::IdRequest* request,
-    owt::SimpleReply* response)
+    const framedag::IdRequest* request,
+    framedag::SimpleReply* response)
 {
     std::shared_ptr<OutSession> sess;
     {
@@ -239,16 +239,16 @@ grpc::Status StreamingAgentService::StopStreamingOut(
     sess->audioClient.reset();
     sess->videoClient.reset();
     if (sess->muxer) sess->muxer->stop();
-    owt_base::MetricsRegistry::instance().addGauge(
-        "owt_streaming_out_active", -1.0, "Active streaming-out egress sessions");
+    framedag_base::MetricsRegistry::instance().addGauge(
+        "framedag_streaming_out_active", -1.0, "Active streaming-out egress sessions");
     response->set_message("ok");
     return grpc::Status::OK;
 }
 
 grpc::Status StreamingAgentService::StartStreamingIn(
     grpc::ServerContext* /*context*/,
-    const owt::streaming_agent::StreamingInAgentRequest* request,
-    owt::streaming_agent::StreamingSessionInfo* response)
+    const framedag::streaming_agent::StreamingInAgentRequest* request,
+    framedag::streaming_agent::StreamingSessionInfo* response)
 {
     if (request->url().empty()) {
         return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT, "url is required");
@@ -277,8 +277,8 @@ grpc::Status StreamingAgentService::StartStreamingIn(
         m_inSessions[id] = sess;
     }
 
-    owt_base::MetricsRegistry::instance().addGauge(
-        "owt_streaming_in_active", 1.0, "Active streaming-in ingress sessions");
+    framedag_base::MetricsRegistry::instance().addGauge(
+        "framedag_streaming_in_active", 1.0, "Active streaming-in ingress sessions");
     *response = toProto(*sess);
     ELOG_INFO("Started streaming-in id=%s url=%s (audio=%s video=%s %dx%d)",
               id.c_str(), sess->url.c_str(),
@@ -289,8 +289,8 @@ grpc::Status StreamingAgentService::StartStreamingIn(
 
 grpc::Status StreamingAgentService::StopStreamingIn(
     grpc::ServerContext* /*context*/,
-    const owt::IdRequest* request,
-    owt::SimpleReply* response)
+    const framedag::IdRequest* request,
+    framedag::SimpleReply* response)
 {
     std::shared_ptr<InSession> sess;
     {
@@ -307,16 +307,16 @@ grpc::Status StreamingAgentService::StopStreamingIn(
         m_internalServer->removeSource(sess->id);
     }
     if (sess->demuxer) sess->demuxer->stop();
-    owt_base::MetricsRegistry::instance().addGauge(
-        "owt_streaming_in_active", -1.0, "Active streaming-in ingress sessions");
+    framedag_base::MetricsRegistry::instance().addGauge(
+        "framedag_streaming_in_active", -1.0, "Active streaming-in ingress sessions");
     response->set_message("ok");
     return grpc::Status::OK;
 }
 
 grpc::Status StreamingAgentService::GetInternalAddress(
     grpc::ServerContext* /*context*/,
-    const owt::Empty* /*request*/,
-    owt::AddressReply* response)
+    const framedag::Empty* /*request*/,
+    framedag::AddressReply* response)
 {
     response->set_ip(m_config.internalIp);
     response->set_port(m_internalServer ? static_cast<int32_t>(m_internalServer->getListeningPort()) : 0);
@@ -325,8 +325,8 @@ grpc::Status StreamingAgentService::GetInternalAddress(
 
 grpc::Status StreamingAgentService::ListSessions(
     grpc::ServerContext* /*context*/,
-    const owt::Empty* /*request*/,
-    owt::streaming_agent::StreamingSessionList* response)
+    const framedag::Empty* /*request*/,
+    framedag::streaming_agent::StreamingSessionList* response)
 {
     std::scoped_lock lock(m_mutex);
     for (const auto& [id, s] : m_outSessions) {
@@ -340,4 +340,4 @@ grpc::Status StreamingAgentService::ListSessions(
     return grpc::Status::OK;
 }
 
-} // namespace owt_streaming
+} // namespace framedag_streaming

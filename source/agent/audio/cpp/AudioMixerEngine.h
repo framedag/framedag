@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_AUDIO_MIXER_ENGINE_H_
-#define OWT_AUDIO_MIXER_ENGINE_H_
+#ifndef FRAMEDAG_AUDIO_MIXER_ENGINE_H_
+#define FRAMEDAG_AUDIO_MIXER_ENGINE_H_
 
 #include <array>
 #include <atomic>
@@ -24,13 +24,13 @@
 
 #include "AudioCodec.h"
 
-namespace owt_audio {
+namespace framedag_audio {
 
 using VadCallback = std::function<void(const std::string& activeStreamId,
                                        const std::string& owner,
                                        const std::string& codec)>;
 
-class AudioInputNode final : public owt_base::FrameDestination {
+class AudioInputNode final : public framedag_base::FrameDestination {
     DECLARE_LOGGER();
 
 public:
@@ -45,7 +45,7 @@ public:
     [[nodiscard]] bool isActive() const noexcept { return m_active.load(std::memory_order_acquire); }
 
     // FrameDestination
-    void onFrame(const owt_base::Frame& frame) override;
+    void onFrame(const framedag_base::Frame& frame) override;
 
     // Pops one 20ms interleaved 48kHz stereo PCM frame.
     bool popFrame(std::array<int16_t, kMixInterleavedSamples>& out, double& outRms);
@@ -70,9 +70,9 @@ private:
 struct AudioMixOutputInfo {
     std::string streamId;
     std::string forWhom;
-    owt_base::FrameFormat format = owt_base::FRAME_FORMAT_OPUS;
+    framedag_base::FrameFormat format = framedag_base::FRAME_FORMAT_OPUS;
     std::string codec;
-    std::shared_ptr<owt_base::MediaFrameMulticaster> multicaster;
+    std::shared_ptr<framedag_base::MediaFrameMulticaster> multicaster;
     std::unique_ptr<AudioEncoder> encoder;
 };
 
@@ -107,7 +107,7 @@ public:
                           const std::string& codec,
                           const std::string& preferredId = "");
     bool removeOutput(const std::string& streamId);
-    owt_base::FrameSource* getOutputSource(const std::string& streamId);
+    framedag_base::FrameSource* getOutputSource(const std::string& streamId);
 
     void enableVad(int periodMs);
     void resetVad();
@@ -144,6 +144,6 @@ private:
     std::unordered_map<std::string, double> m_vadPeakRms;
 };
 
-} // namespace owt_audio
+} // namespace framedag_audio
 
-#endif // OWT_AUDIO_MIXER_ENGINE_H_
+#endif // FRAMEDAG_AUDIO_MIXER_ENGINE_H_

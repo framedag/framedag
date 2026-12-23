@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -19,9 +19,9 @@
 #include <openssl/err.h>
 #include <openssl/sha.h>
 
-namespace owt_webrtc {
+namespace framedag_webrtc {
 
-DEFINE_LOGGER(DtlsSrtpTransport, "owt.DtlsSrtpTransport");
+DEFINE_LOGGER(DtlsSrtpTransport, "framedag.DtlsSrtpTransport");
 
 namespace {
 
@@ -146,7 +146,7 @@ std::shared_ptr<DtlsCertificate> DtlsCertificate::generate()
     X509_NAME* name = X509_get_subject_name(x509.get());
     X509_NAME_add_entry_by_txt(
         name, "CN", MBSTRING_ASC,
-        reinterpret_cast<const unsigned char*>("owt-webrtc-cpp20"), -1, -1, 0);
+        reinterpret_cast<const unsigned char*>("framedag-webrtc-cpp20"), -1, -1, 0);
     X509_set_issuer_name(x509.get(), name);
 
     if (X509_sign(x509.get(), pkey.get(), EVP_sha256()) == 0) {
@@ -170,7 +170,7 @@ DtlsSrtpTransport::DtlsSrtpTransport(Role role,
     : m_role(role)
     , m_cert(cert ? std::move(cert) : DtlsCertificate::sharedDefault())
     , m_callbacks(std::move(callbacks))
-    , m_ioService(owt_base::getIOService())
+    , m_ioService(framedag_base::getIOService())
 {
     ensureSrtpInit();
 }
@@ -688,4 +688,4 @@ void DtlsSrtpTransport::close()
     cleanupLocked();
 }
 
-} // namespace owt_webrtc
+} // namespace framedag_webrtc

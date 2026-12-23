@@ -2,7 +2,7 @@ syntax = "proto3";
 
 import "access_agent.proto";
 
-package owt.recording_agent;
+package framedag.recording_agent;
 
 message InternalSource {
   string id = 1;
@@ -35,7 +35,7 @@ message RecordingList {
 
 service RecordingAgent {
   rpc StartRecording(StartRecordingRequest) returns (RecordingInfo) {}
-  rpc StopRecording(owt.IdRequest) returns (RecordingInfo) {}
-  rpc GetRecording(owt.IdRequest) returns (RecordingInfo) {}
-  rpc ListRecordings(owt.Empty) returns (RecordingList) {}
+  rpc StopRecording(framedag.IdRequest) returns (RecordingInfo) {}
+  rpc GetRecording(framedag.IdRequest) returns (RecordingInfo) {}
+  rpc ListRecordings(framedag.Empty) returns (RecordingList) {}
 }

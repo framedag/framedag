@@ -1,16 +1,16 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_MANAGEMENT_API_CONFIG_H_
-#define OWT_MANAGEMENT_API_CONFIG_H_
+#ifndef FRAMEDAG_MANAGEMENT_API_CONFIG_H_
+#define FRAMEDAG_MANAGEMENT_API_CONFIG_H_
 
 #include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
 
-namespace owt_mgmt {
+namespace framedag_mgmt {
 
 struct OidcConfig {
     bool enabled = false;
@@ -23,7 +23,7 @@ struct OidcConfig {
     std::string redirectUri;
     std::string scopes = "openid profile email";
     std::string roleClaim = "roles";
-    std::string adminRoleValue = "owt-admin";
+    std::string adminRoleValue = "framedag-admin";
     std::vector<std::string> allowedEmails;
     std::vector<std::string> defaultScopes = {"rooms:read", "rooms:write", "participants:manage", "tokens:create"};
     bool tlsVerify = true;
@@ -32,14 +32,14 @@ struct OidcConfig {
 struct ManagementApiConfig {
     std::string httpIp = "127.0.0.1";
     uint16_t httpPort = 3000;
-    std::string dbPath = "owt_management.db";
+    std::string dbPath = "framedag_management.db";
     std::string clusterManagerAddress;
     std::string conferenceAddress;
     std::string portalHost = "127.0.0.1:8080";
     bool portalSecure = false;
 
     // Modern auth configuration (Ed25519 JWT + scrypt admin + prefixed API Keys + OIDC/JWKS)
-    std::string issuer = "owt-management-api";
+    std::string issuer = "framedag-management-api";
     std::string signingKeyFile;
     std::string internalToken;
     std::string bootstrapAdminUser = "admin";
@@ -58,6 +58,6 @@ struct ManagementApiConfig {
     [[nodiscard]] static ManagementApiConfig loadFromToml(std::string_view path);
 };
 
-} // namespace owt_mgmt
+} // namespace framedag_mgmt
 
-#endif // OWT_MANAGEMENT_API_CONFIG_H_
+#endif // FRAMEDAG_MANAGEMENT_API_CONFIG_H_

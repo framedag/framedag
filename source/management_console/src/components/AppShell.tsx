@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react'
 
+import { BrandMark } from '@/components/BrandMark'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -88,11 +89,9 @@ export function AppShell({ activePage, onNavigate, breadcrumb, pageTitle, childr
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
       {/* Brand */}
       <div className="flex h-14 items-center gap-2.5 px-4 border-b border-sidebar-border shrink-0">
-        <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground text-xs font-bold tracking-tight">
-          O
-        </div>
+        <BrandMark className="size-7 shrink-0" />
         <div className="flex flex-col leading-none">
-          <span className="text-sm font-semibold tracking-tight text-foreground">OWT Console</span>
+          <span className="text-sm font-semibold tracking-tight text-foreground">FrameDAG Console</span>
           <span className="text-[11px] text-muted-foreground mt-0.5">C++20 · WebRTC M161</span>
         </div>
         <button

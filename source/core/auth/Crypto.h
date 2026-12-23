@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_AUTH_CRYPTO_H_
-#define OWT_AUTH_CRYPTO_H_
+#ifndef FRAMEDAG_AUTH_CRYPTO_H_
+#define FRAMEDAG_AUTH_CRYPTO_H_
 
 #include <cstdint>
 #include <optional>
@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-namespace owt_auth {
+namespace framedag_auth {
 
 [[nodiscard]] std::string base64Encode(std::string_view input);
 [[nodiscard]] std::optional<std::string> base64Decode(std::string_view input);
@@ -32,12 +32,12 @@ namespace owt_auth {
 [[nodiscard]] std::string hashPasswordScrypt(std::string_view password);
 [[nodiscard]] bool verifyPasswordScrypt(std::string_view password, std::string_view encodedHash);
 
-// Prefixed scoped API Key format: owt_sk_<id>.<secret>
+// Prefixed scoped API Key format: framedag_sk_<id>.<secret>
 struct GeneratedApiKey {
     std::string id;         // e.g. "a1b2c3d4e5f6"
-    std::string prefix;     // e.g. "owt_sk_a1b2c3d4e5f6"
+    std::string prefix;     // e.g. "framedag_sk_a1b2c3d4e5f6"
     std::string secret;     // raw secret (shown once)
-    std::string fullKey;    // "owt_sk_<id>.<secret>" (shown once)
+    std::string fullKey;    // "framedag_sk_<id>.<secret>" (shown once)
     std::string secretHash; // SHA-256 hex of secret (stored in SQLite)
 };
 
@@ -51,6 +51,6 @@ struct ParsedApiKey {
 [[nodiscard]] std::optional<ParsedApiKey> parseApiKey(std::string_view token);
 [[nodiscard]] bool isApiKeyFormat(std::string_view token);
 
-} // namespace owt_auth
+} // namespace framedag_auth
 
-#endif // OWT_AUTH_CRYPTO_H_
+#endif // FRAMEDAG_AUTH_CRYPTO_H_

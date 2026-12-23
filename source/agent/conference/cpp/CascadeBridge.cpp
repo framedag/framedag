@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -6,19 +6,19 @@
 
 #include <vector>
 
-namespace owt_conference {
+namespace framedag_conference {
 
-DEFINE_LOGGER(CascadeBridge, "owt.CascadeBridge");
+DEFINE_LOGGER(CascadeBridge, "framedag.CascadeBridge");
 
 namespace {
 
-class NoopServerListener final : public owt_base::InternalServer::Listener {
+class NoopServerListener final : public framedag_base::InternalServer::Listener {
 public:
     void onConnected(const std::string&) override {}
     void onDisconnected(const std::string&) override {}
 };
 
-class NoopClientListener final : public owt_base::InternalClient::Listener {
+class NoopClientListener final : public framedag_base::InternalClient::Listener {
 public:
     void onConnected() override {}
     void onDisconnected() override {}
@@ -51,10 +51,10 @@ bool CascadeBridge::ensureServerStarted()
         return true;
     }
     if (!m_tlsCertFile.empty() && !m_tlsKeyFile.empty()) {
-        m_server = std::make_unique<owt_base::InternalServer>(
+        m_server = std::make_unique<framedag_base::InternalServer>(
             "tcp", 0, 0, &g_noopServerListener, m_tlsCertFile, m_tlsKeyFile);
     } else {
-        m_server = std::make_unique<owt_base::InternalServer>(
+        m_server = std::make_unique<framedag_base::InternalServer>(
             "tcp", 0, 0, &g_noopServerListener);
     }
     ELOG_INFO("CascadeBridge InternalServer listening on %s:%u (tls=%d)",
@@ -72,7 +72,7 @@ uint16_t CascadeBridge::listeningPort()
     return static_cast<uint16_t>(m_server->getListeningPort());
 }
 
-bool CascadeBridge::exposeLocalSource(const std::string& streamId, owt_base::FrameSource* source)
+bool CascadeBridge::exposeLocalSource(const std::string& streamId, framedag_base::FrameSource* source)
 {
     if (!source || streamId.empty()) {
         return false;
@@ -126,7 +126,7 @@ bool CascadeBridge::startPull(const std::string& cascadeId,
     }
 
     const std::string ca = tlsCaFile.empty() ? m_defaultTlsCaFile : tlsCaFile;
-    pull->client = std::make_unique<owt_base::InternalClient>(
+    pull->client = std::make_unique<framedag_base::InternalClient>(
         remoteStreamId, "tcp", remoteIp, static_cast<unsigned int>(remotePort),
         &g_noopClientListener, useTls, ca);
     pull->relay->setUpstream(pull->client.get());
@@ -147,7 +147,7 @@ bool CascadeBridge::startPull(const std::string& cascadeId,
 void CascadeBridge::stopPull(const std::string& cascadeId)
 {
     std::unique_ptr<PullSession> pull;
-    owt_base::InternalServer* server = nullptr;
+    framedag_base::InternalServer* server = nullptr;
     {
         std::scoped_lock lock(m_mutex);
         auto it = m_pulls.find(cascadeId);
@@ -198,4 +198,4 @@ void CascadeBridge::stopAll()
     m_server.reset();
 }
 
-} // namespace owt_conference
+} // namespace framedag_conference

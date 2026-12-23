@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_SOFT_VIDEO_COMPOSITOR_H_
-#define OWT_SOFT_VIDEO_COMPOSITOR_H_
+#ifndef FRAMEDAG_SOFT_VIDEO_COMPOSITOR_H_
+#define FRAMEDAG_SOFT_VIDEO_COMPOSITOR_H_
 
 #include <atomic>
 #include <condition_variable>
@@ -21,7 +21,7 @@
 
 #include "VideoLayoutEngine.h"
 
-namespace owt_video {
+namespace framedag_video {
 
 struct RgbColor {
     uint8_t r = 0;
@@ -37,7 +37,7 @@ struct YuvColor {
     static YuvColor fromRgb(RgbColor rgb);
 };
 
-class SoftVideoCompositor final : public owt_base::FrameSource {
+class SoftVideoCompositor final : public framedag_base::FrameSource {
     DECLARE_LOGGER();
 
 public:
@@ -56,12 +56,12 @@ public:
     void stop();
 
     void pushInputFrame(const std::string& streamId,
-                        std::shared_ptr<owt_base::I420Buffer> buffer);
+                        std::shared_ptr<framedag_base::I420Buffer> buffer);
     void setInputActive(const std::string& streamId, bool active);
     void removeInput(const std::string& streamId);
     void updateLayout(std::vector<RegionSpec> regions);
 
-    std::shared_ptr<owt_base::I420Buffer> composeOnce(uint32_t timestamp90k,
+    std::shared_ptr<framedag_base::I420Buffer> composeOnce(uint32_t timestamp90k,
                                                       bool deliver = true);
 
     [[nodiscard]] uint32_t width() const noexcept { return m_width; }
@@ -71,7 +71,7 @@ public:
 private:
     struct InputSlot {
         bool active = true;
-        std::shared_ptr<owt_base::I420Buffer> latestFrame;
+        std::shared_ptr<framedag_base::I420Buffer> latestFrame;
     };
 
     void renderLoop();
@@ -92,6 +92,6 @@ private:
     uint32_t m_timestamp90k = 0;
 };
 
-} // namespace owt_video
+} // namespace framedag_video
 
-#endif // OWT_SOFT_VIDEO_COMPOSITOR_H_
+#endif // FRAMEDAG_SOFT_VIDEO_COMPOSITOR_H_

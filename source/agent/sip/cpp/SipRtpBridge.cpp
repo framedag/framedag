@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -11,34 +11,34 @@
 
 #include <Metrics.h>
 
-namespace owt_sip {
+namespace framedag_sip {
 
-DEFINE_LOGGER(SipRtpBridge, "owt.SipRtpBridge");
+DEFINE_LOGGER(SipRtpBridge, "framedag.SipRtpBridge");
 
 namespace {
 
 constexpr size_t kMaxRtpPayload = 1200;
 
-owt_base::FrameFormat payloadTypeToFormat(uint8_t pt, bool isVideo)
+framedag_base::FrameFormat payloadTypeToFormat(uint8_t pt, bool isVideo)
 {
     if (!isVideo) {
-        if (pt == 0) return owt_base::FRAME_FORMAT_PCMU;
-        if (pt == 8) return owt_base::FRAME_FORMAT_PCMA;
-        if (pt == 111) return owt_base::FRAME_FORMAT_OPUS;
-        return owt_base::FRAME_FORMAT_PCMU;
+        if (pt == 0) return framedag_base::FRAME_FORMAT_PCMU;
+        if (pt == 8) return framedag_base::FRAME_FORMAT_PCMA;
+        if (pt == 111) return framedag_base::FRAME_FORMAT_OPUS;
+        return framedag_base::FRAME_FORMAT_PCMU;
     }
-    if (pt == 97) return owt_base::FRAME_FORMAT_H264;
-    return owt_base::FRAME_FORMAT_VP8;
+    if (pt == 97) return framedag_base::FRAME_FORMAT_H264;
+    return framedag_base::FRAME_FORMAT_VP8;
 }
 
-uint8_t formatToPayloadType(owt_base::FrameFormat fmt)
+uint8_t formatToPayloadType(framedag_base::FrameFormat fmt)
 {
     switch (fmt) {
-        case owt_base::FRAME_FORMAT_PCMU: return 0;
-        case owt_base::FRAME_FORMAT_PCMA: return 8;
-        case owt_base::FRAME_FORMAT_OPUS: return 111;
-        case owt_base::FRAME_FORMAT_H264: return 97;
-        case owt_base::FRAME_FORMAT_VP8:
+        case framedag_base::FRAME_FORMAT_PCMU: return 0;
+        case framedag_base::FRAME_FORMAT_PCMA: return 8;
+        case framedag_base::FRAME_FORMAT_OPUS: return 111;
+        case framedag_base::FRAME_FORMAT_H264: return 97;
+        case framedag_base::FRAME_FORMAT_VP8:
         default: return 96;
     }
 }
@@ -172,21 +172,21 @@ void SipRtpBridge::sendRtpPacket(asio::ip::udp::socket& sock,
     sock.send_to(buffers, dst, 0, ec);
     if (!ec) {
         m_packetsOut.fetch_add(1, std::memory_order_relaxed);
-        owt_base::MetricsRegistry::instance().incrementCounter(
-            "owt_sip_rtp_packets_out_total", 1.0, "Total outbound SIP RTP packets");
+        framedag_base::MetricsRegistry::instance().incrementCounter(
+            "framedag_sip_rtp_packets_out_total", 1.0, "Total outbound SIP RTP packets");
     }
 }
 
-void SipRtpBridge::onFrame(const owt_base::Frame& frame)
+void SipRtpBridge::onFrame(const framedag_base::Frame& frame)
 {
     if (!frame.payload || frame.length == 0) {
         return;
     }
-    const bool isAudio = (frame.format == owt_base::FRAME_FORMAT_PCMU ||
-                          frame.format == owt_base::FRAME_FORMAT_PCMA ||
-                          frame.format == owt_base::FRAME_FORMAT_OPUS);
-    const bool isVideo = (frame.format == owt_base::FRAME_FORMAT_VP8 ||
-                          frame.format == owt_base::FRAME_FORMAT_H264);
+    const bool isAudio = (frame.format == framedag_base::FRAME_FORMAT_PCMU ||
+                          frame.format == framedag_base::FRAME_FORMAT_PCMA ||
+                          frame.format == framedag_base::FRAME_FORMAT_OPUS);
+    const bool isVideo = (frame.format == framedag_base::FRAME_FORMAT_VP8 ||
+                          frame.format == framedag_base::FRAME_FORMAT_H264);
 
     if (isAudio && m_hasRemoteAudio.load(std::memory_order_acquire)) {
         const uint8_t pt = formatToPayloadType(frame.format);
@@ -198,7 +198,7 @@ void SipRtpBridge::onFrame(const owt_base::Frame& frame)
 
     if (isVideo && m_hasRemoteVideo.load(std::memory_order_acquire)) {
         const uint8_t pt = formatToPayloadType(frame.format);
-        if (frame.format == owt_base::FRAME_FORMAT_H264 && frame.length > kMaxRtpPayload) {
+        if (frame.format == framedag_base::FRAME_FORMAT_H264 && frame.length > kMaxRtpPayload) {
             // Simple RFC 6184 FU-A fragmentation
             const uint8_t nalHeader = frame.payload[0];
             const uint8_t nri = nalHeader & 0x60;
@@ -268,11 +268,11 @@ void SipRtpBridge::receiveLoop(asio::ip::udp::socket& sock, bool isVideo)
         if (payloadLen == 0) continue;
 
         m_packetsIn.fetch_add(1, std::memory_order_relaxed);
-        owt_base::MetricsRegistry::instance().incrementCounter(
-            "owt_sip_rtp_packets_in_total", 1.0, "Total inbound SIP RTP packets");
+        framedag_base::MetricsRegistry::instance().incrementCounter(
+            "framedag_sip_rtp_packets_in_total", 1.0, "Total inbound SIP RTP packets");
 
         const auto fmt = payloadTypeToFormat(pt, isVideo);
-        if (isVideo && fmt == owt_base::FRAME_FORMAT_H264 && payloadLen >= 2 &&
+        if (isVideo && fmt == framedag_base::FRAME_FORMAT_H264 && payloadLen >= 2 &&
             (payload[0] & 0x1F) == 28) {
             // RFC 6184 FU-A reassembly
             const bool start = (payload[1] & 0x80) != 0;
@@ -285,7 +285,7 @@ void SipRtpBridge::receiveLoop(asio::ip::udp::socket& sock, bool isVideo)
             if (!fuaReassembly.empty()) {
                 fuaReassembly.insert(fuaReassembly.end(), payload + 2, payload + payloadLen);
                 if (end) {
-                    owt_base::Frame frame{};
+                    framedag_base::Frame frame{};
                     frame.format = fmt;
                     frame.payload = fuaReassembly.data();
                     frame.length = static_cast<uint32_t>(fuaReassembly.size());
@@ -298,14 +298,14 @@ void SipRtpBridge::receiveLoop(asio::ip::udp::socket& sock, bool isVideo)
             continue;
         }
 
-        owt_base::Frame frame{};
+        framedag_base::Frame frame{};
         frame.format = fmt;
         frame.payload = const_cast<uint8_t*>(payload);
         frame.length = static_cast<uint32_t>(payloadLen);
         frame.timeStamp = ts;
         if (!isVideo) {
-            frame.additionalInfo.audio.sampleRate = (fmt == owt_base::FRAME_FORMAT_OPUS) ? 48000 : 8000;
-            frame.additionalInfo.audio.channels = (fmt == owt_base::FRAME_FORMAT_OPUS) ? 2 : 1;
+            frame.additionalInfo.audio.sampleRate = (fmt == framedag_base::FRAME_FORMAT_OPUS) ? 48000 : 8000;
+            frame.additionalInfo.audio.channels = (fmt == framedag_base::FRAME_FORMAT_OPUS) ? 2 : 1;
         } else {
             frame.additionalInfo.video.isKeyFrame = true;
         }
@@ -313,4 +313,4 @@ void SipRtpBridge::receiveLoop(asio::ip::udp::socket& sock, bool isVideo)
     }
 }
 
-} // namespace owt_sip
+} // namespace framedag_sip

@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_VIDEO_LAYOUT_ENGINE_H_
-#define OWT_VIDEO_LAYOUT_ENGINE_H_
+#ifndef FRAMEDAG_VIDEO_LAYOUT_ENGINE_H_
+#define FRAMEDAG_VIDEO_LAYOUT_ENGINE_H_
 
 #include <cstdint>
 #include <optional>
@@ -13,7 +13,7 @@
 
 #include "video_agent.pb.h"
 
-namespace owt_video {
+namespace framedag_video {
 
 struct Rational {
     int32_t num = 0;
@@ -63,13 +63,13 @@ public:
     [[nodiscard]] FitPolicy fitPolicy() const noexcept { return m_fitPolicy; }
     [[nodiscard]] int maxInput() const noexcept { return m_maxInput; }
 
-    owt::video_agent::VideoLayoutChangeData toProto(const std::string& owner,
+    framedag::video_agent::VideoLayoutChangeData toProto(const std::string& owner,
                                                     const std::string& label,
                                                     const std::string& domain) const;
 
     static std::vector<RegionSpec> buildDefaultGrid(size_t count);
-    static RegionSpec regionFromProto(const owt::Region& proto);
-    static RegionSpec regionMapFromProto(const owt::RegionMap& proto);
+    static RegionSpec regionFromProto(const framedag::Region& proto);
+    static RegionSpec regionMapFromProto(const framedag::RegionMap& proto);
 
 private:
     void rebuildAutoLayout();
@@ -84,6 +84,6 @@ private:
     bool m_customPinned = false;
 };
 
-} // namespace owt_video
+} // namespace framedag_video
 
-#endif // OWT_VIDEO_LAYOUT_ENGINE_H_
+#endif // FRAMEDAG_VIDEO_LAYOUT_ENGINE_H_

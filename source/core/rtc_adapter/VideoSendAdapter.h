@@ -47,7 +47,7 @@ public:
     VideoSendAdapterImpl& operator=(const VideoSendAdapterImpl&) = delete;
 
     // Implement VideoSendAdapter
-    void onFrame(const owt_base::Frame&) override;
+    void onFrame(const framedag_base::Frame&) override;
     int onRtcpData(const char* data, int len) override;
     void reset() override;
     uint32_t ssrc() override { return m_ssrc; }
@@ -76,7 +76,7 @@ private:
     std::unique_ptr<webrtc::ModuleRtpRtcpImpl2> m_rtpRtcp;
     std::shared_mutex m_rtpRtcpMutex;
 
-    owt_base::FrameFormat m_frameFormat = owt_base::FRAME_FORMAT_UNKNOWN;
+    framedag_base::FrameFormat m_frameFormat = framedag_base::FRAME_FORMAT_UNKNOWN;
     uint16_t m_frameWidth = 0;
     uint16_t m_frameHeight = 0;
     uint32_t m_ssrc = 0;

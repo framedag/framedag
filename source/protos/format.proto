@@ -1,7 +1,7 @@
 //
 syntax = "proto3";
 
-package owt;
+package framedag;
 
 /// Media formats
 // Audio Format

@@ -20,7 +20,7 @@
 
 
 using namespace std::chrono_literals;
-using namespace owt_webrtc;
+using namespace framedag_webrtc;
 
 namespace {
 
@@ -45,15 +45,15 @@ const char* kTestOfferSdp =
     "a=rtcp-fb:96 nack pli\r\n"
     "a=ssrc:777888 cname:tester\r\n";
 
-class TestRelaySource final : public owt_base::FrameSource {
+class TestRelaySource final : public framedag_base::FrameSource {
 public:
-    void push(const owt_base::Frame& frame) { deliverFrame(frame); }
+    void push(const framedag_base::Frame& frame) { deliverFrame(frame); }
 };
 
-class CapturingVideoDest final : public owt_base::FrameDestination {
+class CapturingVideoDest final : public framedag_base::FrameDestination {
 public:
     explicit CapturingVideoDest(TestRelaySource* source) : m_source(source) {}
-    void onFrame(const owt_base::Frame& frame) override
+    void onFrame(const framedag_base::Frame& frame) override
     {
         if (m_source && frame.payload && frame.length > 0) {
             ++frames;
@@ -64,7 +64,7 @@ public:
     std::atomic<int> frames{0};
 };
 
-class UpstreamListener final : public owt_base::InternalServer::Listener {
+class UpstreamListener final : public framedag_base::InternalServer::Listener {
 public:
     void onConnected(const std::string& id) override
     {
@@ -83,14 +83,14 @@ public:
     std::string connectedId;
 };
 
-class DecodedVideoWaiter final : public owt_base::FrameDestination {
+class DecodedVideoWaiter final : public framedag_base::FrameDestination {
 public:
-    void onFrame(const owt_base::Frame& frame) override
+    void onFrame(const framedag_base::Frame& frame) override
     {
-        if (frame.format != owt_base::FRAME_FORMAT_I420 || !frame.payload) {
+        if (frame.format != framedag_base::FRAME_FORMAT_I420 || !frame.payload) {
             return;
         }
-        const auto* raw = reinterpret_cast<const owt_base::RawVideoFrame*>(frame.payload);
+        const auto* raw = reinterpret_cast<const framedag_base::RawVideoFrame*>(frame.payload);
         if (!raw || !raw->buffer) {
             return;
         }
@@ -112,9 +112,9 @@ public:
     int height = 0;
 };
 
-std::shared_ptr<owt_base::I420Buffer> makeTestPattern(int width, int height, uint8_t seed)
+std::shared_ptr<framedag_base::I420Buffer> makeTestPattern(int width, int height, uint8_t seed)
 {
-    auto buf = owt_base::I420Buffer::Create(width, height);
+    auto buf = framedag_base::I420Buffer::Create(width, height);
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
             buf->MutableDataY()[y * buf->StrideY() + x] =
@@ -149,7 +149,7 @@ TEST(WebRtcAgentGrpcTest, FullRpcLifecycleAndNotifications) {
 
     auto channel = grpc::CreateChannel(
         "127.0.0.1:" + std::to_string(selectedPort), grpc::InsecureChannelCredentials());
-    auto stub = owt::webrtc_agent::WebRTCAgent::NewStub(channel);
+    auto stub = framedag::webrtc_agent::WebRTCAgent::NewStub(channel);
 
     // 1. ListenToNotifications on background thread
     std::mutex mtx;
@@ -158,20 +158,20 @@ TEST(WebRtcAgentGrpcTest, FullRpcLifecycleAndNotifications) {
     bool gotTrackAdded = false;
     grpc::ClientContext streamCtx;
     std::jthread readerThread([&]() {
-        owt::ListenRequest req;
+        framedag::ListenRequest req;
         req.set_id("test-listener");
         auto reader = stub->ListenToNotifications(&streamCtx, req);
-        owt::ProgressNotification notif;
+        framedag::ProgressNotification notif;
         while (reader->Read(&notif)) {
             if (notif.name() == "onTransportProgress") {
-                owt::webrtc_agent::TransportProgressData data;
+                framedag::webrtc_agent::TransportProgressData data;
                 if (notif.data().UnpackTo(&data) && data.status().type() == "answer") {
                     std::scoped_lock lock(mtx);
                     gotAnswer = true;
                     cv.notify_all();
                 }
             } else if (notif.name() == "onTrackUpdate") {
-                owt::webrtc_agent::TrackUpdateData data;
+                framedag::webrtc_agent::TrackUpdateData data;
                 if (notif.data().UnpackTo(&data) && data.type() == "TRACK_ADDED") {
                     std::scoped_lock lock(mtx);
                     gotTrackAdded = true;
@@ -186,8 +186,8 @@ TEST(WebRtcAgentGrpcTest, FullRpcLifecycleAndNotifications) {
     // 2. GetInternalAddress
     {
         grpc::ClientContext ctx;
-        owt::Empty req;
-        owt::AddressReply reply;
+        framedag::Empty req;
+        framedag::AddressReply reply;
         ASSERT_TRUE(stub->GetInternalAddress(&ctx, req, &reply).ok());
         EXPECT_GT(reply.port(), 0);
     }
@@ -195,21 +195,21 @@ TEST(WebRtcAgentGrpcTest, FullRpcLifecycleAndNotifications) {
     // 3. CreateTransport
     {
         grpc::ClientContext ctx;
-        owt::webrtc_agent::TransportRequest req;
+        framedag::webrtc_agent::TransportRequest req;
         req.set_id("tr-1");
         req.set_controller("conf-1");
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->CreateTransport(&ctx, req, &reply).ok());
     }
 
     // 4. ProcessSignaling (offer) -> expect answer + TRACK_ADDED notifications
     {
         grpc::ClientContext ctx;
-        owt::webrtc_agent::SignalingRequest req;
+        framedag::webrtc_agent::SignalingRequest req;
         req.set_id("tr-1");
         req.mutable_signaling()->set_type("offer");
         req.mutable_signaling()->set_sdp(kTestOfferSdp);
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->ProcessSignaling(&ctx, req, &reply).ok());
     }
 
@@ -223,16 +223,16 @@ TEST(WebRtcAgentGrpcTest, FullRpcLifecycleAndNotifications) {
     // 5. Publish
     {
         grpc::ClientContext ctx;
-        owt::PublishRequest req;
+        framedag::PublishRequest req;
         req.set_id("pub-1");
         req.set_type("webrtc");
-        owt::webrtc_agent::RequestOption opt;
+        framedag::webrtc_agent::RequestOption opt;
         opt.set_transportid("tr-1");
         auto* t = opt.add_tracks();
         t->set_mid("0");
         t->set_type("video");
         req.mutable_option()->PackFrom(opt);
-        owt::PublishReply reply;
+        framedag::PublishReply reply;
         ASSERT_TRUE(stub->Publish(&ctx, req, &reply).ok());
         EXPECT_EQ(reply.id(), "pub-1");
     }
@@ -240,16 +240,16 @@ TEST(WebRtcAgentGrpcTest, FullRpcLifecycleAndNotifications) {
     // 6. Subscribe
     {
         grpc::ClientContext ctx;
-        owt::SubscribeRequest req;
+        framedag::SubscribeRequest req;
         req.set_id("sub-1");
         req.set_type("webrtc");
-        owt::webrtc_agent::RequestOption opt;
+        framedag::webrtc_agent::RequestOption opt;
         opt.set_transportid("tr-1");
         auto* t = opt.add_tracks();
         t->set_mid("0");
         t->set_type("video");
         req.mutable_option()->PackFrom(opt);
-        owt::SubscribeReply reply;
+        framedag::SubscribeReply reply;
         ASSERT_TRUE(stub->Subscribe(&ctx, req, &reply).ok());
         EXPECT_EQ(reply.id(), "sub-1");
     }
@@ -257,52 +257,52 @@ TEST(WebRtcAgentGrpcTest, FullRpcLifecycleAndNotifications) {
     // 7. Linkup
     {
         grpc::ClientContext ctx;
-        owt::LinkupRequest req;
+        framedag::LinkupRequest req;
         req.set_id("sub-1");
         req.mutable_from()->mutable_video()->set_id("pub-1");
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->Linkup(&ctx, req, &reply).ok());
     }
 
     // 8. SessionControl
     {
         grpc::ClientContext ctx;
-        owt::webrtc_agent::ControlRequest req;
+        framedag::webrtc_agent::ControlRequest req;
         req.set_id("tr-1");
         req.add_tracks("0");
         req.set_direction("in");
         req.set_action("off");
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->SessionControl(&ctx, req, &reply).ok());
     }
 
     // 9. Cutoff, Unsubscribe, Unpublish, DestroyTransport
     {
         grpc::ClientContext ctx;
-        owt::CutoffRequest req;
+        framedag::CutoffRequest req;
         req.set_id("sub-1");
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->Cutoff(&ctx, req, &reply).ok());
     }
     {
         grpc::ClientContext ctx;
-        owt::UnsubscribeRequest req;
+        framedag::UnsubscribeRequest req;
         req.set_id("sub-1");
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->Unsubscribe(&ctx, req, &reply).ok());
     }
     {
         grpc::ClientContext ctx;
-        owt::UnpublishRequest req;
+        framedag::UnpublishRequest req;
         req.set_id("pub-1");
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->Unpublish(&ctx, req, &reply).ok());
     }
     {
         grpc::ClientContext ctx;
-        owt::IdRequest req;
+        framedag::IdRequest req;
         req.set_id("tr-1");
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->DestroyTransport(&ctx, req, &reply).ok());
     }
 
@@ -329,7 +329,7 @@ TEST(WebRtcAgentGrpcTest, DeferredSubscribeAndLinkupBeforeSignalingDeliverMedia)
 
     auto channel = grpc::CreateChannel(
         "127.0.0.1:" + std::to_string(selectedPort), grpc::InsecureChannelCredentials());
-    auto stub = owt::webrtc_agent::WebRTCAgent::NewStub(channel);
+    auto stub = framedag::webrtc_agent::WebRTCAgent::NewStub(channel);
 
     // Capture the SDP answer emitted asynchronously by the service.
     std::mutex signalMtx;
@@ -337,15 +337,15 @@ TEST(WebRtcAgentGrpcTest, DeferredSubscribeAndLinkupBeforeSignalingDeliverMedia)
     std::string answerSdp;
     grpc::ClientContext streamCtx;
     std::jthread readerThread([&]() {
-        owt::ListenRequest req;
+        framedag::ListenRequest req;
         req.set_id("deferred-listener");
         auto reader = stub->ListenToNotifications(&streamCtx, req);
-        owt::ProgressNotification notif;
+        framedag::ProgressNotification notif;
         while (reader->Read(&notif)) {
             if (notif.name() != "onTransportProgress") {
                 continue;
             }
-            owt::webrtc_agent::TransportProgressData data;
+            framedag::webrtc_agent::TransportProgressData data;
             if (!notif.data().UnpackTo(&data) || data.status().type() != "answer") {
                 continue;
             }
@@ -358,42 +358,42 @@ TEST(WebRtcAgentGrpcTest, DeferredSubscribeAndLinkupBeforeSignalingDeliverMedia)
 
     // Upstream media server that will be linked to the WHEP-like subscription.
     UpstreamListener upstreamListener;
-    owt_base::InternalServer upstream("tcp", 0, 0, &upstreamListener);
+    framedag_base::InternalServer upstream("tcp", 0, 0, &upstreamListener);
     TestRelaySource upstreamSource;
     ASSERT_TRUE(upstream.addSource("upstream-video", &upstreamSource));
 
     // 1. Create transport, subscribe, and linkup BEFORE remote SDP offer arrives.
     {
         grpc::ClientContext ctx;
-        owt::webrtc_agent::TransportRequest req;
+        framedag::webrtc_agent::TransportRequest req;
         req.set_id("tr-deferred");
         req.set_controller("conf-1");
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->CreateTransport(&ctx, req, &reply).ok());
     }
     {
         grpc::ClientContext ctx;
-        owt::SubscribeRequest req;
+        framedag::SubscribeRequest req;
         req.set_id("sub-deferred");
         req.set_type("webrtc");
-        owt::webrtc_agent::RequestOption opt;
+        framedag::webrtc_agent::RequestOption opt;
         opt.set_transportid("tr-deferred");
         auto* track = opt.add_tracks();
         track->set_mid("0");
         track->set_type("video");
         req.mutable_option()->PackFrom(opt);
-        owt::SubscribeReply reply;
+        framedag::SubscribeReply reply;
         ASSERT_TRUE(stub->Subscribe(&ctx, req, &reply).ok());
     }
     {
         grpc::ClientContext ctx;
-        owt::LinkupRequest req;
+        framedag::LinkupRequest req;
         req.set_id("sub-deferred");
         auto* video = req.mutable_from()->mutable_video();
         video->set_id("upstream-video");
         video->set_ip("127.0.0.1");
         video->set_port(static_cast<int32_t>(upstream.getListeningPort()));
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->Linkup(&ctx, req, &reply).ok());
     }
 
@@ -403,11 +403,11 @@ TEST(WebRtcAgentGrpcTest, DeferredSubscribeAndLinkupBeforeSignalingDeliverMedia)
     bool forwardCandidates = false;
     auto sendCandidate = [&](const std::string& cand) {
         grpc::ClientContext c;
-        owt::webrtc_agent::SignalingRequest sreq;
+        framedag::webrtc_agent::SignalingRequest sreq;
         sreq.set_id("tr-deferred");
         sreq.mutable_signaling()->set_type("candidate");
         sreq.mutable_signaling()->mutable_candidate()->set_candidate(cand);
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         (void)stub->ProcessSignaling(&c, sreq, &rep);
     };
 
@@ -448,11 +448,11 @@ TEST(WebRtcAgentGrpcTest, DeferredSubscribeAndLinkupBeforeSignalingDeliverMedia)
 
     {
         grpc::ClientContext ctx;
-        owt::webrtc_agent::SignalingRequest req;
+        framedag::webrtc_agent::SignalingRequest req;
         req.set_id("tr-deferred");
         req.mutable_signaling()->set_type("offer");
         req.mutable_signaling()->set_sdp(offerSdp);
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->ProcessSignaling(&ctx, req, &reply).ok());
     }
     std::string answer;
@@ -481,23 +481,23 @@ TEST(WebRtcAgentGrpcTest, DeferredSubscribeAndLinkupBeforeSignalingDeliverMedia)
     ASSERT_TRUE(upstreamListener.waitForConnection(5s));
 
     // 3. Push real VP8 frames through the linked upstream source and decode at peer.
-    owt_base::FrameSource* inbound = peer.getInboundTrackSource("0");
+    framedag_base::FrameSource* inbound = peer.getInboundTrackSource("0");
     ASSERT_NE(inbound, nullptr);
-    owt_base::FFmpegFrameDecoder decoder;
-    ASSERT_TRUE(decoder.init(owt_base::FRAME_FORMAT_VP8));
+    framedag_base::FFmpegFrameDecoder decoder;
+    ASSERT_TRUE(decoder.init(framedag_base::FRAME_FORMAT_VP8));
     DecodedVideoWaiter waiter;
     inbound->addVideoDestination(&decoder);
     decoder.addVideoDestination(&waiter);
 
     CapturingVideoDest capture(&upstreamSource);
-    owt_base::FFmpegFrameEncoder encoder(owt_base::FRAME_FORMAT_VP8);
+    framedag_base::FFmpegFrameEncoder encoder(framedag_base::FRAME_FORMAT_VP8);
     const int32_t streamId = encoder.generateStream(320, 240, 30, 500, 1, &capture);
     ASSERT_GT(streamId, 0);
     for (int i = 0; i < 10; ++i) {
         auto buf = makeTestPattern(320, 240, static_cast<uint8_t>(i * 17));
-        owt_base::RawVideoFrame raw{buf, static_cast<uint32_t>(i * 3000 + 90000)};
-        owt_base::Frame frame{};
-        frame.format = owt_base::FRAME_FORMAT_I420;
+        framedag_base::RawVideoFrame raw{buf, static_cast<uint32_t>(i * 3000 + 90000)};
+        framedag_base::Frame frame{};
+        frame.format = framedag_base::FRAME_FORMAT_I420;
         frame.payload = reinterpret_cast<uint8_t*>(&raw);
         frame.timeStamp = raw.timestamp;
         frame.additionalInfo.video.width = 320;
@@ -539,22 +539,22 @@ TEST(WebRtcAgentGrpcTest, DeferredPublishBeforeSignalingDeliversMediaToInternalS
 
     auto channel = grpc::CreateChannel(
         "127.0.0.1:" + std::to_string(selectedPort), grpc::InsecureChannelCredentials());
-    auto stub = owt::webrtc_agent::WebRTCAgent::NewStub(channel);
+    auto stub = framedag::webrtc_agent::WebRTCAgent::NewStub(channel);
 
     std::mutex signalMtx;
     std::condition_variable signalCv;
     std::string answerSdp;
     grpc::ClientContext streamCtx;
     std::jthread readerThread([&]() {
-        owt::ListenRequest req;
+        framedag::ListenRequest req;
         req.set_id("publish-listener");
         auto reader = stub->ListenToNotifications(&streamCtx, req);
-        owt::ProgressNotification notif;
+        framedag::ProgressNotification notif;
         while (reader->Read(&notif)) {
             if (notif.name() != "onTransportProgress") {
                 continue;
             }
-            owt::webrtc_agent::TransportProgressData data;
+            framedag::webrtc_agent::TransportProgressData data;
             if (!notif.data().UnpackTo(&data) || data.status().type() != "answer") {
                 continue;
             }
@@ -568,8 +568,8 @@ TEST(WebRtcAgentGrpcTest, DeferredPublishBeforeSignalingDeliversMediaToInternalS
     int32_t internalPort = 0;
     {
         grpc::ClientContext ctx;
-        owt::Empty req;
-        owt::AddressReply reply;
+        framedag::Empty req;
+        framedag::AddressReply reply;
         ASSERT_TRUE(stub->GetInternalAddress(&ctx, req, &reply).ok());
         internalPort = reply.port();
         ASSERT_GT(internalPort, 0);
@@ -578,24 +578,24 @@ TEST(WebRtcAgentGrpcTest, DeferredPublishBeforeSignalingDeliversMediaToInternalS
     // 1. Create transport and publish BEFORE remote offer arrives.
     {
         grpc::ClientContext ctx;
-        owt::webrtc_agent::TransportRequest req;
+        framedag::webrtc_agent::TransportRequest req;
         req.set_id("tr-pub-deferred");
         req.set_controller("conf-1");
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->CreateTransport(&ctx, req, &reply).ok());
     }
     {
         grpc::ClientContext ctx;
-        owt::PublishRequest req;
+        framedag::PublishRequest req;
         req.set_id("pub-deferred");
         req.set_type("webrtc");
-        owt::webrtc_agent::RequestOption opt;
+        framedag::webrtc_agent::RequestOption opt;
         opt.set_transportid("tr-pub-deferred");
         auto* track = opt.add_tracks();
         track->set_mid("0");
         track->set_type("video");
         req.mutable_option()->PackFrom(opt);
-        owt::PublishReply reply;
+        framedag::PublishReply reply;
         ASSERT_TRUE(stub->Publish(&ctx, req, &reply).ok());
         EXPECT_EQ(reply.id(), "pub-deferred");
     }
@@ -606,11 +606,11 @@ TEST(WebRtcAgentGrpcTest, DeferredPublishBeforeSignalingDeliversMediaToInternalS
     bool forwardCandidates = false;
     auto sendCandidate = [&](const std::string& cand) {
         grpc::ClientContext c;
-        owt::webrtc_agent::SignalingRequest sreq;
+        framedag::webrtc_agent::SignalingRequest sreq;
         sreq.set_id("tr-pub-deferred");
         sreq.mutable_signaling()->set_type("candidate");
         sreq.mutable_signaling()->mutable_candidate()->set_candidate(cand);
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         (void)stub->ProcessSignaling(&c, sreq, &rep);
     };
 
@@ -651,11 +651,11 @@ TEST(WebRtcAgentGrpcTest, DeferredPublishBeforeSignalingDeliversMediaToInternalS
 
     {
         grpc::ClientContext ctx;
-        owt::webrtc_agent::SignalingRequest req;
+        framedag::webrtc_agent::SignalingRequest req;
         req.set_id("tr-pub-deferred");
         req.mutable_signaling()->set_type("offer");
         req.mutable_signaling()->set_sdp(offerSdp);
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->ProcessSignaling(&ctx, req, &reply).ok());
     }
     std::string answer;
@@ -682,7 +682,7 @@ TEST(WebRtcAgentGrpcTest, DeferredPublishBeforeSignalingDeliversMediaToInternalS
     }
 
     // 3. Connect an internal client to the published stream after signaling.
-    struct CountingClientListener final : public owt_base::InternalClient::Listener {
+    struct CountingClientListener final : public framedag_base::InternalClient::Listener {
         void onConnected() override
         {
             std::scoped_lock lock(mtx);
@@ -700,8 +700,8 @@ TEST(WebRtcAgentGrpcTest, DeferredPublishBeforeSignalingDeliversMediaToInternalS
         bool connected = false;
     } clientListener;
 
-    struct CountingVideoSink final : public owt_base::FrameDestination {
-        void onFrame(const owt_base::Frame& frame) override
+    struct CountingVideoSink final : public framedag_base::FrameDestination {
+        void onFrame(const framedag_base::Frame& frame) override
         {
             if (!frame.payload || frame.length == 0) {
                 return;
@@ -719,25 +719,25 @@ TEST(WebRtcAgentGrpcTest, DeferredPublishBeforeSignalingDeliversMediaToInternalS
         std::mutex mtx;
         std::condition_variable cv;
         int count = 0;
-        owt_base::FrameFormat lastFormat = owt_base::FRAME_FORMAT_UNKNOWN;
+        framedag_base::FrameFormat lastFormat = framedag_base::FRAME_FORMAT_UNKNOWN;
     } sink;
 
-    owt_base::InternalClient internalClient(
+    framedag_base::InternalClient internalClient(
         "pub-deferred", "tcp", "127.0.0.1", static_cast<unsigned int>(internalPort),
         &clientListener);
     internalClient.addVideoDestination(&sink);
     ASSERT_TRUE(clientListener.waitForConnected(5s));
 
-    owt_base::FrameDestination* outbound = peer.getOutboundTrackDest("0");
+    framedag_base::FrameDestination* outbound = peer.getOutboundTrackDest("0");
     ASSERT_NE(outbound, nullptr);
-    owt_base::FFmpegFrameEncoder encoder(owt_base::FRAME_FORMAT_VP8);
+    framedag_base::FFmpegFrameEncoder encoder(framedag_base::FRAME_FORMAT_VP8);
     const int32_t streamId = encoder.generateStream(320, 240, 30, 500, 1, outbound);
     ASSERT_GT(streamId, 0);
     for (int i = 0; i < 10; ++i) {
         auto buf = makeTestPattern(320, 240, static_cast<uint8_t>(i * 19));
-        owt_base::RawVideoFrame raw{buf, static_cast<uint32_t>(i * 3000 + 90000)};
-        owt_base::Frame frame{};
-        frame.format = owt_base::FRAME_FORMAT_I420;
+        framedag_base::RawVideoFrame raw{buf, static_cast<uint32_t>(i * 3000 + 90000)};
+        framedag_base::Frame frame{};
+        frame.format = framedag_base::FRAME_FORMAT_I420;
         frame.payload = reinterpret_cast<uint8_t*>(&raw);
         frame.timeStamp = raw.timestamp;
         frame.additionalInfo.video.width = 320;
@@ -747,7 +747,7 @@ TEST(WebRtcAgentGrpcTest, DeferredPublishBeforeSignalingDeliversMediaToInternalS
     }
 
     ASSERT_TRUE(sink.waitForFrame(5s));
-    EXPECT_EQ(sink.lastFormat, owt_base::FRAME_FORMAT_VP8);
+    EXPECT_EQ(sink.lastFormat, framedag_base::FRAME_FORMAT_VP8);
 
     encoder.degenerateStream(streamId);
     internalClient.removeVideoDestination(&sink);

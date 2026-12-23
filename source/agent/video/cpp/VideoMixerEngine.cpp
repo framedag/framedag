@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -12,10 +12,10 @@
 #include <ranges>
 #include <string_view>
 
-namespace owt_video {
+namespace framedag_video {
 
-DEFINE_LOGGER(VideoInputNode, "owt.VideoInputNode");
-DEFINE_LOGGER(VideoMixerEngine, "owt.VideoMixerEngine");
+DEFINE_LOGGER(VideoInputNode, "framedag.VideoInputNode");
+DEFINE_LOGGER(VideoMixerEngine, "framedag.VideoMixerEngine");
 
 namespace {
 
@@ -39,12 +39,12 @@ double parseDoublePrefix(std::string_view text)
     return std::strtod(fallback.c_str(), nullptr);
 }
 
-constexpr std::array<std::pair<std::string_view, owt_base::FrameFormat>, 5> kVideoCodecTable{{
-    {"vp8", owt_base::FRAME_FORMAT_VP8},
-    {"vp9", owt_base::FRAME_FORMAT_VP9},
-    {"h264", owt_base::FRAME_FORMAT_H264},
-    {"h265", owt_base::FRAME_FORMAT_H265},
-    {"av1", owt_base::FRAME_FORMAT_AV1},
+constexpr std::array<std::pair<std::string_view, framedag_base::FrameFormat>, 5> kVideoCodecTable{{
+    {"vp8", framedag_base::FRAME_FORMAT_VP8},
+    {"vp9", framedag_base::FRAME_FORMAT_VP9},
+    {"h264", framedag_base::FRAME_FORMAT_H264},
+    {"h265", framedag_base::FRAME_FORMAT_H265},
+    {"av1", framedag_base::FRAME_FORMAT_AV1},
 }};
 
 } // namespace
@@ -54,7 +54,7 @@ std::vector<std::string> supportedVideoDecodeCodecs()
     std::vector<std::string> out;
     out.reserve(kVideoCodecTable.size());
     for (const auto& [name, fmt] : kVideoCodecTable) {
-        if (owt_base::FFmpegFrameDecoder::supportFormat(fmt)) {
+        if (framedag_base::FFmpegFrameDecoder::supportFormat(fmt)) {
             out.emplace_back(name);
         }
     }
@@ -66,14 +66,14 @@ std::vector<std::string> supportedVideoEncodeCodecs()
     std::vector<std::string> out;
     out.reserve(kVideoCodecTable.size());
     for (const auto& [name, fmt] : kVideoCodecTable) {
-        if (owt_base::FFmpegFrameEncoder::supportFormat(fmt)) {
+        if (framedag_base::FFmpegFrameEncoder::supportFormat(fmt)) {
             out.emplace_back(name);
         }
     }
     return out;
 }
 
-owt_base::FrameFormat parseVideoCodec(std::string_view codec)
+framedag_base::FrameFormat parseVideoCodec(std::string_view codec)
 {
     const std::string lower = toLower(codec);
     const auto it = std::ranges::find_if(kVideoCodecTable, [&](const auto& entry) {
@@ -83,15 +83,15 @@ owt_base::FrameFormat parseVideoCodec(std::string_view codec)
         return it->second;
     }
     if (lower == "hevc") {
-        return owt_base::FRAME_FORMAT_H265;
+        return framedag_base::FRAME_FORMAT_H265;
     }
     if (lower == "av1x") {
-        return owt_base::FRAME_FORMAT_AV1;
+        return framedag_base::FRAME_FORMAT_AV1;
     }
     if (lower == "i420") {
-        return owt_base::FRAME_FORMAT_I420;
+        return framedag_base::FRAME_FORMAT_I420;
     }
-    return owt_base::FRAME_FORMAT_UNKNOWN;
+    return framedag_base::FRAME_FORMAT_UNKNOWN;
 }
 
 uint32_t parseBitrateKbps(std::string_view bitrateSpec,
@@ -123,15 +123,15 @@ uint32_t parseBitrateKbps(std::string_view bitrateSpec,
 
 // ---------- VideoInputNode ----------
 
-void VideoInputNode::DecodedSink::onFrame(const owt_base::Frame& frame)
+void VideoInputNode::DecodedSink::onFrame(const framedag_base::Frame& frame)
 {
     if (!m_parent || !m_parent->isActive()) {
         return;
     }
-    if (frame.format != owt_base::FRAME_FORMAT_I420 || !frame.payload) {
+    if (frame.format != framedag_base::FRAME_FORMAT_I420 || !frame.payload) {
         return;
     }
-    const auto* raw = reinterpret_cast<const owt_base::RawVideoFrame*>(frame.payload);
+    const auto* raw = reinterpret_cast<const framedag_base::RawVideoFrame*>(frame.payload);
     if (raw && raw->buffer && m_parent->m_onDecoded) {
         m_parent->m_onDecoded(m_parent->m_streamId, raw->buffer);
     }
@@ -164,18 +164,18 @@ void VideoInputNode::setActive(bool active)
 
 void VideoInputNode::requestKeyFrameUpstream()
 {
-    owt_base::FeedbackMsg msg(owt_base::VIDEO_FEEDBACK, owt_base::REQUEST_KEY_FRAME);
+    framedag_base::FeedbackMsg msg(framedag_base::VIDEO_FEEDBACK, framedag_base::REQUEST_KEY_FRAME);
     deliverFeedbackMsg(msg);
 }
 
-void VideoInputNode::onFrame(const owt_base::Frame& frame)
+void VideoInputNode::onFrame(const framedag_base::Frame& frame)
 {
     if (!m_active.load(std::memory_order_acquire)) {
         return;
     }
-    if (frame.format == owt_base::FRAME_FORMAT_I420) {
+    if (frame.format == framedag_base::FRAME_FORMAT_I420) {
         if (frame.payload) {
-            const auto* raw = reinterpret_cast<const owt_base::RawVideoFrame*>(frame.payload);
+            const auto* raw = reinterpret_cast<const framedag_base::RawVideoFrame*>(frame.payload);
             if (raw && raw->buffer && m_onDecoded) {
                 m_onDecoded(m_streamId, raw->buffer);
             }
@@ -192,12 +192,12 @@ void VideoInputNode::onFrame(const owt_base::Frame& frame)
         if (m_decoder && m_decodedSink) {
             m_decoder->removeVideoDestination(m_decodedSink.get());
         }
-        m_decoder = std::make_unique<owt_base::FFmpegFrameDecoder>();
+        m_decoder = std::make_unique<framedag_base::FFmpegFrameDecoder>();
         if (!m_decoder->init(frame.format)) {
             ELOG_ERROR("Failed to init FFmpegFrameDecoder for stream=%s format=%s",
-                       m_streamId.c_str(), owt_base::getFormatStr(frame.format));
+                       m_streamId.c_str(), framedag_base::getFormatStr(frame.format));
             m_decoder.reset();
-            m_decoderFormat = owt_base::FRAME_FORMAT_UNKNOWN;
+            m_decoderFormat = framedag_base::FRAME_FORMAT_UNKNOWN;
             return;
         }
         m_decoderFormat = frame.format;
@@ -209,25 +209,25 @@ void VideoInputNode::onFrame(const owt_base::Frame& frame)
 // ---------- OutputFeedbackProxy ----------
 
 OutputFeedbackProxy::OutputFeedbackProxy(
-    std::shared_ptr<owt_base::FFmpegFrameEncoder> encoder,
+    std::shared_ptr<framedag_base::FFmpegFrameEncoder> encoder,
     int32_t encoderStreamId)
     : m_encoder(std::move(encoder))
     , m_encoderStreamId(encoderStreamId)
 {
 }
 
-void OutputFeedbackProxy::onFeedback(const owt_base::FeedbackMsg& msg)
+void OutputFeedbackProxy::onFeedback(const framedag_base::FeedbackMsg& msg)
 {
-    if (!m_encoder || msg.type != owt_base::VIDEO_FEEDBACK) {
+    if (!m_encoder || msg.type != framedag_base::VIDEO_FEEDBACK) {
         return;
     }
     const int32_t id = m_encoderStreamId.load(std::memory_order_acquire);
     if (id < 0) {
         return;
     }
-    if (msg.cmd == owt_base::REQUEST_KEY_FRAME) {
+    if (msg.cmd == framedag_base::REQUEST_KEY_FRAME) {
         m_encoder->requestKeyFrame(id);
-    } else if (msg.cmd == owt_base::SET_BITRATE) {
+    } else if (msg.cmd == framedag_base::SET_BITRATE) {
         m_encoder->setBitrate(msg.data.kbps, id);
     }
 }
@@ -244,7 +244,7 @@ VideoMixerEngine::~VideoMixerEngine()
     deinit();
 }
 
-void VideoMixerEngine::notifyLayoutChanged(const owt::video_agent::VideoLayoutChangeData& data,
+void VideoMixerEngine::notifyLayoutChanged(const framedag::video_agent::VideoLayoutChangeData& data,
                                            const LayoutChangeCallback& cb)
 {
     if (cb) {
@@ -316,7 +316,7 @@ std::shared_ptr<VideoInputNode> VideoMixerEngine::addInput(const std::string& st
         return nullptr;
     }
     std::shared_ptr<VideoInputNode> node;
-    owt::video_agent::VideoLayoutChangeData layoutMsg;
+    framedag::video_agent::VideoLayoutChangeData layoutMsg;
     LayoutChangeCallback cb;
     {
         std::scoped_lock lock(m_mutex);
@@ -332,7 +332,7 @@ std::shared_ptr<VideoInputNode> VideoMixerEngine::addInput(const std::string& st
             streamId,
             codec,
             [comp = m_compositor.get()](const std::string& id,
-                                        std::shared_ptr<owt_base::I420Buffer> buf) {
+                                        std::shared_ptr<framedag_base::I420Buffer> buf) {
                 if (comp) {
                     comp->pushInputFrame(id, std::move(buf));
                 }
@@ -356,7 +356,7 @@ std::shared_ptr<VideoInputNode> VideoMixerEngine::getInput(const std::string& st
 
 bool VideoMixerEngine::removeInput(const std::string& streamId)
 {
-    owt::video_agent::VideoLayoutChangeData layoutMsg;
+    framedag::video_agent::VideoLayoutChangeData layoutMsg;
     LayoutChangeCallback cb;
     bool removed = false;
     {
@@ -400,7 +400,7 @@ std::optional<std::string> VideoMixerEngine::getRegion(const std::string& stream
 
 bool VideoMixerEngine::setRegion(const std::string& streamId, const std::string& regionId)
 {
-    owt::video_agent::VideoLayoutChangeData layoutMsg;
+    framedag::video_agent::VideoLayoutChangeData layoutMsg;
     LayoutChangeCallback cb;
     {
         std::scoped_lock lock(m_mutex);
@@ -417,7 +417,7 @@ bool VideoMixerEngine::setRegion(const std::string& streamId, const std::string&
 
 bool VideoMixerEngine::setPrimary(const std::string& streamId)
 {
-    owt::video_agent::VideoLayoutChangeData layoutMsg;
+    framedag::video_agent::VideoLayoutChangeData layoutMsg;
     LayoutChangeCallback cb;
     {
         std::scoped_lock lock(m_mutex);
@@ -432,8 +432,8 @@ bool VideoMixerEngine::setPrimary(const std::string& streamId)
     return true;
 }
 
-owt::video_agent::VideoLayoutChangeData VideoMixerEngine::setLayout(
-    const owt::video_agent::LayoutData& layoutData)
+framedag::video_agent::VideoLayoutChangeData VideoMixerEngine::setLayout(
+    const framedag::video_agent::LayoutData& layoutData)
 {
     std::vector<RegionSpec> regions;
     regions.reserve(static_cast<size_t>(layoutData.regions_size()));
@@ -441,7 +441,7 @@ owt::video_agent::VideoLayoutChangeData VideoMixerEngine::setLayout(
         regions.push_back(VideoLayoutEngine::regionMapFromProto(rm));
     }
 
-    owt::video_agent::VideoLayoutChangeData layoutMsg;
+    framedag::video_agent::VideoLayoutChangeData layoutMsg;
     LayoutChangeCallback cb;
     {
         std::scoped_lock lock(m_mutex);
@@ -459,8 +459,8 @@ std::optional<GeneratedOutput> VideoMixerEngine::generateOutput(
     const std::string& preferredId)
 {
     const auto fmt = parseVideoCodec(params.codec);
-    if (fmt == owt_base::FRAME_FORMAT_UNKNOWN ||
-        !owt_base::FFmpegFrameEncoder::supportFormat(fmt)) {
+    if (fmt == framedag_base::FRAME_FORMAT_UNKNOWN ||
+        !framedag_base::FFmpegFrameEncoder::supportFormat(fmt)) {
         ELOG_ERROR("Unsupported video output codec: %s", params.codec.c_str());
         return std::nullopt;
     }
@@ -476,11 +476,11 @@ std::optional<GeneratedOutput> VideoMixerEngine::generateOutput(
         resolved.bitrateKbps = parseBitrateKbps("", resolved.width, resolved.height, resolved.framerate);
     }
 
-    std::shared_ptr<owt_base::FFmpegFrameEncoder> encoder;
+    std::shared_ptr<framedag_base::FFmpegFrameEncoder> encoder;
     auto encIt = m_encoders.find(fmt);
     bool newlyAdded = false;
     if (encIt == m_encoders.end()) {
-        encoder = std::make_shared<owt_base::FFmpegFrameEncoder>(fmt);
+        encoder = std::make_shared<framedag_base::FFmpegFrameEncoder>(fmt);
         m_encoders.emplace(fmt, encoder);
         newlyAdded = true;
     } else {
@@ -567,7 +567,7 @@ bool VideoMixerEngine::forceKeyFrame(const std::string& streamId)
     return false;
 }
 
-owt_base::FrameSource* VideoMixerEngine::getOutputSource(const std::string& streamId)
+framedag_base::FrameSource* VideoMixerEngine::getOutputSource(const std::string& streamId)
 {
     std::scoped_lock lock(m_mutex);
     auto it = m_outputs.find(streamId);
@@ -577,4 +577,4 @@ owt_base::FrameSource* VideoMixerEngine::getOutputSource(const std::string& stre
     return it->second.proxy.get();
 }
 
-} // namespace owt_video
+} // namespace framedag_video

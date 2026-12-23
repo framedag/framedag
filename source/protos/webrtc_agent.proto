@@ -4,7 +4,7 @@ syntax = "proto3";
 
 import "access_agent.proto";
 
-package owt.webrtc_agent;
+package framedag.webrtc_agent;
 
 // The webrtc service definition.
 service WebRTCAgent {

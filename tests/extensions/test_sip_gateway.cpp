@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -25,32 +25,32 @@
 
 using namespace std::chrono_literals;
 
-using namespace owt_sip;
+using namespace framedag_sip;
 using udp = asio::ip::udp;
 
 namespace {
 
-class DummyServerListener final : public owt_base::InternalServer::Listener {
+class DummyServerListener final : public framedag_base::InternalServer::Listener {
 public:
     void onConnected(const std::string&) override {}
     void onDisconnected(const std::string&) override {}
 };
 
-class DummyClientListener final : public owt_base::InternalClient::Listener {
+class DummyClientListener final : public framedag_base::InternalClient::Listener {
 public:
     void onConnected() override {}
     void onDisconnected() override {}
 };
 
-class RelaySource final : public owt_base::FrameSource, public owt_base::FrameDestination {
+class RelaySource final : public framedag_base::FrameSource, public framedag_base::FrameDestination {
 public:
-    void onFrame(const owt_base::Frame& f) override { deliverFrame(f); }
+    void onFrame(const framedag_base::Frame& f) override { deliverFrame(f); }
 };
 
-class CountingDest final : public owt_base::FrameDestination {
+class CountingDest final : public framedag_base::FrameDestination {
 public:
     std::atomic<int> count{0};
-    void onFrame(const owt_base::Frame& f) override
+    void onFrame(const framedag_base::Frame& f) override
     {
         if (f.length > 0) {
             count.fetch_add(1, std::memory_order_relaxed);
@@ -88,17 +88,17 @@ std::vector<uint8_t> makeRtpPacket(uint8_t pt, uint16_t seq, uint32_t ts, std::s
 
 TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
 {
-    owt_sip::SipGatewayConfig cfg;
+    framedag_sip::SipGatewayConfig cfg;
     cfg.sipIp = "127.0.0.1";
     cfg.sipPort = 0; // ephemeral
-    owt_sip::SipGatewayService gw(cfg);
+    framedag_sip::SipGatewayService gw(cfg);
     ASSERT_TRUE(gw.start());
     const uint16_t gwSipPort = gw.sipListeningPort();
     ASSERT_GT(gwSipPort, 0u);
 
     std::unique_ptr<grpc::Server> server;
     const std::string grpcAddr = startGrpcServer(&gw, server);
-    auto stub = owt::sip_gateway::SipGateway::NewStub(
+    auto stub = framedag::sip_gateway::SipGateway::NewStub(
         grpc::CreateChannel(grpcAddr, grpc::InsecureChannelCredentials()));
 
     asio::io_context ioc;
@@ -111,10 +111,10 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         SipMessage opt;
         opt.isRequest = true;
         opt.method = "OPTIONS";
-        opt.requestUri = "sip:owt@127.0.0.1:" + std::to_string(gwSipPort);
+        opt.requestUri = "sip:framedag@127.0.0.1:" + std::to_string(gwSipPort);
         opt.setHeader("Via", "SIP/2.0/UDP 127.0.0.1:5069;branch=z9hG4bKopt1");
         opt.setHeader("From", "<sip:test@127.0.0.1>;tag=t1");
-        opt.setHeader("To", "<sip:owt@127.0.0.1>");
+        opt.setHeader("To", "<sip:framedag@127.0.0.1>");
         opt.setHeader("Call-ID", "opt-1");
         opt.setHeader("CSeq", "1 OPTIONS");
         const std::string raw = serializeSipMessage(opt);
@@ -212,12 +212,12 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         });
 
         DummyServerListener srvListener;
-        owt_base::InternalServer roomMedia("tcp", 0, 0, &srvListener);
+        framedag_base::InternalServer roomMedia("tcp", 0, 0, &srvListener);
         RelaySource roomAudioSrc;
         roomMedia.addSource("room_aud", &roomAudioSrc);
 
         grpc::ClientContext mctx;
-        owt::sip_gateway::SipMakeCallRequest mreq;
+        framedag::sip_gateway::SipMakeCallRequest mreq;
         mreq.set_callid("call_out_1");
         mreq.set_roomid("room-sip");
         mreq.set_peeruri("sip:bob@127.0.0.1:" + std::to_string(uasSigPort));
@@ -226,7 +226,7 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         mreq.mutable_audiosource()->set_id("room_aud");
         mreq.mutable_audiosource()->set_ip("127.0.0.1");
         mreq.mutable_audiosource()->set_port(static_cast<int32_t>(roomMedia.getListeningPort()));
-        owt::sip_gateway::SipCallInfo mrep;
+        framedag::sip_gateway::SipCallInfo mrep;
         ASSERT_TRUE(stub->MakeCall(&mctx, mreq, &mrep).ok());
         EXPECT_EQ(mrep.status(), "established");
 
@@ -235,8 +235,8 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         // Send outbound audio from room -> GW -> UAS
         std::vector<uint8_t> pcmu(160, 0x7F);
         for (int i = 0; i < 5; ++i) {
-            owt_base::Frame af{};
-            af.format = owt_base::FRAME_FORMAT_PCMU;
+            framedag_base::Frame af{};
+            af.format = framedag_base::FRAME_FORMAT_PCMU;
             af.payload = pcmu.data();
             af.length = static_cast<uint32_t>(pcmu.size());
             af.timeStamp = static_cast<uint32_t>(i * 160);
@@ -247,7 +247,7 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         // Send inbound RTP from UAS -> GW -> InternalServer
         DummyClientListener cliListener;
         CountingDest inDest;
-        owt_base::InternalClient inCli(mrep.inboundstreamid(), "tcp", mrep.internalip(),
+        framedag_base::InternalClient inCli(mrep.inboundstreamid(), "tcp", mrep.internalip(),
                                        static_cast<unsigned int>(mrep.internalport()), &cliListener);
         inCli.addAudioDestination(&inDest);
         std::this_thread::sleep_for(100ms);
@@ -268,9 +268,9 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         inCli.removeAudioDestination(&inDest);
 
         grpc::ClientContext ectx;
-        owt::IdRequest ereq;
+        framedag::IdRequest ereq;
         ereq.set_id("call_out_1");
-        owt::SimpleReply erep;
+        framedag::SimpleReply erep;
         ASSERT_TRUE(stub->EndCall(&ectx, ereq, &erep).ok());
 
         for (int i = 0; i < 20 && !sawBye.load(); ++i) {

@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_SIP_GATEWAY_SERVICE_H_
-#define OWT_SIP_GATEWAY_SERVICE_H_
+#ifndef FRAMEDAG_SIP_GATEWAY_SERVICE_H_
+#define FRAMEDAG_SIP_GATEWAY_SERVICE_H_
 
 #include <atomic>
 #include <condition_variable>
@@ -28,7 +28,7 @@
 #include "SipRtpBridge.h"
 #include "sip_gateway.grpc.pb.h"
 
-namespace owt_sip {
+namespace framedag_sip {
 
 struct SipGatewayConfig {
     std::string grpcIp = "127.0.0.1";
@@ -41,7 +41,7 @@ struct SipGatewayConfig {
     std::string tlsCaFile;
 };
 
-class SipGatewayService final : public owt::sip_gateway::SipGateway::Service {
+class SipGatewayService final : public framedag::sip_gateway::SipGateway::Service {
     DECLARE_LOGGER();
 
 public:
@@ -61,39 +61,39 @@ public:
 
     grpc::Status RegisterAccount(
         grpc::ServerContext* context,
-        const owt::sip_gateway::SipRegisterRequest* request,
-        owt::sip_gateway::SipAccountStatus* response) override;
+        const framedag::sip_gateway::SipRegisterRequest* request,
+        framedag::sip_gateway::SipAccountStatus* response) override;
     grpc::Status UnregisterAccount(
         grpc::ServerContext* context,
-        const owt::IdRequest* request,
-        owt::SimpleReply* response) override;
+        const framedag::IdRequest* request,
+        framedag::SimpleReply* response) override;
     grpc::Status MakeCall(
         grpc::ServerContext* context,
-        const owt::sip_gateway::SipMakeCallRequest* request,
-        owt::sip_gateway::SipCallInfo* response) override;
+        const framedag::sip_gateway::SipMakeCallRequest* request,
+        framedag::sip_gateway::SipCallInfo* response) override;
     grpc::Status EndCall(
         grpc::ServerContext* context,
-        const owt::IdRequest* request,
-        owt::SimpleReply* response) override;
+        const framedag::IdRequest* request,
+        framedag::SimpleReply* response) override;
     grpc::Status ListCalls(
         grpc::ServerContext* context,
-        const owt::Empty* request,
-        owt::sip_gateway::SipCallList* response) override;
+        const framedag::Empty* request,
+        framedag::sip_gateway::SipCallList* response) override;
     grpc::Status GetInternalAddress(
         grpc::ServerContext* context,
-        const owt::Empty* request,
-        owt::AddressReply* response) override;
+        const framedag::Empty* request,
+        framedag::AddressReply* response) override;
     grpc::Status ListenToCallEvents(
         grpc::ServerContext* context,
-        const owt::IdRequest* request,
-        grpc::ServerWriter<owt::sip_gateway::SipCallEvent>* writer) override;
+        const framedag::IdRequest* request,
+        grpc::ServerWriter<framedag::sip_gateway::SipCallEvent>* writer) override;
 
 private:
     struct EventQueue {
         std::string filterId;
         std::mutex mutex;
         std::condition_variable cv;
-        std::queue<owt::sip_gateway::SipCallEvent> items;
+        std::queue<framedag::sip_gateway::SipCallEvent> items;
         bool closed = false;
     };
 
@@ -121,8 +121,8 @@ private:
         asio::ip::udp::endpoint peerSigEp;
         bool sharedClient = false;
         std::unique_ptr<SipRtpBridge> rtpBridge;
-        std::unique_ptr<owt_base::InternalClient> audioClient;
-        std::unique_ptr<owt_base::InternalClient> videoClient;
+        std::unique_ptr<framedag_base::InternalClient> audioClient;
+        std::unique_ptr<framedag_base::InternalClient> videoClient;
 
         // Pending outbound INVITE answer
         std::mutex waitMutex;
@@ -145,13 +145,13 @@ private:
     void sendSip(const SipMessage& msg, const asio::ip::udp::endpoint& dst);
     void emitCallEvent(const CallEntry& call, const std::string& state);
     void teardownCallResources(const std::shared_ptr<CallEntry>& call);
-    owt::sip_gateway::SipCallInfo toProto(const CallEntry& call) const;
+    framedag::sip_gateway::SipCallInfo toProto(const CallEntry& call) const;
 
     SipGatewayConfig m_config;
     asio::io_context m_ioc;
     asio::ip::udp::socket m_sipSock;
     uint16_t m_sipListeningPort = 0;
-    std::unique_ptr<owt_base::InternalServer> m_internalServer;
+    std::unique_ptr<framedag_base::InternalServer> m_internalServer;
 
     std::atomic<bool> m_running{false};
     std::atomic<bool> m_shuttingDown{false};
@@ -166,6 +166,6 @@ private:
     std::vector<std::shared_ptr<EventQueue>> m_listeners;
 };
 
-} // namespace owt_sip
+} // namespace framedag_sip
 
-#endif // OWT_SIP_GATEWAY_SERVICE_H_
+#endif // FRAMEDAG_SIP_GATEWAY_SERVICE_H_

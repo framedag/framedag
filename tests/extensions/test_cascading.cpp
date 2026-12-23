@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -19,7 +19,7 @@
 
 using namespace std::chrono_literals;
 
-using namespace owt_base;
+using namespace framedag_base;
 
 namespace {
 
@@ -59,26 +59,26 @@ void runCascadeScenario(bool useTls)
 {
     std::string certFile, keyFile;
     if (useTls) {
-        certFile = "/tmp/owt_cascade_cert.pem";
-        keyFile = "/tmp/owt_cascade_key.pem";
+        certFile = "/tmp/framedag_cascade_cert.pem";
+        keyFile = "/tmp/framedag_cascade_key.pem";
         const std::string cmd =
             "openssl req -x509 -newkey rsa:2048 -nodes -keyout " + keyFile +
             " -out " + certFile + " -days 1 -subj /CN=127.0.0.1 2>/dev/null";
         ASSERT_EQ(std::system(cmd.c_str()), 0);
     }
 
-    owt_conference::ConferenceAgentConfig cfgA;
+    framedag_conference::ConferenceAgentConfig cfgA;
     cfgA.workerId = "conf-A";
     cfgA.defaultMixViews.clear();
     cfgA.tlsCertFile = certFile;
     cfgA.tlsKeyFile = keyFile;
-    owt_conference::ConferenceAgentService svcA(cfgA);
+    framedag_conference::ConferenceAgentService svcA(cfgA);
 
-    owt_conference::ConferenceAgentConfig cfgB;
+    framedag_conference::ConferenceAgentConfig cfgB;
     cfgB.workerId = "conf-B";
     cfgB.defaultMixViews.clear();
     cfgB.tlsCaFile = certFile;
-    owt_conference::ConferenceAgentService svcB(cfgB);
+    framedag_conference::ConferenceAgentService svcB(cfgB);
 
     std::unique_ptr<grpc::Server> srvA, srvB;
     const std::string addrA = startGrpcServer(&svcA, srvA);
@@ -90,27 +90,27 @@ void runCascadeScenario(bool useTls)
     ASSERT_TRUE(svcA.cascadeBridge()->exposeLocalSource("stream_from_A", &srcA));
     svcA.registerExternalStreamForCascade("stream_from_A", "127.0.0.1", portA, true, true);
 
-    auto stubB = owt::conference_agent::ConferenceAgent::NewStub(
+    auto stubB = framedag::conference_agent::ConferenceAgent::NewStub(
         grpc::CreateChannel(addrB, grpc::InsecureChannelCredentials()));
 
     grpc::ClientContext cctx;
-    owt::conference_agent::CascadeRequest creq;
+    framedag::conference_agent::CascadeRequest creq;
     creq.set_id(useTls ? "cas_tls_1" : "cas_plain_1");
     creq.set_remoteconferenceaddress(addrA);
     creq.set_remoteroomid("room-A");
     creq.set_remotestreamid("stream_from_A");
     creq.set_usetls(useTls);
     creq.set_tlscafile(certFile);
-    owt::conference_agent::CascadeInfo crep;
+    framedag::conference_agent::CascadeInfo crep;
     auto st = stubB->StartCascade(&cctx, creq, &crep);
     ASSERT_TRUE(st.ok()) << st.error_message();
     EXPECT_EQ(crep.status(), "active");
 
     // Get local stream address on Cluster B and pull frames as a subscriber
     grpc::ClientContext actx;
-    owt::IdRequest areq;
+    framedag::IdRequest areq;
     areq.set_id(crep.localstreamid());
-    owt::AddressReply arep;
+    framedag::AddressReply arep;
     ASSERT_TRUE(stubB->GetStreamInternalAddress(&actx, areq, &arep).ok());
     ASSERT_GT(arep.port(), 0);
 
@@ -142,9 +142,9 @@ void runCascadeScenario(bool useTls)
     subClient.removeVideoDestination(&dest);
 
     grpc::ClientContext sctx;
-    owt::IdRequest sreq;
+    framedag::IdRequest sreq;
     sreq.set_id(crep.id());
-    owt::SimpleReply srep;
+    framedag::SimpleReply srep;
     ASSERT_TRUE(stubB->StopCascade(&sctx, sreq, &srep).ok());
 
     svcB.shutdown();

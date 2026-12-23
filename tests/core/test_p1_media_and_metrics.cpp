@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -22,7 +22,7 @@ extern "C" {
 #include <libavformat/avformat.h>
 }
 
-using namespace owt_base;
+using namespace framedag_base;
 
 namespace {
 
@@ -75,7 +75,7 @@ public:
 
 std::string httpGet(uint16_t port, const std::string& target, int& statusOut)
 {
-    auto res = owt_test::httpRequest(port, "GET", target);
+    auto res = framedag_test::httpRequest(port, "GET", target);
     statusOut = res.status;
     return res.body;
 }
@@ -85,11 +85,11 @@ std::string httpGet(uint16_t port, const std::string& target, int& statusOut)
 TEST(P1MediaAndMetricsTest, MetricsRegistryAndHttpEndpoint)
 {
     MetricsRegistry reg;
-    reg.incrementCounter("owt_test_requests_total", 3.0, "Total test requests");
-    reg.setGauge("owt_test_active_sessions", 5.0, "Active sessions");
-    reg.addGauge("owt_test_active_sessions", -2.0);
-    EXPECT_DOUBLE_EQ(reg.getValue("owt_test_requests_total"), 3.0);
-    EXPECT_DOUBLE_EQ(reg.getValue("owt_test_active_sessions"), 3.0);
+    reg.incrementCounter("framedag_test_requests_total", 3.0, "Total test requests");
+    reg.setGauge("framedag_test_active_sessions", 5.0, "Active sessions");
+    reg.addGauge("framedag_test_active_sessions", -2.0);
+    EXPECT_DOUBLE_EQ(reg.getValue("framedag_test_requests_total"), 3.0);
+    EXPECT_DOUBLE_EQ(reg.getValue("framedag_test_active_sessions"), 3.0);
 
     MetricsHttpServer srv("127.0.0.1", 0, &reg);
     ASSERT_TRUE(srv.start());
@@ -99,10 +99,10 @@ TEST(P1MediaAndMetricsTest, MetricsRegistryAndHttpEndpoint)
     int status = 0;
     const std::string metricsBody = httpGet(port, "/metrics", status);
     EXPECT_EQ(status, 200);
-    EXPECT_NE(metricsBody.find("# TYPE owt_test_requests_total counter"), std::string::npos);
-    EXPECT_NE(metricsBody.find("owt_test_requests_total 3"), std::string::npos);
-    EXPECT_NE(metricsBody.find("# TYPE owt_test_active_sessions gauge"), std::string::npos);
-    EXPECT_NE(metricsBody.find("owt_test_active_sessions 3"), std::string::npos);
+    EXPECT_NE(metricsBody.find("# TYPE framedag_test_requests_total counter"), std::string::npos);
+    EXPECT_NE(metricsBody.find("framedag_test_requests_total 3"), std::string::npos);
+    EXPECT_NE(metricsBody.find("# TYPE framedag_test_active_sessions gauge"), std::string::npos);
+    EXPECT_NE(metricsBody.find("framedag_test_active_sessions 3"), std::string::npos);
 
     const std::string healthBody = httpGet(port, "/health", status);
     EXPECT_EQ(status, 200);
@@ -114,7 +114,7 @@ TEST(P1MediaAndMetricsTest, MetricsRegistryAndHttpEndpoint)
 TEST(P1MediaAndMetricsTest, MediaRecorderMkvVp8OpusAndMp4H264)
 {
     // 1. MKV with VP8 video + Opus audio
-    const std::string mkvPath = "/tmp/owt_test_p1_rec.mkv";
+    const std::string mkvPath = "/tmp/framedag_test_p1_rec.mkv";
     std::remove(mkvPath.c_str());
     {
         MediaRecorder::Config cfg;
@@ -187,7 +187,7 @@ TEST(P1MediaAndMetricsTest, MediaRecorderMkvVp8OpusAndMp4H264)
     std::remove(mkvPath.c_str());
 
     // 2. Fragmented MP4 with H.264 video
-    const std::string mp4Path = "/tmp/owt_test_p1_rec.mp4";
+    const std::string mp4Path = "/tmp/framedag_test_p1_rec.mp4";
     std::remove(mp4Path.c_str());
     {
         MediaRecorder::Config cfg;

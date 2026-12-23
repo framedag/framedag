@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_WEBRTC_DTLS_SRTP_TRANSPORT_H_
-#define OWT_WEBRTC_DTLS_SRTP_TRANSPORT_H_
+#ifndef FRAMEDAG_WEBRTC_DTLS_SRTP_TRANSPORT_H_
+#define FRAMEDAG_WEBRTC_DTLS_SRTP_TRANSPORT_H_
 
 #include <atomic>
 #include <cstddef>
@@ -24,7 +24,7 @@
 #include <IOService.h>
 #include <logger.h>
 
-namespace owt_webrtc {
+namespace framedag_webrtc {
 
 class DtlsCertificate {
 public:
@@ -132,10 +132,10 @@ private:
     srtp_t m_srtpIn = nullptr;
     srtp_t m_srtpOut = nullptr;
 
-    std::shared_ptr<owt_base::IOService> m_ioService;
+    std::shared_ptr<framedag_base::IOService> m_ioService;
     std::shared_ptr<asio::steady_timer> m_timer;
 };
 
-} // namespace owt_webrtc
+} // namespace framedag_webrtc
 
-#endif // OWT_WEBRTC_DTLS_SRTP_TRANSPORT_H_
+#endif // FRAMEDAG_WEBRTC_DTLS_SRTP_TRANSPORT_H_

@@ -54,9 +54,9 @@ jobs:
             echo "$JS_FILES"
             exit 1
           fi
-          EXPORTS=$(nm -D --defined-only build/source/core/rtc_adapter/libowt_rtc_adapter.so | grep ' T ' | wc -l)
-          echo "libowt_rtc_adapter.so exported T symbols: $EXPORTS"
-          nm -D --defined-only build/source/core/rtc_adapter/libowt_rtc_adapter.so | grep ' T '
+          EXPORTS=$(nm -D --defined-only build/source/core/rtc_adapter/libframedag_rtc_adapter.so | grep ' T ' | wc -l)
+          echo "libframedag_rtc_adapter.so exported T symbols: $EXPORTS"
+          nm -D --defined-only build/source/core/rtc_adapter/libframedag_rtc_adapter.so | grep ' T '
           test "$EXPORTS" -eq 2
 
   sanitizers:
@@ -89,7 +89,7 @@ jobs:
 
       - name: Configure and build (ASan + UBSan)
         run: |
-          cmake -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOWT_ENABLE_SANITIZERS=ON
+          cmake -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DFRAMEDAG_ENABLE_SANITIZERS=ON
           cmake --build build-asan -j"$(nproc)"
 
       - name: Run full CTest suite under sanitizers

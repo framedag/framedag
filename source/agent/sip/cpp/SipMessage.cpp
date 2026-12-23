@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -16,7 +16,7 @@
 
 #include <openssl/evp.h>
 
-namespace owt_sip {
+namespace framedag_sip {
 
 namespace {
 
@@ -461,4 +461,4 @@ std::string buildDigestAuthHeader(std::string_view username,
     return out;
 }
 
-} // namespace owt_sip
+} // namespace framedag_sip

@@ -16,7 +16,7 @@ import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { useConsole } from '@/context/ConsoleContext'
-import { OwtManagementClient } from '@/lib/api'
+import { FrameDAGManagementClient } from '@/lib/api'
 import type { EndpointConfig } from '@/lib/types'
 
 export function ConnectionDialog() {
@@ -40,7 +40,7 @@ export function ConnectionDialog() {
     setTesting(true)
     setTestResult(null)
     try {
-      const probe = new OwtManagementClient(draft, { getBearerToken: () => null })
+      const probe = new FrameDAGManagementClient(draft, { getBearerToken: () => null })
       const health = await probe.checkHealth()
       if (!health.ok) {
         setTestResult({ ok: false, msg: `健康检查失败：${health.error ?? '无法连接'}` })
@@ -76,7 +76,7 @@ export function ConnectionDialog() {
             端点连接设置
           </DialogTitle>
           <DialogDescription>
-            配置 C++20 owt_management_api 与 Portal 地址；此配置不含任何密钥，不会将凭据写入 localStorage。
+            配置 C++20 framedag_management_api 与 Portal 地址；此配置不含任何密钥，不会将凭据写入 localStorage。
           </DialogDescription>
         </DialogHeader>
 
@@ -106,7 +106,7 @@ export function ConnectionDialog() {
                 id="conn-api-url"
                 value={draft.apiBaseUrl}
                 onChange={(e) => setDraft((d) => ({ ...d, apiBaseUrl: e.target.value }))}
-                placeholder="/owt-api 或 http://127.0.0.1:3000"
+                placeholder="/framedag-api 或 http://127.0.0.1:3000"
                 className="font-mono text-xs"
                 disabled={draft.demoMode}
               />

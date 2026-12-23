@@ -5,7 +5,7 @@ pkg_check_modules(GRPC REQUIRED IMPORTED_TARGET grpc++)
 find_program(PROTOC_EXECUTABLE protoc REQUIRED)
 find_program(GRPC_CPP_PLUGIN grpc_cpp_plugin REQUIRED)
 
-set(OWT_CORE_PROTOS
+set(FRAMEDAG_CORE_PROTOS
   format.proto
   internal.proto
   node_manager.proto
@@ -22,10 +22,10 @@ set(OWT_CORE_PROTOS
   sip_gateway.proto
 )
 
-set(OWT_PROTO_SRCS "")
-set(OWT_PROTO_HDRS "")
+set(FRAMEDAG_PROTO_SRCS "")
+set(FRAMEDAG_PROTO_HDRS "")
 
-foreach(PROTO_FILE IN LISTS OWT_CORE_PROTOS)
+foreach(PROTO_FILE IN LISTS FRAMEDAG_CORE_PROTOS)
   get_filename_component(PROTO_NAME "${PROTO_FILE}" NAME_WE)
   set(PROTO_PATH "${CMAKE_CURRENT_SOURCE_DIR}/${PROTO_FILE}")
   set(PB_CC "${CMAKE_CURRENT_BINARY_DIR}/${PROTO_NAME}.pb.cc")
@@ -47,18 +47,18 @@ foreach(PROTO_FILE IN LISTS OWT_CORE_PROTOS)
     VERBATIM
   )
 
-  list(APPEND OWT_PROTO_SRCS "${PB_CC}" "${GRPC_CC}")
-  list(APPEND OWT_PROTO_HDRS "${PB_H}" "${GRPC_H}")
+  list(APPEND FRAMEDAG_PROTO_SRCS "${PB_CC}" "${GRPC_CC}")
+  list(APPEND FRAMEDAG_PROTO_HDRS "${PB_H}" "${GRPC_H}")
 endforeach()
 
-add_library(owt_protos STATIC ${OWT_PROTO_SRCS} ${OWT_PROTO_HDRS})
-target_include_directories(owt_protos
+add_library(framedag_protos STATIC ${FRAMEDAG_PROTO_SRCS} ${FRAMEDAG_PROTO_HDRS})
+target_include_directories(framedag_protos
   PUBLIC
     "${CMAKE_CURRENT_BINARY_DIR}"
 )
-target_link_libraries(owt_protos
+target_link_libraries(framedag_protos
   PUBLIC
     PkgConfig::GRPC
     PkgConfig::PROTOBUF
 )
-target_compile_options(owt_protos PRIVATE -Wno-deprecated-declarations)
+target_compile_options(framedag_protos PRIVATE -Wno-deprecated-declarations)

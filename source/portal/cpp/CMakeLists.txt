@@ -5,24 +5,24 @@ find_package(nlohmann_json 3 REQUIRED)
 
 pkg_check_modules(GRPC REQUIRED IMPORTED_TARGET grpc++)
 
-add_library(owt_portal_lib STATIC
+add_library(framedag_portal_lib STATIC
   PortalConfig.cpp
   PortalServer.cpp
   WhipWhepHandler.cpp
 )
 
-target_include_directories(owt_portal_lib
+target_include_directories(framedag_portal_lib
   PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-target_link_libraries(owt_portal_lib
+target_link_libraries(framedag_portal_lib
   PUBLIC
-    owt_common
-    owt_net
-    owt_auth
-    owt_protos
-    owt_cluster_client
+    framedag_common
+    framedag_net
+    framedag_auth
+    framedag_protos
+    framedag_cluster_client
     OpenSSL::SSL
     OpenSSL::Crypto
     nlohmann_json::nlohmann_json
@@ -31,5 +31,5 @@ target_link_libraries(owt_portal_lib
     Threads::Threads
 )
 
-add_executable(owt_portal main.cpp)
-target_link_libraries(owt_portal PRIVATE owt_portal_lib)
+add_executable(framedag_portal main.cpp)
+target_link_libraries(framedag_portal PRIVATE framedag_portal_lib)

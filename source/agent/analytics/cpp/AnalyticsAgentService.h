@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_ANALYTICS_AGENT_SERVICE_H_
-#define OWT_ANALYTICS_AGENT_SERVICE_H_
+#ifndef FRAMEDAG_ANALYTICS_AGENT_SERVICE_H_
+#define FRAMEDAG_ANALYTICS_AGENT_SERVICE_H_
 
 #include <atomic>
 #include <condition_variable>
@@ -25,7 +25,7 @@
 #include "AnalyticsPlugin.h"
 #include "analytics_agent.grpc.pb.h"
 
-namespace owt_analytics {
+namespace framedag_analytics {
 
 struct AnalyticsAgentConfig {
     std::string grpcIp = "127.0.0.1";
@@ -33,7 +33,7 @@ struct AnalyticsAgentConfig {
     std::string defaultTlsCaFile;
 };
 
-class AnalyticsAgentService final : public owt::analytics_agent::AnalyticsAgent::Service {
+class AnalyticsAgentService final : public framedag::analytics_agent::AnalyticsAgent::Service {
     DECLARE_LOGGER();
 
 public:
@@ -49,27 +49,27 @@ public:
 
     grpc::Status StartAnalysis(
         grpc::ServerContext* context,
-        const owt::analytics_agent::StartAnalysisRequest* request,
-        owt::analytics_agent::AnalysisSessionInfo* response) override;
+        const framedag::analytics_agent::StartAnalysisRequest* request,
+        framedag::analytics_agent::AnalysisSessionInfo* response) override;
     grpc::Status StopAnalysis(
         grpc::ServerContext* context,
-        const owt::IdRequest* request,
-        owt::SimpleReply* response) override;
+        const framedag::IdRequest* request,
+        framedag::SimpleReply* response) override;
     grpc::Status ListAnalyses(
         grpc::ServerContext* context,
-        const owt::Empty* request,
-        owt::analytics_agent::AnalysisList* response) override;
+        const framedag::Empty* request,
+        framedag::analytics_agent::AnalysisList* response) override;
     grpc::Status ListenToEvents(
         grpc::ServerContext* context,
-        const owt::IdRequest* request,
-        grpc::ServerWriter<owt::analytics_agent::AnalyticsEvent>* writer) override;
+        const framedag::IdRequest* request,
+        grpc::ServerWriter<framedag::analytics_agent::AnalyticsEvent>* writer) override;
 
 private:
     struct EventQueue {
         std::string filterId; // "*" or sessionId
         std::mutex mutex;
         std::condition_variable cv;
-        std::queue<owt::analytics_agent::AnalyticsEvent> items;
+        std::queue<framedag::analytics_agent::AnalyticsEvent> items;
         bool closed = false;
     };
 
@@ -82,8 +82,8 @@ private:
         std::atomic<uint64_t> eventsEmitted{0};
         bool sharedClient = false;
         std::unique_ptr<SessionPipeline> pipeline;
-        std::unique_ptr<owt_base::InternalClient> audioClient;
-        std::unique_ptr<owt_base::InternalClient> videoClient;
+        std::unique_ptr<framedag_base::InternalClient> audioClient;
+        std::unique_ptr<framedag_base::InternalClient> videoClient;
     };
 
     void emitEvent(const std::string& sessionId,
@@ -101,6 +101,6 @@ private:
     std::vector<std::shared_ptr<EventQueue>> m_listeners;
 };
 
-} // namespace owt_analytics
+} // namespace framedag_analytics
 
-#endif // OWT_ANALYTICS_AGENT_SERVICE_H_
+#endif // FRAMEDAG_ANALYTICS_AGENT_SERVICE_H_

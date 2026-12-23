@@ -4,7 +4,7 @@ syntax = "proto3";
 
 import "process_agent.proto";
 
-package owt.video_agent;
+package framedag.video_agent;
 
 // The video service definition.
 service VideoAgent {

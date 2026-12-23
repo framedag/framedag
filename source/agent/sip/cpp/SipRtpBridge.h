@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_SIP_RTP_BRIDGE_H_
-#define OWT_SIP_RTP_BRIDGE_H_
+#ifndef FRAMEDAG_SIP_RTP_BRIDGE_H_
+#define FRAMEDAG_SIP_RTP_BRIDGE_H_
 
 #include <atomic>
 #include <cstdint>
@@ -19,9 +19,9 @@
 #include <MediaFramePipeline.h>
 #include <logger.h>
 
-namespace owt_sip {
+namespace framedag_sip {
 
-class SipRtpBridge final : public owt_base::FrameSource, public owt_base::FrameDestination {
+class SipRtpBridge final : public framedag_base::FrameSource, public framedag_base::FrameDestination {
     DECLARE_LOGGER();
 
 public:
@@ -42,7 +42,7 @@ public:
     [[nodiscard]] uint16_t localVideoPort() const noexcept { return m_localVideoPort; }
 
     // FrameDestination (outbound room -> SIP peer)
-    void onFrame(const owt_base::Frame& frame) override;
+    void onFrame(const framedag_base::Frame& frame) override;
 
     [[nodiscard]] uint64_t packetsIn() const noexcept { return m_packetsIn.load(std::memory_order_acquire); }
     [[nodiscard]] uint64_t packetsOut() const noexcept { return m_packetsOut.load(std::memory_order_acquire); }
@@ -82,6 +82,6 @@ private:
     std::jthread m_videoRxThread;
 };
 
-} // namespace owt_sip
+} // namespace framedag_sip
 
-#endif // OWT_SIP_RTP_BRIDGE_H_
+#endif // FRAMEDAG_SIP_RTP_BRIDGE_H_

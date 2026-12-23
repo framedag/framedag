@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_PORTAL_WHIP_WHEP_HANDLER_H_
-#define OWT_PORTAL_WHIP_WHEP_HANDLER_H_
+#ifndef FRAMEDAG_PORTAL_WHIP_WHEP_HANDLER_H_
+#define FRAMEDAG_PORTAL_WHIP_WHEP_HANDLER_H_
 
 #include <atomic>
 #include <mutex>
@@ -14,14 +14,14 @@
 #include "NetHttp.h"
 
 
-namespace owt_portal {
+namespace framedag_portal {
 
 class PortalServer;
 
 class WhipWhepHandler {
 public:
-    using HttpRequest = owt_net::http::HttpRequest;
-    using HttpResponse = owt_net::http::HttpResponse;
+    using HttpRequest = framedag_net::http::HttpRequest;
+    using HttpResponse = framedag_net::http::HttpResponse;
 
     explicit WhipWhepHandler(PortalServer* server);
     ~WhipWhepHandler() = default;
@@ -50,7 +50,7 @@ private:
     HttpResponse handleDeleteResource(const HttpRequest& req, bool isWhip, const std::string& resourceId);
 
     static void applyCorsHeaders(HttpResponse& res);
-    static HttpResponse makeError(owt_net::http::Status status,
+    static HttpResponse makeError(framedag_net::http::Status status,
                                   const std::string& message,
                                   unsigned version);
 
@@ -60,6 +60,6 @@ private:
     std::unordered_map<std::string, WhipWhepResource> m_resources;
 };
 
-} // namespace owt_portal
+} // namespace framedag_portal
 
-#endif // OWT_PORTAL_WHIP_WHEP_HANDLER_H_
+#endif // FRAMEDAG_PORTAL_WHIP_WHEP_HANDLER_H_

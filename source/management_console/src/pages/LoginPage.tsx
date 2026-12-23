@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ExternalLink, KeyRound, Loader2, LogIn, Settings2, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { BrandMark } from '@/components/BrandMark'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -90,11 +91,9 @@ export function LoginPage() {
       <div className="w-full max-w-[440px] space-y-5">
         {/* Brand */}
         <div className="flex flex-col items-center text-center space-y-2">
-          <div className="flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground text-base font-bold">
-            O
-          </div>
+          <BrandMark className="size-11" />
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">OWT Management Console</h1>
+            <h1 className="text-xl font-semibold tracking-tight">FrameDAG Management Console</h1>
             <p className="text-xs text-muted-foreground mt-1">
               Pure C++20 · Ed25519 JWT · Prefixed API Key · OIDC / JWKS
             </p>
@@ -176,7 +175,7 @@ export function LoginPage() {
                       type="password"
                       value={apiKey}
                       onChange={(e) => setApiKey(e.target.value)}
-                      placeholder="owt_sk_..."
+                      placeholder="framedag_sk_..."
                       className="font-mono text-xs"
                       required
                     />

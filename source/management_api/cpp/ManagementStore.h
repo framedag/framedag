@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_MANAGEMENT_STORE_H_
-#define OWT_MANAGEMENT_STORE_H_
+#ifndef FRAMEDAG_MANAGEMENT_STORE_H_
+#define FRAMEDAG_MANAGEMENT_STORE_H_
 
 #include <cstdint>
 #include <mutex>
@@ -16,7 +16,7 @@
 
 struct sqlite3;
 
-namespace owt_mgmt {
+namespace framedag_mgmt {
 
 struct AdminUserRecord {
     std::string id;
@@ -106,7 +106,7 @@ public:
                                                              int64_t nowSec);
     bool revokeRefreshSessionByHash(const std::string& tokenHash, int64_t nowSec);
 
-    // Prefixed Scoped API Keys (owt_sk_<id>.<secret>)
+    // Prefixed Scoped API Keys (framedag_sk_<id>.<secret>)
     std::optional<ApiKeyRecord> insertApiKey(const ApiKeyRecord& rec);
     [[nodiscard]] std::optional<ApiKeyRecord> getApiKeyById(const std::string& id) const;
     [[nodiscard]] std::vector<ApiKeyRecord> listApiKeys() const;
@@ -149,6 +149,6 @@ private:
     sqlite3* m_db = nullptr;
 };
 
-} // namespace owt_mgmt
+} // namespace framedag_mgmt
 
-#endif // OWT_MANAGEMENT_STORE_H_
+#endif // FRAMEDAG_MANAGEMENT_STORE_H_

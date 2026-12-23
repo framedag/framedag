@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_WEBRTC_ICE_TRANSPORT_H_
-#define OWT_WEBRTC_ICE_TRANSPORT_H_
+#ifndef FRAMEDAG_WEBRTC_ICE_TRANSPORT_H_
+#define FRAMEDAG_WEBRTC_ICE_TRANSPORT_H_
 
 #include <atomic>
 #include <cstddef>
@@ -21,7 +21,7 @@
 
 #include <logger.h>
 
-namespace owt_webrtc {
+namespace framedag_webrtc {
 
 enum class IceState {
     Disconnected,
@@ -114,6 +114,6 @@ private:
     std::atomic<IceState> m_state{IceState::Disconnected};
 };
 
-} // namespace owt_webrtc
+} // namespace framedag_webrtc
 
-#endif // OWT_WEBRTC_ICE_TRANSPORT_H_
+#endif // FRAMEDAG_WEBRTC_ICE_TRANSPORT_H_

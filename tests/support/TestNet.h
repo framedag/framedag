@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_TEST_NET_H_
-#define OWT_TEST_NET_H_
+#ifndef FRAMEDAG_TEST_NET_H_
+#define FRAMEDAG_TEST_NET_H_
 
 #include <algorithm>
 #include <atomic>
@@ -25,7 +25,7 @@
 #include <ixwebsocket/IXWebSocket.h>
 #include <nlohmann/json.hpp>
 
-namespace owt_test {
+namespace framedag_test {
 
 struct HttpResponseData {
     int status = 0;
@@ -74,7 +74,7 @@ inline HttpResponseData httpRequest(
     // explicit so callers and CORS checks see a deterministic value.
     args->extraHeaders["Origin"] = std::string(tls ? "https://" : "http://") +
                                    "127.0.0.1:" + std::to_string(port);
-    args->extraHeaders["User-Agent"] = "owt-cpp20-test/1.0";
+    args->extraHeaders["User-Agent"] = "framedag-cpp20-test/1.0";
     for (const auto& [name, value] : extraHeaders) {
         args->extraHeaders[name] = value;
     }
@@ -270,6 +270,6 @@ private:
     std::atomic<bool> m_closeRequested{false};
 };
 
-} // namespace owt_test
+} // namespace framedag_test
 
-#endif // OWT_TEST_NET_H_
+#endif // FRAMEDAG_TEST_NET_H_

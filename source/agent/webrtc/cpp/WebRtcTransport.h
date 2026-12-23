@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_WEBRTC_TRANSPORT_H_
-#define OWT_WEBRTC_TRANSPORT_H_
+#ifndef FRAMEDAG_WEBRTC_TRANSPORT_H_
+#define FRAMEDAG_WEBRTC_TRANSPORT_H_
 
 #include <atomic>
 #include <condition_variable>
@@ -24,7 +24,7 @@
 #include "IceTransport.h"
 #include "SdpEngine.h"
 
-namespace owt_webrtc {
+namespace framedag_webrtc {
 
 struct TrackInfo {
     std::string trackId;
@@ -32,7 +32,7 @@ struct TrackInfo {
     MediaKind kind = MediaKind::Video;
     MediaDirection localDirection = MediaDirection::RecvOnly;
     std::string codecName;
-    owt_base::FrameFormat format = owt_base::FRAME_FORMAT_UNKNOWN;
+    framedag_base::FrameFormat format = framedag_base::FRAME_FORMAT_UNKNOWN;
     uint32_t remoteSsrc = 0;
     uint32_t localSsrc = 0;
     int negotiatedPt = -1;
@@ -87,8 +87,8 @@ public:
 
     bool addRemoteCandidate(const std::string& candidateLine);
 
-    owt_base::FrameSource* getInboundTrackSource(const std::string& trackId);
-    owt_base::FrameDestination* getOutboundTrackDest(const std::string& trackId);
+    framedag_base::FrameSource* getInboundTrackSource(const std::string& trackId);
+    framedag_base::FrameDestination* getOutboundTrackDest(const std::string& trackId);
     bool setTrackEnabled(const std::string& trackId, bool enabled);
     bool setPreferredSimulcastRid(const std::string& trackId, const std::string& rid);
     bool setPreferredSvcLayers(const std::string& trackId, int spatialId, int temporalId);
@@ -111,8 +111,8 @@ private:
     void sendRawRtp(std::span<const uint8_t> data, int internalPt, int negotiatedPt);
     void sendRawRtcp(std::span<const uint8_t> data);
 
-    static owt_base::FrameFormat codecNameToFormat(const std::string& name);
-    static int formatToInternalPt(owt_base::FrameFormat format);
+    static framedag_base::FrameFormat codecNameToFormat(const std::string& name);
+    static int formatToInternalPt(framedag_base::FrameFormat format);
 
     Config m_config;
     Callbacks m_callbacks;
@@ -143,6 +143,6 @@ private:
     std::unordered_map<int, InboundAudioTrack*> m_audioByPt;
 };
 
-} // namespace owt_webrtc
+} // namespace framedag_webrtc
 
-#endif // OWT_WEBRTC_TRANSPORT_H_
+#endif // FRAMEDAG_WEBRTC_TRANSPORT_H_

@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -10,7 +10,7 @@
 
 #include <Crypto.h>
 
-namespace owt_mgmt {
+namespace framedag_mgmt {
 
 namespace {
 
@@ -61,7 +61,7 @@ ManagementStore::~ManagementStore()
 std::string ManagementStore::generateId(std::string_view prefix)
 {
     std::string out(prefix);
-    out += owt_auth::randomHex(6);
+    out += framedag_auth::randomHex(6);
     return out;
 }
 
@@ -214,7 +214,7 @@ std::optional<AdminUserRecord> ManagementStore::ensureAdminUser(const std::strin
         return std::nullopt;
     }
     const std::string id = generateId("usr_");
-    const std::string hash = owt_auth::hashPasswordScrypt(rawPassword);
+    const std::string hash = framedag_auth::hashPasswordScrypt(rawPassword);
     const int64_t ts = nowMs();
 
     sqlite3_stmt* raw = nullptr;
@@ -946,4 +946,4 @@ std::optional<ConsumedTokenRecord> ManagementStore::consumeTokenJti(const std::s
     return rec;
 }
 
-} // namespace owt_mgmt
+} // namespace framedag_mgmt

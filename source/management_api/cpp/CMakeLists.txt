@@ -6,23 +6,23 @@ find_package(nlohmann_json 3 REQUIRED)
 
 pkg_check_modules(GRPC REQUIRED IMPORTED_TARGET grpc++)
 
-add_library(owt_management_api_lib STATIC
+add_library(framedag_management_api_lib STATIC
   ManagementApiConfig.cpp
   ManagementStore.cpp
   ManagementApiServer.cpp
 )
 
-target_include_directories(owt_management_api_lib
+target_include_directories(framedag_management_api_lib
   PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-target_link_libraries(owt_management_api_lib
+target_link_libraries(framedag_management_api_lib
   PUBLIC
-    owt_common
-    owt_net
-    owt_auth
-    owt_protos
+    framedag_common
+    framedag_net
+    framedag_auth
+    framedag_protos
     SQLite::SQLite3
     OpenSSL::SSL
     OpenSSL::Crypto
@@ -31,5 +31,5 @@ target_link_libraries(owt_management_api_lib
     Threads::Threads
 )
 
-add_executable(owt_management_api main.cpp)
-target_link_libraries(owt_management_api PRIVATE owt_management_api_lib)
+add_executable(framedag_management_api main.cpp)
+target_link_libraries(framedag_management_api PRIVATE framedag_management_api_lib)

@@ -1,4 +1,4 @@
-# Multi-stage Dockerfile for pure C++20 OWT-Server (WebRTC M161)
+# Multi-stage Dockerfile for pure C++20 FrameDAG (WebRTC M161)
 
 FROM ubuntu:24.04 AS builder
 
@@ -41,7 +41,7 @@ WORKDIR /src
 COPY . .
 
 RUN ./scripts/fetch_webrtc.sh \
-    && cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOWT_BUILD_TESTS=OFF \
+    && cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DFRAMEDAG_BUILD_TESTS=OFF \
     && cmake --build build -j"$(nproc)"
 
 FROM ubuntu:24.04 AS runtime
@@ -66,20 +66,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libsqlite3-0 \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /opt/owt
-COPY --from=builder /src/build/source/core/rtc_adapter/libowt_rtc_adapter.so /opt/owt/lib/
-COPY --from=builder /src/build/source/cluster_manager/cpp/owt_cluster_manager /opt/owt/bin/
-COPY --from=builder /src/build/source/agent/webrtc/cpp/owt_webrtc_agent /opt/owt/bin/
-COPY --from=builder /src/build/source/agent/audio/cpp/owt_audio_agent /opt/owt/bin/
-COPY --from=builder /src/build/source/agent/video/cpp/owt_video_agent /opt/owt/bin/
-COPY --from=builder /src/build/source/agent/conference/cpp/owt_conference_agent /opt/owt/bin/
-COPY --from=builder /src/build/source/management_api/cpp/owt_management_api /opt/owt/bin/
-COPY --from=builder /src/build/source/portal/cpp/owt_portal /opt/owt/bin/
-COPY --from=builder /src/scripts/start_owt_cpp.sh /opt/owt/bin/start_owt_cpp.sh
+WORKDIR /opt/framedag
+COPY --from=builder /src/build/source/core/rtc_adapter/libframedag_rtc_adapter.so /opt/framedag/lib/
+COPY --from=builder /src/build/source/cluster_manager/cpp/framedag_cluster_manager /opt/framedag/bin/
+COPY --from=builder /src/build/source/agent/webrtc/cpp/framedag_webrtc_agent /opt/framedag/bin/
+COPY --from=builder /src/build/source/agent/audio/cpp/framedag_audio_agent /opt/framedag/bin/
+COPY --from=builder /src/build/source/agent/video/cpp/framedag_video_agent /opt/framedag/bin/
+COPY --from=builder /src/build/source/agent/conference/cpp/framedag_conference_agent /opt/framedag/bin/
+COPY --from=builder /src/build/source/management_api/cpp/framedag_management_api /opt/framedag/bin/
+COPY --from=builder /src/build/source/portal/cpp/framedag_portal /opt/framedag/bin/
+COPY --from=builder /src/scripts/start_framedag.sh /opt/framedag/bin/start_framedag.sh
 
-ENV LD_LIBRARY_PATH=/opt/owt/lib
-ENV OWT_BIN_DIR=/opt/owt/bin
+ENV LD_LIBRARY_PATH=/opt/framedag/lib
+ENV FRAMEDAG_BIN_DIR=/opt/framedag/bin
 
 EXPOSE 3000 8080 10080 50051 50052 50053 50054
 
-CMD ["/opt/owt/bin/start_owt_cpp.sh", "start"]
+CMD ["/opt/framedag/bin/start_framedag.sh", "start"]

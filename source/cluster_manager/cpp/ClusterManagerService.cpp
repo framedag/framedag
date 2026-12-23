@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -8,9 +8,9 @@
 #include <chrono>
 #include <vector>
 
-namespace owt_cluster {
+namespace framedag_cluster {
 
-DEFINE_LOGGER(ClusterManagerService, "owt.ClusterManagerService");
+DEFINE_LOGGER(ClusterManagerService, "framedag.ClusterManagerService");
 
 ClusterManagerService::ClusterManagerService(ClusterManagerConfig config)
     : m_config(std::move(config))
@@ -58,8 +58,8 @@ void ClusterManagerService::watchdogLoop()
 }
 
 grpc::Status ClusterManagerService::Join(grpc::ServerContext* /*context*/,
-                                         const owt::cluster_manager::JoinInfo* request,
-                                         owt::cluster_manager::JoinReply* response)
+                                         const framedag::cluster_manager::JoinInfo* request,
+                                         framedag::cluster_manager::JoinReply* response)
 {
     if (request->id().empty()) {
         return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT, "worker id is required");
@@ -74,8 +74,8 @@ grpc::Status ClusterManagerService::Join(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status ClusterManagerService::Quit(grpc::ServerContext* /*context*/,
-                                         const owt::cluster_manager::TaskRequest* request,
-                                         owt::SimpleReply* response)
+                                         const framedag::cluster_manager::TaskRequest* request,
+                                         framedag::SimpleReply* response)
 {
     m_scheduler->quit(request->id());
     response->set_message("ok");
@@ -83,8 +83,8 @@ grpc::Status ClusterManagerService::Quit(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status ClusterManagerService::KeepAlive(grpc::ServerContext* /*context*/,
-                                              const owt::cluster_manager::TaskRequest* request,
-                                              owt::SimpleReply* response)
+                                              const framedag::cluster_manager::TaskRequest* request,
+                                              framedag::SimpleReply* response)
 {
     if (!m_scheduler->keepAlive(request->id())) {
         return grpc::Status(grpc::StatusCode::NOT_FOUND, "worker not registered");
@@ -94,8 +94,8 @@ grpc::Status ClusterManagerService::KeepAlive(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status ClusterManagerService::ReportLoad(grpc::ServerContext* /*context*/,
-                                               const owt::cluster_manager::ReportRequest* request,
-                                               owt::SimpleReply* response)
+                                               const framedag::cluster_manager::ReportRequest* request,
+                                               framedag::SimpleReply* response)
 {
     const double load = request->has_load() ? request->load() : 0.0;
     if (!m_scheduler->reportLoad(request->id(), load)) {
@@ -106,8 +106,8 @@ grpc::Status ClusterManagerService::ReportLoad(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status ClusterManagerService::ReportState(grpc::ServerContext* /*context*/,
-                                                const owt::cluster_manager::ReportRequest* request,
-                                                owt::SimpleReply* response)
+                                                const framedag::cluster_manager::ReportRequest* request,
+                                                framedag::SimpleReply* response)
 {
     const int state = request->has_state() ? request->state() : 2;
     if (!m_scheduler->reportState(request->id(), state)) {
@@ -118,8 +118,8 @@ grpc::Status ClusterManagerService::ReportState(grpc::ServerContext* /*context*/
 }
 
 grpc::Status ClusterManagerService::PickUpTasks(grpc::ServerContext* /*context*/,
-                                                const owt::cluster_manager::TaskRequest* request,
-                                                owt::SimpleReply* response)
+                                                const framedag::cluster_manager::TaskRequest* request,
+                                                framedag::SimpleReply* response)
 {
     std::vector<std::string> tasks;
     tasks.reserve(static_cast<size_t>(request->tasks_size()) + 1);
@@ -137,8 +137,8 @@ grpc::Status ClusterManagerService::PickUpTasks(grpc::ServerContext* /*context*/
 }
 
 grpc::Status ClusterManagerService::LayDownTask(grpc::ServerContext* /*context*/,
-                                                const owt::cluster_manager::TaskRequest* request,
-                                                owt::SimpleReply* response)
+                                                const framedag::cluster_manager::TaskRequest* request,
+                                                framedag::SimpleReply* response)
 {
     const std::string task = request->has_task() ? request->task() : "";
     if (!m_scheduler->layDownTask(request->id(), task)) {
@@ -149,8 +149,8 @@ grpc::Status ClusterManagerService::LayDownTask(grpc::ServerContext* /*context*/
 }
 
 grpc::Status ClusterManagerService::Schedule(grpc::ServerContext* /*context*/,
-                                             const owt::cluster_manager::ScheduleRequest* request,
-                                             owt::cluster_manager::JoinInfo* response)
+                                             const framedag::cluster_manager::ScheduleRequest* request,
+                                             framedag::cluster_manager::JoinInfo* response)
 {
     auto worker = m_scheduler->schedule(
         request->purpose(), request->task(), request->preference(), request->reservetime());
@@ -163,8 +163,8 @@ grpc::Status ClusterManagerService::Schedule(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status ClusterManagerService::Unschedule(grpc::ServerContext* /*context*/,
-                                               const owt::cluster_manager::TaskRequest* request,
-                                               owt::SimpleReply* response)
+                                               const framedag::cluster_manager::TaskRequest* request,
+                                               framedag::SimpleReply* response)
 {
     const std::string task = request->has_task() ? request->task() : "";
     [[maybe_unused]] const bool removed = m_scheduler->unschedule(request->id(), task);
@@ -173,8 +173,8 @@ grpc::Status ClusterManagerService::Unschedule(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status ClusterManagerService::GetWorkerAttr(grpc::ServerContext* /*context*/,
-                                                  const owt::cluster_manager::TaskRequest* request,
-                                                  owt::cluster_manager::JoinInfo* response)
+                                                  const framedag::cluster_manager::TaskRequest* request,
+                                                  framedag::cluster_manager::JoinInfo* response)
 {
     auto worker = m_scheduler->getWorkerAttr(request->id());
     if (!worker) {
@@ -185,8 +185,8 @@ grpc::Status ClusterManagerService::GetWorkerAttr(grpc::ServerContext* /*context
 }
 
 grpc::Status ClusterManagerService::GetWorkers(grpc::ServerContext* /*context*/,
-                                               const owt::cluster_manager::TaskRequest* request,
-                                               owt::cluster_manager::ListReply* response)
+                                               const framedag::cluster_manager::TaskRequest* request,
+                                               framedag::cluster_manager::ListReply* response)
 {
     const std::string purpose = request->has_purpose() ? request->purpose() : "";
     for (const auto& id : m_scheduler->getWorkers(purpose)) {
@@ -196,8 +196,8 @@ grpc::Status ClusterManagerService::GetWorkers(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status ClusterManagerService::GetTasks(grpc::ServerContext* /*context*/,
-                                             const owt::cluster_manager::TaskRequest* request,
-                                             owt::cluster_manager::ListReply* response)
+                                             const framedag::cluster_manager::TaskRequest* request,
+                                             framedag::cluster_manager::ListReply* response)
 {
     for (const auto& t : m_scheduler->getTasks(request->id())) {
         response->add_list(t);
@@ -206,8 +206,8 @@ grpc::Status ClusterManagerService::GetTasks(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status ClusterManagerService::GetScheduled(grpc::ServerContext* /*context*/,
-                                                 const owt::cluster_manager::TaskRequest* request,
-                                                 owt::SimpleReply* response)
+                                                 const framedag::cluster_manager::TaskRequest* request,
+                                                 framedag::SimpleReply* response)
 {
     const std::string purpose = request->has_purpose() ? request->purpose() : "";
     const std::string task = request->has_task() ? request->task() : "";
@@ -219,4 +219,4 @@ grpc::Status ClusterManagerService::GetScheduled(grpc::ServerContext* /*context*
     return grpc::Status::OK;
 }
 
-} // namespace owt_cluster
+} // namespace framedag_cluster

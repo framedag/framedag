@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -25,15 +25,15 @@
 #include "CrowBridge.h"
 #include "NetHttp.h"
 
-namespace owt_portal {
+namespace framedag_portal {
 
-DEFINE_LOGGER(PortalServer, "owt.PortalServer");
+DEFINE_LOGGER(PortalServer, "framedag.PortalServer");
 
 using namespace std::chrono_literals;
 
 namespace {
 
-namespace http = owt_net::http;
+namespace http = framedag_net::http;
 using json = nlohmann::json;
 
 bool splitHostPort(std::string_view addr, std::string& hostOut, uint16_t& portOut)
@@ -53,7 +53,7 @@ bool splitHostPort(std::string_view addr, std::string& hostOut, uint16_t& portOu
     return true;
 }
 
-json permissionToJson(const owt::conference_agent::Permission& p)
+json permissionToJson(const framedag::conference_agent::Permission& p)
 {
     return {
         {"publish", {{"audio", p.publish().audio()}, {"video", p.publish().video()}}},
@@ -61,7 +61,7 @@ json permissionToJson(const owt::conference_agent::Permission& p)
     };
 }
 
-json participantToJson(const owt::conference_agent::Participant& p)
+json participantToJson(const framedag::conference_agent::Participant& p)
 {
     json j = {{"id", p.id()}, {"user", p.user()}, {"role", p.role()}};
     if (p.has_permission()) {
@@ -70,7 +70,7 @@ json participantToJson(const owt::conference_agent::Participant& p)
     return j;
 }
 
-json streamToJson(const owt::conference_agent::Stream& s)
+json streamToJson(const framedag::conference_agent::Stream& s)
 {
     json tracks = json::array();
     for (const auto& t : s.media().tracks()) {
@@ -95,7 +95,7 @@ json streamToJson(const owt::conference_agent::Stream& s)
     };
 }
 
-json joinReplyToJson(const owt::conference_agent::JoinReply& rep)
+json joinReplyToJson(const framedag::conference_agent::JoinReply& rep)
 {
     json participants = json::array();
     for (const auto& p : rep.room().participants()) {
@@ -129,10 +129,10 @@ public:
     explicit WsSession(PortalServer* owner)
         : m_owner(owner)
     {
-        owt_base::MetricsRegistry::instance().incrementCounter(
-            "owt_portal_ws_connections_total", 1.0, "Total WebSocket connections accepted");
-        owt_base::MetricsRegistry::instance().addGauge(
-            "owt_portal_ws_connections_active", 1.0, "Currently active WebSocket connections");
+        framedag_base::MetricsRegistry::instance().incrementCounter(
+            "framedag_portal_ws_connections_total", 1.0, "Total WebSocket connections accepted");
+        framedag_base::MetricsRegistry::instance().addGauge(
+            "framedag_portal_ws_connections_active", 1.0, "Currently active WebSocket connections");
     }
 
     ~WsSession()
@@ -222,11 +222,11 @@ private:
         std::weak_ptr<WsSession> weakSelf = shared_from_this();
 
         std::jthread t([weakSelf, ch, participantId, rawCtx] {
-            auto stub = owt::conference_agent::ConferenceAgent::NewStub(ch);
-            owt::IdRequest req;
+            auto stub = framedag::conference_agent::ConferenceAgent::NewStub(ch);
+            framedag::IdRequest req;
             req.set_id(participantId);
             auto reader = stub->ListenToNotifications(rawCtx, req);
-            owt::conference_agent::SignalingNotification notif;
+            framedag::conference_agent::SignalingNotification notif;
             while (reader->Read(&notif)) {
                 auto self = weakSelf.lock();
                 if (!self) {
@@ -280,8 +280,8 @@ private:
     void decrementActiveGaugeOnce()
     {
         if (!m_activeGaugeDecremented.exchange(true, std::memory_order_acq_rel)) {
-            owt_base::MetricsRegistry::instance().addGauge(
-                "owt_portal_ws_connections_active", -1.0, "Currently active WebSocket connections");
+            framedag_base::MetricsRegistry::instance().addGauge(
+                "framedag_portal_ws_connections_active", -1.0, "Currently active WebSocket connections");
         }
     }
 
@@ -298,22 +298,22 @@ private:
             confEp = std::move(m_confEndpoint);
             pid = std::move(m_participantId);
         }
-        owt_base::MetricsRegistry::instance().addGauge(
-            "owt_portal_logged_in_participants", -1.0, "Currently logged in participants");
+        framedag_base::MetricsRegistry::instance().addGauge(
+            "framedag_portal_logged_in_participants", -1.0, "Currently logged in participants");
         if (!confEp.empty() && !pid.empty()) {
             auto stub = m_owner->conferenceStub(confEp);
             grpc::ClientContext ctx;
-            owt::IdRequest req;
+            framedag::IdRequest req;
             req.set_id(pid);
-            owt::SimpleReply rep;
+            framedag::SimpleReply rep;
             stub->Leave(&ctx, req, &rep);
         }
     }
 
     void handleMessage(const std::string& raw)
     {
-        owt_base::MetricsRegistry::instance().incrementCounter(
-            "owt_portal_ws_messages_total", 1.0, "Total WebSocket JSON messages received");
+        framedag_base::MetricsRegistry::instance().incrementCounter(
+            "framedag_portal_ws_messages_total", 1.0, "Total WebSocket JSON messages received");
         auto msg = json::parse(raw, nullptr, false);
         if (msg.is_discarded() || !msg.is_object()) {
             sendError(nullptr, "invalid JSON message");
@@ -398,14 +398,14 @@ private:
 
         auto stub = m_owner->conferenceStub(confEp);
         grpc::ClientContext ctx;
-        owt::conference_agent::JoinRequest jreq;
+        framedag::conference_agent::JoinRequest jreq;
         jreq.set_roomid(roomId);
         auto* part = jreq.mutable_participant();
         part->set_id(pid);
         part->set_user(user);
         part->set_role(role);
         part->set_portal(m_owner->m_config.workerId);
-        owt::conference_agent::JoinReply jrep;
+        framedag::conference_agent::JoinReply jrep;
         auto st = stub->Join(&ctx, jreq, &jrep);
         if (!st.ok()) {
             stopNotificationThread();
@@ -423,8 +423,8 @@ private:
             m_confEndpoint = confEp;
         }
         m_owner->saveTicketSession(pid, roomId, user, role, confEp);
-        owt_base::MetricsRegistry::instance().addGauge(
-            "owt_portal_logged_in_participants", 1.0, "Currently logged in participants");
+        framedag_base::MetricsRegistry::instance().addGauge(
+            "framedag_portal_logged_in_participants", 1.0, "Currently logged in participants");
 
         json out = joinReplyToJson(jrep);
         out["id"] = pid;
@@ -469,14 +469,14 @@ private:
 
         auto stub = m_owner->conferenceStub(rec->confEndpoint);
         grpc::ClientContext ctx;
-        owt::conference_agent::JoinRequest jreq;
+        framedag::conference_agent::JoinRequest jreq;
         jreq.set_roomid(rec->roomId);
         auto* part = jreq.mutable_participant();
         part->set_id(pid);
         part->set_user(rec->user);
         part->set_role(rec->role);
         part->set_portal(m_owner->m_config.workerId);
-        owt::conference_agent::JoinReply jrep;
+        framedag::conference_agent::JoinReply jrep;
         auto st = stub->Join(&ctx, jreq, &jrep);
         if (!st.ok()) {
             stopNotificationThread();
@@ -494,10 +494,10 @@ private:
             m_confEndpoint = rec->confEndpoint;
         }
         m_owner->saveTicketSession(pid, rec->roomId, rec->user, rec->role, rec->confEndpoint);
-        owt_base::MetricsRegistry::instance().incrementCounter(
-            "owt_portal_relogins_total", 1.0, "Total successful WebSocket session relogins");
-        owt_base::MetricsRegistry::instance().addGauge(
-            "owt_portal_logged_in_participants", 1.0, "Currently logged in participants");
+        framedag_base::MetricsRegistry::instance().incrementCounter(
+            "framedag_portal_relogins_total", 1.0, "Total successful WebSocket session relogins");
+        framedag_base::MetricsRegistry::instance().addGauge(
+            "framedag_portal_logged_in_participants", 1.0, "Currently logged in participants");
 
         json out = joinReplyToJson(jrep);
         out["id"] = pid;
@@ -527,11 +527,11 @@ private:
         }
         auto stub = m_owner->conferenceStub(confEp);
         grpc::ClientContext ctx;
-        owt::conference_agent::TextRequest req;
+        framedag::conference_agent::TextRequest req;
         req.set_from(pid);
         req.set_to(data.value("to", "all"));
         req.set_message(data.value("message", ""));
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         auto st = stub->Text(&ctx, req, &rep);
         if (!st.ok()) {
             sendError(reqId, st.error_message());
@@ -557,7 +557,7 @@ private:
             transportId = data["transport"]["id"].get<std::string>();
         }
 
-        owt::conference_agent::RoomPublish req;
+        framedag::conference_agent::RoomPublish req;
         req.set_participantid(pid);
         req.set_streamid(streamId);
         auto* pubInfo = req.mutable_pubinfo();
@@ -589,7 +589,7 @@ private:
 
         auto stub = m_owner->conferenceStub(confEp);
         grpc::ClientContext ctx;
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         auto st = stub->Publish(&ctx, req, &rep);
         if (!st.ok()) {
             sendError(reqId, st.error_message());
@@ -607,10 +607,10 @@ private:
         }
         auto stub = m_owner->conferenceStub(confEp);
         grpc::ClientContext ctx;
-        owt::conference_agent::EndRequest req;
+        framedag::conference_agent::EndRequest req;
         req.set_participantid(pid);
         req.set_sessionid(data.value("id", ""));
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         auto st = stub->Unpublish(&ctx, req, &rep);
         if (!st.ok()) {
             sendError(reqId, st.error_message());
@@ -636,7 +636,7 @@ private:
             transportId = data["transport"]["id"].get<std::string>();
         }
 
-        owt::conference_agent::RoomSubscribe req;
+        framedag::conference_agent::RoomSubscribe req;
         req.set_participantid(pid);
         req.set_subscriptionid(subId);
         auto* subInfo = req.mutable_subinfo();
@@ -665,7 +665,7 @@ private:
 
         auto stub = m_owner->conferenceStub(confEp);
         grpc::ClientContext ctx;
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         auto st = stub->Subscribe(&ctx, req, &rep);
         if (!st.ok()) {
             sendError(reqId, st.error_message());
@@ -683,10 +683,10 @@ private:
         }
         auto stub = m_owner->conferenceStub(confEp);
         grpc::ClientContext ctx;
-        owt::conference_agent::EndRequest req;
+        framedag::conference_agent::EndRequest req;
         req.set_participantid(pid);
         req.set_sessionid(data.value("id", ""));
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         auto st = stub->Unsubscribe(&ctx, req, &rep);
         if (!st.ok()) {
             sendError(reqId, st.error_message());
@@ -702,7 +702,7 @@ private:
             sendError(reqId, "not logged in");
             return;
         }
-        owt::conference_agent::SignalingRequest req;
+        framedag::conference_agent::SignalingRequest req;
         req.set_id(data.value("id", ""));
         if (data.contains("signaling") && data["signaling"].is_object()) {
             const auto& sig = data["signaling"];
@@ -727,7 +727,7 @@ private:
         }
         auto stub = m_owner->conferenceStub(confEp);
         grpc::ClientContext ctx;
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         auto st = stub->OnSessionSignaling(&ctx, req, &rep);
         if (!st.ok()) {
             sendError(reqId, st.error_message());
@@ -745,11 +745,11 @@ private:
         }
         auto stub = m_owner->conferenceStub(confEp);
         grpc::ClientContext ctx;
-        owt::conference_agent::ControlRequest req;
+        framedag::conference_agent::ControlRequest req;
         req.set_participantid(pid);
         req.set_sessionid(data.value("id", ""));
         req.set_command(data.dump());
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         auto st = stub->StreamControl(&ctx, req, &rep);
         if (!st.ok()) {
             sendError(reqId, st.error_message());
@@ -767,11 +767,11 @@ private:
         }
         auto stub = m_owner->conferenceStub(confEp);
         grpc::ClientContext ctx;
-        owt::conference_agent::ControlRequest req;
+        framedag::conference_agent::ControlRequest req;
         req.set_participantid(pid);
         req.set_sessionid(data.value("id", ""));
         req.set_command(data.dump());
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         auto st = stub->SubscriptionControl(&ctx, req, &rep);
         if (!st.ok()) {
             sendError(reqId, st.error_message());
@@ -857,15 +857,15 @@ struct PortalServer::Impl {
             PortalHttpMiddleware{
                 [this](const crow::request& crowReq, crow::response& crowRes) {
                     try {
-                        const http::HttpRequest req = owt_net::crow_bridge::fromCrow(crowReq);
+                        const http::HttpRequest req = framedag_net::crow_bridge::fromCrow(crowReq);
                         const http::HttpResponse res = handleHttpRequest(req);
-                        owt_net::crow_bridge::toCrow(res, crowRes);
+                        framedag_net::crow_bridge::toCrow(res, crowRes);
                     } catch (const std::exception& ex) {
                         ELOG_ERROR("Portal HTTP request failed: %s", ex.what());
                         http::HttpResponse err{http::Status::internal_server_error, 11};
                         err.set(http::Field::content_type, "application/json");
                         err.body() = json{{"error", ex.what()}}.dump();
-                        owt_net::crow_bridge::toCrow(err, crowRes);
+                        framedag_net::crow_bridge::toCrow(err, crowRes);
                     }
                 },
                 [this](const crow::request& crowReq, crow::response& crowRes) {
@@ -988,7 +988,7 @@ private:
             http::HttpResponse res{http::status::ok, req.version()};
             res.set(http::field::content_type,
                     "text/plain; version=0.0.4; charset=utf-8");
-            res.body() = owt_base::MetricsRegistry::instance().renderPrometheus();
+            res.body() = framedag_base::MetricsRegistry::instance().renderPrometheus();
             return res;
         }
         if (req.target() == "/health") {
@@ -1009,7 +1009,7 @@ private:
             !WhipWhepHandler::isWhipWhepTarget(crowReq.raw_url)) {
             return;
         }
-        const http::HttpRequest req = owt_net::crow_bridge::fromCrow(crowReq);
+        const http::HttpRequest req = framedag_net::crow_bridge::fromCrow(crowReq);
         const http::HttpResponse res = WhipWhepHandler::optionsResponse(req.version());
         crowRes.code = static_cast<int>(res.status());
         for (const auto& [name, value] : res.headers().entries()) {
@@ -1045,7 +1045,7 @@ bool PortalServer::start()
         return true;
     }
 
-    owt_auth::JwksClient::Options jwksOpts;
+    framedag_auth::JwksClient::Options jwksOpts;
     jwksOpts.staticJwksJson = m_config.staticJwksJson;
     jwksOpts.tlsVerify = m_config.managementApiTlsVerify;
     if (!m_config.jwksUri.empty()) {
@@ -1058,7 +1058,7 @@ bool PortalServer::start()
         while (!addr.empty() && addr.back() == '/') addr.pop_back();
         jwksOpts.jwksUri = addr + "/.well-known/jwks.json";
     }
-    m_jwksClient = std::make_unique<owt_auth::JwksClient>(std::move(jwksOpts));
+    m_jwksClient = std::make_unique<framedag_auth::JwksClient>(std::move(jwksOpts));
 
     try {
         m_impl = std::make_unique<Impl>(this, m_config);
@@ -1151,7 +1151,7 @@ std::shared_ptr<grpc::Channel> PortalServer::getOrCreateChannel(const std::strin
     return ch;
 }
 
-owt::cluster_manager::ClusterManager::Stub* PortalServer::clusterStub()
+framedag::cluster_manager::ClusterManager::Stub* PortalServer::clusterStub()
 {
     if (m_config.clusterManagerAddress.empty()) {
         return nullptr;
@@ -1161,15 +1161,15 @@ owt::cluster_manager::ClusterManager::Stub* PortalServer::clusterStub()
         auto ch = grpc::CreateChannel(
             m_config.clusterManagerAddress, grpc::InsecureChannelCredentials());
         m_channels[m_config.clusterManagerAddress] = ch;
-        m_clusterStub = owt::cluster_manager::ClusterManager::NewStub(ch);
+        m_clusterStub = framedag::cluster_manager::ClusterManager::NewStub(ch);
     }
     return m_clusterStub.get();
 }
 
-std::unique_ptr<owt::conference_agent::ConferenceAgent::Stub> PortalServer::conferenceStub(
+std::unique_ptr<framedag::conference_agent::ConferenceAgent::Stub> PortalServer::conferenceStub(
     const std::string& endpoint)
 {
-    return owt::conference_agent::ConferenceAgent::NewStub(getOrCreateChannel(endpoint));
+    return framedag::conference_agent::ConferenceAgent::NewStub(getOrCreateChannel(endpoint));
 }
 
 bool PortalServer::registerWithCluster(std::string& errorOut)
@@ -1181,7 +1181,7 @@ bool PortalServer::registerWithCluster(std::string& errorOut)
     if (m_workerClient && m_workerClient->isJoined()) {
         return true;
     }
-    owt_cluster::ClusterWorkerClient::Config wc;
+    framedag_cluster::ClusterWorkerClient::Config wc;
     wc.clusterManagerAddress = m_config.clusterManagerAddress;
     wc.workerId = m_config.workerId;
     wc.purpose = "portal";
@@ -1194,7 +1194,7 @@ bool PortalServer::registerWithCluster(std::string& errorOut)
         const double load = static_cast<double>(m_sessions.size()) / 1000.0;
         return load > 1.0 ? 1.0 : load;
     };
-    m_workerClient = std::make_unique<owt_cluster::ClusterWorkerClient>(std::move(wc));
+    m_workerClient = std::make_unique<framedag_cluster::ClusterWorkerClient>(std::move(wc));
     if (!m_workerClient->start(&errorOut)) {
         m_workerClient->stop();
         m_workerClient.reset();
@@ -1216,11 +1216,11 @@ std::string PortalServer::resolveConferenceEndpoint(const std::string& roomId,
 {
     if (auto* stub = clusterStub()) {
         grpc::ClientContext ctx;
-        owt::cluster_manager::ScheduleRequest req;
+        framedag::cluster_manager::ScheduleRequest req;
         req.set_purpose("conference");
         req.set_task(roomId);
         req.set_reservetime(60000);
-        owt::cluster_manager::JoinInfo rep;
+        framedag::cluster_manager::JoinInfo rep;
         auto st = stub->Schedule(&ctx, req, &rep);
         if (st.ok()) {
             const int port = rep.info().grpcport() > 0 ? rep.info().grpcport() : rep.info().port();
@@ -1252,7 +1252,7 @@ bool PortalServer::verifyToken(const std::string& token,
     }
 
     // 1. Local stateless Ed25519 JWT verification via cached JWKS
-    owt_auth::JwtVerifyOptions opts;
+    framedag_auth::JwtVerifyOptions opts;
     opts.expectedIssuer = m_config.jwtIssuer;
     json payload;
     if (!m_jwksClient->verifyJwt(token, opts, payload, errorOut)) {
@@ -1352,25 +1352,25 @@ std::string PortalServer::makeReconnectionTicket(const std::string& participantI
                                std::chrono::system_clock::now().time_since_epoch())
                                .count();
     json payload = {
-        {"iss", "owt-portal"},
+        {"iss", "framedag-portal"},
         {"sub", participantId},
         {"type", "reconnect"},
         {"iat", nowSec},
         {"nbf", nowSec},
         {"exp", nowSec + m_config.reconnectionTicketLifetimeSec},
     };
-    return owt_auth::signJwtHs256(payload, m_config.reconnectionTicketKey);
+    return framedag_auth::signJwtHs256(payload, m_config.reconnectionTicketKey);
 }
 
 bool PortalServer::verifyReconnectionTicket(const std::string& ticketJwt,
                                             std::string& participantIdOut,
                                             std::string& errorOut)
 {
-    owt_auth::JwtVerifyOptions opts;
-    opts.expectedIssuer = "owt-portal";
+    framedag_auth::JwtVerifyOptions opts;
+    opts.expectedIssuer = "framedag-portal";
     opts.expectedType = "reconnect";
     json payload;
-    if (!owt_auth::verifyJwtHs256(ticketJwt, m_config.reconnectionTicketKey, opts, payload, errorOut)) {
+    if (!framedag_auth::verifyJwtHs256(ticketJwt, m_config.reconnectionTicketKey, opts, payload, errorOut)) {
         return false;
     }
     participantIdOut = payload.value("sub", "");
@@ -1412,4 +1412,4 @@ std::optional<PortalServer::TicketSessionRecord> PortalServer::lookupTicketSessi
     return it->second;
 }
 
-} // namespace owt_portal
+} // namespace framedag_portal

@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -10,15 +10,15 @@
 
 #include "BuiltinAnalyzers.h"
 
-namespace owt_analytics {
+namespace framedag_analytics {
 
-DEFINE_LOGGER(AnalyticsAgentService, "owt.AnalyticsAgentService");
+DEFINE_LOGGER(AnalyticsAgentService, "framedag.AnalyticsAgentService");
 
 using namespace std::chrono_literals;
 
 namespace {
 
-class NoopClientListener final : public owt_base::InternalClient::Listener {
+class NoopClientListener final : public framedag_base::InternalClient::Listener {
 public:
     void onConnected() override {}
     void onDisconnected() override {}
@@ -26,8 +26,8 @@ public:
 
 NoopClientListener g_noopListener;
 
-bool sameSource(const owt::analytics_agent::InternalSource& a,
-                const owt::analytics_agent::InternalSource& b)
+bool sameSource(const framedag::analytics_agent::InternalSource& a,
+                const framedag::analytics_agent::InternalSource& b)
 {
     return a.id() == b.id() && a.ip() == b.ip() && a.port() == b.port() &&
            a.usetls() == b.usetls();
@@ -35,22 +35,22 @@ bool sameSource(const owt::analytics_agent::InternalSource& a,
 
 } // namespace
 
-struct AnalyticsAgentService::SessionPipeline final : public owt_base::FrameDestination {
-    struct RawVideoSink final : public owt_base::FrameDestination {
+struct AnalyticsAgentService::SessionPipeline final : public framedag_base::FrameDestination {
+    struct RawVideoSink final : public framedag_base::FrameDestination {
         SessionPipeline* owner = nullptr;
-        void onFrame(const owt_base::Frame& frame) override
+        void onFrame(const framedag_base::Frame& frame) override
         {
             if (!owner || !owner->videoAnalyzer ||
-                frame.format != owt_base::FRAME_FORMAT_I420 || !frame.payload) {
+                frame.format != framedag_base::FRAME_FORMAT_I420 || !frame.payload) {
                 return;
             }
-            const auto* raw = reinterpret_cast<const owt_base::RawVideoFrame*>(frame.payload);
+            const auto* raw = reinterpret_cast<const framedag_base::RawVideoFrame*>(frame.payload);
             if (!raw || !raw->buffer) {
                 return;
             }
             owner->session->framesAnalyzed.fetch_add(1, std::memory_order_relaxed);
-            owt_base::MetricsRegistry::instance().incrementCounter(
-                "owt_analytics_frames_processed_total", 1.0, "Total frames analyzed");
+            framedag_base::MetricsRegistry::instance().incrementCounter(
+                "framedag_analytics_frames_processed_total", 1.0, "Total frames analyzed");
             if (auto res = owner->videoAnalyzer->analyze(*raw->buffer, raw->timestamp)) {
                 owner->session->eventsEmitted.fetch_add(1, std::memory_order_relaxed);
                 owner->service->emitEvent(owner->session->id, owner->session->algorithm, *res);
@@ -62,9 +62,9 @@ struct AnalyticsAgentService::SessionPipeline final : public owt_base::FrameDest
     AnalysisSession* session = nullptr;
     std::unique_ptr<IVideoAnalyzer> videoAnalyzer;
     std::unique_ptr<IAudioAnalyzer> audioAnalyzer;
-    std::unique_ptr<owt_base::FFmpegFrameDecoder> videoDecoder;
-    owt_base::FrameFormat videoDecoderFormat = owt_base::FRAME_FORMAT_UNKNOWN;
-    std::unique_ptr<owt_audio::AudioDecoder> audioDecoder;
+    std::unique_ptr<framedag_base::FFmpegFrameDecoder> videoDecoder;
+    framedag_base::FrameFormat videoDecoderFormat = framedag_base::FRAME_FORMAT_UNKNOWN;
+    std::unique_ptr<framedag_audio::AudioDecoder> audioDecoder;
     RawVideoSink rawSink;
     std::mutex mutex;
 
@@ -81,7 +81,7 @@ struct AnalyticsAgentService::SessionPipeline final : public owt_base::FrameDest
         }
     }
 
-    void onFrame(const owt_base::Frame& frame) override
+    void onFrame(const framedag_base::Frame& frame) override
     {
         if (!frame.payload || frame.length == 0) {
             return;
@@ -90,13 +90,13 @@ struct AnalyticsAgentService::SessionPipeline final : public owt_base::FrameDest
 
         // Video frames
         if (videoAnalyzer &&
-            (frame.format == owt_base::FRAME_FORMAT_I420 ||
-             frame.format == owt_base::FRAME_FORMAT_VP8 ||
-             frame.format == owt_base::FRAME_FORMAT_VP9 ||
-             frame.format == owt_base::FRAME_FORMAT_H264 ||
-             frame.format == owt_base::FRAME_FORMAT_H265 ||
-             frame.format == owt_base::FRAME_FORMAT_AV1)) {
-            if (frame.format == owt_base::FRAME_FORMAT_I420) {
+            (frame.format == framedag_base::FRAME_FORMAT_I420 ||
+             frame.format == framedag_base::FRAME_FORMAT_VP8 ||
+             frame.format == framedag_base::FRAME_FORMAT_VP9 ||
+             frame.format == framedag_base::FRAME_FORMAT_H264 ||
+             frame.format == framedag_base::FRAME_FORMAT_H265 ||
+             frame.format == framedag_base::FRAME_FORMAT_AV1)) {
+            if (frame.format == framedag_base::FRAME_FORMAT_I420) {
                 rawSink.onFrame(frame);
                 return;
             }
@@ -105,7 +105,7 @@ struct AnalyticsAgentService::SessionPipeline final : public owt_base::FrameDest
                     videoDecoder->removeVideoDestination(&rawSink);
                     videoDecoder.reset();
                 }
-                auto dec = std::make_unique<owt_base::FFmpegFrameDecoder>();
+                auto dec = std::make_unique<framedag_base::FFmpegFrameDecoder>();
                 if (dec->init(frame.format)) {
                     dec->addVideoDestination(&rawSink);
                     videoDecoder = std::move(dec);
@@ -120,24 +120,24 @@ struct AnalyticsAgentService::SessionPipeline final : public owt_base::FrameDest
 
         // Audio frames
         if (audioAnalyzer &&
-            (frame.format == owt_base::FRAME_FORMAT_OPUS ||
-             frame.format == owt_base::FRAME_FORMAT_PCMU ||
-             frame.format == owt_base::FRAME_FORMAT_PCMA ||
-             frame.format == owt_base::FRAME_FORMAT_PCM_48000_2)) {
+            (frame.format == framedag_base::FRAME_FORMAT_OPUS ||
+             frame.format == framedag_base::FRAME_FORMAT_PCMU ||
+             frame.format == framedag_base::FRAME_FORMAT_PCMA ||
+             frame.format == framedag_base::FRAME_FORMAT_PCM_48000_2)) {
             std::vector<int16_t> pcm;
-            if (frame.format == owt_base::FRAME_FORMAT_PCM_48000_2) {
+            if (frame.format == framedag_base::FRAME_FORMAT_PCM_48000_2) {
                 const size_t nSamples = frame.length / sizeof(int16_t);
                 pcm.resize(nSamples);
                 std::copy_n(reinterpret_cast<const int16_t*>(frame.payload), nSamples, pcm.data());
             } else {
                 if (!audioDecoder || audioDecoder->format() != frame.format) {
-                    auto dec = std::make_unique<owt_audio::AudioDecoder>();
+                    auto dec = std::make_unique<framedag_audio::AudioDecoder>();
                     const int sr = frame.additionalInfo.audio.sampleRate
                                        ? static_cast<int>(frame.additionalInfo.audio.sampleRate)
-                                       : (frame.format == owt_base::FRAME_FORMAT_OPUS ? 48000 : 8000);
+                                       : (frame.format == framedag_base::FRAME_FORMAT_OPUS ? 48000 : 8000);
                     const int ch = frame.additionalInfo.audio.channels
                                        ? static_cast<int>(frame.additionalInfo.audio.channels)
-                                       : (frame.format == owt_base::FRAME_FORMAT_OPUS ? 2 : 1);
+                                       : (frame.format == framedag_base::FRAME_FORMAT_OPUS ? 2 : 1);
                     if (dec->init(frame.format, sr, ch)) {
                         audioDecoder = std::move(dec);
                     }
@@ -149,8 +149,8 @@ struct AnalyticsAgentService::SessionPipeline final : public owt_base::FrameDest
             if (pcm.size() >= 2) {
                 const size_t spc = pcm.size() / 2;
                 session->framesAnalyzed.fetch_add(1, std::memory_order_relaxed);
-                owt_base::MetricsRegistry::instance().incrementCounter(
-                    "owt_analytics_frames_processed_total", 1.0, "Total frames analyzed");
+                framedag_base::MetricsRegistry::instance().incrementCounter(
+                    "framedag_analytics_frames_processed_total", 1.0, "Total frames analyzed");
                 if (auto res = audioAnalyzer->analyze(pcm.data(), spc, frame.timeStamp)) {
                     session->eventsEmitted.fetch_add(1, std::memory_order_relaxed);
                     service->emitEvent(session->id, session->algorithm, *res);
@@ -204,8 +204,8 @@ void AnalyticsAgentService::shutdown()
         sess->audioClient.reset();
         sess->videoClient.reset();
         sess->pipeline.reset();
-        owt_base::MetricsRegistry::instance().addGauge(
-            "owt_analytics_sessions_active", -1.0, "Active analytics sessions");
+        framedag_base::MetricsRegistry::instance().addGauge(
+            "framedag_analytics_sessions_active", -1.0, "Active analytics sessions");
     }
 }
 
@@ -213,15 +213,15 @@ void AnalyticsAgentService::emitEvent(const std::string& sessionId,
                                       const std::string& algorithm,
                                       const AnalysisResult& result)
 {
-    owt::analytics_agent::AnalyticsEvent ev;
+    framedag::analytics_agent::AnalyticsEvent ev;
     ev.set_sessionid(sessionId);
     ev.set_algorithm(algorithm);
     ev.set_kind(result.kind);
     ev.set_timestampms(result.timestampMs);
     ev.set_payloadjson(result.payloadJson);
 
-    owt_base::MetricsRegistry::instance().incrementCounter(
-        "owt_analytics_events_emitted_total", 1.0, "Total analytics events emitted");
+    framedag_base::MetricsRegistry::instance().incrementCounter(
+        "framedag_analytics_events_emitted_total", 1.0, "Total analytics events emitted");
 
     std::scoped_lock lock(m_eventMutex);
     for (auto& q : m_listeners) {
@@ -235,8 +235,8 @@ void AnalyticsAgentService::emitEvent(const std::string& sessionId,
 
 grpc::Status AnalyticsAgentService::StartAnalysis(
     grpc::ServerContext* /*context*/,
-    const owt::analytics_agent::StartAnalysisRequest* request,
-    owt::analytics_agent::AnalysisSessionInfo* response)
+    const framedag::analytics_agent::StartAnalysisRequest* request,
+    framedag::analytics_agent::AnalysisSessionInfo* response)
 {
     const bool hasAudio = request->has_audiosource() && !request->audiosource().id().empty() &&
                           request->audiosource().port() > 0;
@@ -281,9 +281,9 @@ grpc::Status AnalyticsAgentService::StartAnalysis(
     const bool shared =
         hasAudio && hasVideo && sameSource(request->audiosource(), request->videosource());
     sess->sharedClient = shared;
-    auto makeClient = [&](const owt::analytics_agent::InternalSource& src) {
+    auto makeClient = [&](const framedag::analytics_agent::InternalSource& src) {
         const std::string ca = src.tlscafile().empty() ? m_config.defaultTlsCaFile : src.tlscafile();
-        return std::make_unique<owt_base::InternalClient>(
+        return std::make_unique<framedag_base::InternalClient>(
             src.id(), "tcp", src.ip(), static_cast<unsigned int>(src.port()),
             &g_noopListener, src.usetls(), ca);
     };
@@ -308,8 +308,8 @@ grpc::Status AnalyticsAgentService::StartAnalysis(
         m_sessions[id] = sess;
     }
 
-    owt_base::MetricsRegistry::instance().addGauge(
-        "owt_analytics_sessions_active", 1.0, "Active analytics sessions");
+    framedag_base::MetricsRegistry::instance().addGauge(
+        "framedag_analytics_sessions_active", 1.0, "Active analytics sessions");
 
     response->set_id(id);
     response->set_algorithm(algo);
@@ -321,8 +321,8 @@ grpc::Status AnalyticsAgentService::StartAnalysis(
 
 grpc::Status AnalyticsAgentService::StopAnalysis(
     grpc::ServerContext* /*context*/,
-    const owt::IdRequest* request,
-    owt::SimpleReply* response)
+    const framedag::IdRequest* request,
+    framedag::SimpleReply* response)
 {
     std::shared_ptr<AnalysisSession> sess;
     {
@@ -346,16 +346,16 @@ grpc::Status AnalyticsAgentService::StopAnalysis(
     sess->videoClient.reset();
     sess->pipeline.reset();
 
-    owt_base::MetricsRegistry::instance().addGauge(
-        "owt_analytics_sessions_active", -1.0, "Active analytics sessions");
+    framedag_base::MetricsRegistry::instance().addGauge(
+        "framedag_analytics_sessions_active", -1.0, "Active analytics sessions");
     response->set_message("ok");
     return grpc::Status::OK;
 }
 
 grpc::Status AnalyticsAgentService::ListAnalyses(
     grpc::ServerContext* /*context*/,
-    const owt::Empty* /*request*/,
-    owt::analytics_agent::AnalysisList* response)
+    const framedag::Empty* /*request*/,
+    framedag::analytics_agent::AnalysisList* response)
 {
     std::scoped_lock lock(m_mutex);
     for (const auto& [id, sess] : m_sessions) {
@@ -372,8 +372,8 @@ grpc::Status AnalyticsAgentService::ListAnalyses(
 
 grpc::Status AnalyticsAgentService::ListenToEvents(
     grpc::ServerContext* context,
-    const owt::IdRequest* request,
-    grpc::ServerWriter<owt::analytics_agent::AnalyticsEvent>* writer)
+    const framedag::IdRequest* request,
+    grpc::ServerWriter<framedag::analytics_agent::AnalyticsEvent>* writer)
 {
     auto q = std::make_shared<EventQueue>();
     q->filterId = request->id().empty() ? "*" : request->id();
@@ -386,7 +386,7 @@ grpc::Status AnalyticsAgentService::ListenToEvents(
     }
 
     while (!context->IsCancelled()) {
-        owt::analytics_agent::AnalyticsEvent ev;
+        framedag::analytics_agent::AnalyticsEvent ev;
         bool hasItem = false;
         {
             std::unique_lock<std::mutex> qlock(q->mutex);
@@ -414,4 +414,4 @@ grpc::Status AnalyticsAgentService::ListenToEvents(
     return grpc::Status::OK;
 }
 
-} // namespace owt_analytics
+} // namespace framedag_analytics

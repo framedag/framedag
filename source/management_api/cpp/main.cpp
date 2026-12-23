@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -33,15 +33,15 @@ void printUsage(const char* prog)
               << "  --config <path>          Path to management_api.toml\n"
               << "  --ip <ip>                HTTP listen IP (default: 127.0.0.1)\n"
               << "  --port <port>            HTTP listen port (default: 3000)\n"
-              << "  --db <path>              SQLite database path (default: owt_management.db)\n"
+              << "  --db <path>              SQLite database path (default: framedag_management.db)\n"
               << "  --cluster <addr>         ClusterManager gRPC address (ip:port)\n"
               << "  --conference <addr>      Direct ConferenceAgent gRPC address (ip:port)\n"
               << "  --portal <host>          Default Portal host:port (default: 127.0.0.1:8080)\n"
               << "  --signing-key <path>     Ed25519 private key PEM path (auto-generated if missing)\n"
-              << "  --internal-token <tok>   Shared bearer token for /internal/* (or env OWT_INTERNAL_TOKEN)\n"
+              << "  --internal-token <tok>   Shared bearer token for /internal/* (or env FRAMEDAG_INTERNAL_TOKEN)\n"
               << "  --admin-user <user>      Bootstrap admin username (default: admin)\n"
-              << "  --admin-password <pass>  Bootstrap admin password (or env OWT_ADMIN_PASSWORD)\n"
-              << "  --bootstrap-api-key <k>  Optional pre-seeded owt_sk_... API key\n"
+              << "  --admin-password <pass>  Bootstrap admin password (or env FRAMEDAG_ADMIN_PASSWORD)\n"
+              << "  --bootstrap-api-key <k>  Optional pre-seeded framedag_sk_... API key\n"
               << "  --oidc-issuer <url>      Enable OIDC login with issuer URL\n"
               << "  --oidc-client-id <id>    OIDC client_id\n"
               << "  --tls-cert <path>        PEM TLS certificate chain for HTTPS\n"
@@ -54,12 +54,12 @@ void printUsage(const char* prog)
 
 int main(int argc, char** argv)
 {
-    owt_mgmt::ManagementApiConfig cfg;
+    framedag_mgmt::ManagementApiConfig cfg;
 
-    if (const char* envPwd = std::getenv("OWT_ADMIN_PASSWORD"); envPwd && *envPwd) {
+    if (const char* envPwd = std::getenv("FRAMEDAG_ADMIN_PASSWORD"); envPwd && *envPwd) {
         cfg.bootstrapAdminPassword = envPwd;
     }
-    if (const char* envInt = std::getenv("OWT_INTERNAL_TOKEN"); envInt && *envInt) {
+    if (const char* envInt = std::getenv("FRAMEDAG_INTERNAL_TOKEN"); envInt && *envInt) {
         cfg.internalToken = envInt;
     }
 
@@ -69,11 +69,11 @@ int main(int argc, char** argv)
             printUsage(argv[0]);
             return 0;
         } else if (arg == "--config" && i + 1 < argc) {
-            cfg = owt_mgmt::ManagementApiConfig::loadFromToml(argv[++i]);
+            cfg = framedag_mgmt::ManagementApiConfig::loadFromToml(argv[++i]);
         } else if (arg == "--ip" && i + 1 < argc) {
             cfg.httpIp = argv[++i];
         } else if (arg == "--port" && i + 1 < argc) {
-            cfg.httpPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.httpPort);
+            cfg.httpPort = framedag_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.httpPort);
         } else if (arg == "--db" && i + 1 < argc) {
             cfg.dbPath = argv[++i];
         } else if (arg == "--cluster" && i + 1 < argc) {
@@ -113,13 +113,13 @@ int main(int argc, char** argv)
     std::signal(SIGINT, handleSignal);
     std::signal(SIGTERM, handleSignal);
 
-    owt_mgmt::ManagementApiServer server(cfg);
+    framedag_mgmt::ManagementApiServer server(cfg);
     if (!server.start()) {
-        std::cerr << "Failed to start owt_management_api\n";
+        std::cerr << "Failed to start framedag_management_api\n";
         return 1;
     }
 
-    std::cout << "owt_management_api listening on "
+    std::cout << "framedag_management_api listening on "
               << (server.isTlsEnabled() ? "https://" : "http://")
               << cfg.httpIp << ":" << server.listeningPort() << '\n';
     while (!g_stopRequested.load(std::memory_order_acquire)) {

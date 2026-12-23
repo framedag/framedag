@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -36,7 +36,7 @@ extern "C" {
 
 
 using namespace std::chrono_literals;
-using namespace owt_base;
+using namespace framedag_base;
 
 namespace {
 
@@ -95,7 +95,7 @@ std::string startGrpcServer(grpc::Service* svc, std::unique_ptr<grpc::Server>& o
     return "127.0.0.1:" + std::to_string(port);
 }
 
-owt_test::HttpResponseData sendHttp(uint16_t port,
+framedag_test::HttpResponseData sendHttp(uint16_t port,
                                             std::string_view method,
                                             const std::string& target,
                                             const std::string& contentType,
@@ -105,7 +105,7 @@ owt_test::HttpResponseData sendHttp(uint16_t port,
     if (!contentType.empty()) {
         headers.emplace_back("Content-Type", contentType);
     }
-    return owt_test::httpRequest(port, method, target, body, headers);
+    return framedag_test::httpRequest(port, method, target, body, headers);
 }
 
 std::string makeOfferSdp(const std::string& direction)
@@ -146,14 +146,14 @@ TEST(StreamingAndWhipWhepTest, HlsFlvEgressAndDemuxIngress)
     RelaySource h264Src;
     mediaServer.addSource("live_h264", &h264Src);
 
-    owt_streaming::StreamingAgentService streamSvc;
+    framedag_streaming::StreamingAgentService streamSvc;
     std::unique_ptr<grpc::Server> streamServer;
     const std::string streamAddr = startGrpcServer(&streamSvc, streamServer);
-    auto stub = owt::streaming_agent::StreamingAgent::NewStub(
+    auto stub = framedag::streaming_agent::StreamingAgent::NewStub(
         grpc::CreateChannel(streamAddr, grpc::InsecureChannelCredentials()));
 
-    const std::string flvPath = "/tmp/owt_ext_stream.flv";
-    const std::string hlsDir = "/tmp/owt_ext_hls";
+    const std::string flvPath = "/tmp/framedag_ext_stream.flv";
+    const std::string hlsDir = "/tmp/framedag_ext_hls";
     const std::string hlsPath = hlsDir + "/live.m3u8";
     std::remove(flvPath.c_str());
     std::error_code ec;
@@ -163,7 +163,7 @@ TEST(StreamingAndWhipWhepTest, HlsFlvEgressAndDemuxIngress)
     // 1. Start FLV + HLS egress sessions
     {
         grpc::ClientContext ctx1, ctx2;
-        owt::streaming_agent::StreamingOutRequest r1, r2;
+        framedag::streaming_agent::StreamingOutRequest r1, r2;
         r1.set_id("out_flv");
         r1.set_url(flvPath);
         r1.set_format("flv");
@@ -180,7 +180,7 @@ TEST(StreamingAndWhipWhepTest, HlsFlvEgressAndDemuxIngress)
         r2.mutable_videosource()->set_ip("127.0.0.1");
         r2.mutable_videosource()->set_port(static_cast<int32_t>(mediaServer.getListeningPort()));
 
-        owt::streaming_agent::StreamingSessionInfo rep1, rep2;
+        framedag::streaming_agent::StreamingSessionInfo rep1, rep2;
         ASSERT_TRUE(stub->StartStreamingOut(&ctx1, r1, &rep1).ok());
         ASSERT_TRUE(stub->StartStreamingOut(&ctx2, r2, &rep2).ok());
         EXPECT_EQ(rep1.format(), "flv");
@@ -209,10 +209,10 @@ TEST(StreamingAndWhipWhepTest, HlsFlvEgressAndDemuxIngress)
 
     {
         grpc::ClientContext c1, c2;
-        owt::IdRequest id1, id2;
+        framedag::IdRequest id1, id2;
         id1.set_id("out_flv");
         id2.set_id("out_hls");
-        owt::SimpleReply sr;
+        framedag::SimpleReply sr;
         ASSERT_TRUE(stub->StopStreamingOut(&c1, id1, &sr).ok());
         ASSERT_TRUE(stub->StopStreamingOut(&c2, id2, &sr).ok());
     }
@@ -224,12 +224,12 @@ TEST(StreamingAndWhipWhepTest, HlsFlvEgressAndDemuxIngress)
     // 2. StreamingIn demux from the generated FLV file -> InternalServer -> InternalClient
     {
         grpc::ClientContext ctx;
-        owt::streaming_agent::StreamingInAgentRequest req;
+        framedag::streaming_agent::StreamingInAgentRequest req;
         req.set_id("in_flv_1");
         req.set_url(flvPath);
         req.set_enableaudio(false);
         req.set_enablevideo(true);
-        owt::streaming_agent::StreamingSessionInfo rep;
+        framedag::streaming_agent::StreamingSessionInfo rep;
         ASSERT_TRUE(stub->StartStreamingIn(&ctx, req, &rep).ok());
         EXPECT_TRUE(rep.hasvideo());
         EXPECT_EQ(rep.videocodec(), "h264");
@@ -247,9 +247,9 @@ TEST(StreamingAndWhipWhepTest, HlsFlvEgressAndDemuxIngress)
         client.removeVideoDestination(&dest);
 
         grpc::ClientContext sctx;
-        owt::IdRequest sreq;
+        framedag::IdRequest sreq;
         sreq.set_id("in_flv_1");
-        owt::SimpleReply srep;
+        framedag::SimpleReply srep;
         ASSERT_TRUE(stub->StopStreamingIn(&sctx, sreq, &srep).ok());
     }
 
@@ -261,54 +261,54 @@ TEST(StreamingAndWhipWhepTest, HlsFlvEgressAndDemuxIngress)
 
 TEST(StreamingAndWhipWhepTest, WhipAndWhepHttpSignalingLifecycle)
 {
-    owt_cluster::ClusterManagerConfig cmCfg;
+    framedag_cluster::ClusterManagerConfig cmCfg;
     cmCfg.checkAlivePeriodMs = 1000;
     cmCfg.checkAliveCount = 3;
-    owt_cluster::ClusterManagerService cmSvc(cmCfg);
+    framedag_cluster::ClusterManagerService cmSvc(cmCfg);
     std::unique_ptr<grpc::Server> cmServer;
     const std::string cmAddr = startGrpcServer(&cmSvc, cmServer);
 
-    owt_webrtc::WebRtcAgentConfig rtcCfg;
+    framedag_webrtc::WebRtcAgentConfig rtcCfg;
     rtcCfg.internalIp = "127.0.0.1";
-    owt_webrtc::WebRtcAgentService rtcSvc(rtcCfg);
+    framedag_webrtc::WebRtcAgentService rtcSvc(rtcCfg);
     std::unique_ptr<grpc::Server> rtcServer;
     const std::string rtcAddr = startGrpcServer(&rtcSvc, rtcServer);
 
-    owt_conference::ConferenceAgentConfig confCfg;
+    framedag_conference::ConferenceAgentConfig confCfg;
     confCfg.clusterManagerAddress = cmAddr;
     confCfg.webrtcAgentAddress = rtcAddr;
     confCfg.defaultMixViews.clear();
-    owt_conference::ConferenceAgentService confSvc(confCfg);
+    framedag_conference::ConferenceAgentService confSvc(confCfg);
     std::unique_ptr<grpc::Server> confServer;
     const std::string confAddr = startGrpcServer(&confSvc, confServer);
 
     const auto confPortOffset = confAddr.rfind(':');
     ASSERT_NE(confPortOffset, std::string::npos);
-    const auto confPortOpt = owt_common::parseNumber<uint16_t>(
+    const auto confPortOpt = framedag_common::parseNumber<uint16_t>(
         std::string_view(confAddr).substr(confPortOffset + 1));
     ASSERT_TRUE(confPortOpt.has_value());
     const uint16_t confPort = *confPortOpt;
     {
-        auto cmStub = owt::cluster_manager::ClusterManager::NewStub(
+        auto cmStub = framedag::cluster_manager::ClusterManager::NewStub(
             grpc::CreateChannel(cmAddr, grpc::InsecureChannelCredentials()));
         grpc::ClientContext ctx;
-        owt::cluster_manager::JoinInfo j;
+        framedag::cluster_manager::JoinInfo j;
         j.set_id("conf-whip-1");
         j.set_purpose("conference");
         j.mutable_info()->set_ip("127.0.0.1");
         j.mutable_info()->set_grpcport(confPort);
         j.mutable_info()->set_maxload(1.0);
         j.mutable_info()->set_state(2);
-        owt::cluster_manager::JoinReply jr;
+        framedag::cluster_manager::JoinReply jr;
         ASSERT_TRUE(cmStub->Join(&ctx, j, &jr).ok());
     }
 
-    owt_portal::PortalConfig pCfg;
+    framedag_portal::PortalConfig pCfg;
     pCfg.wsIp = "127.0.0.1";
     pCfg.wsPort = 0;
     pCfg.clusterManagerAddress = cmAddr;
     pCfg.conferenceAddress = confAddr;
-    owt_portal::PortalServer portal(pCfg);
+    framedag_portal::PortalServer portal(pCfg);
     ASSERT_TRUE(portal.start());
     const uint16_t port = portal.listeningPort();
 
@@ -357,51 +357,51 @@ TEST(StreamingAndWhipWhepTest, WhipAndWhepHttpSignalingLifecycle)
 
 TEST(StreamingAndWhipWhepTest, StreamingAgentValidationAndLifecycleErrors)
 {
-    owt_streaming::StreamingAgentConfig cfg;
+    framedag_streaming::StreamingAgentConfig cfg;
     cfg.internalIp = "127.0.0.1";
-    owt_streaming::StreamingAgentService svc(cfg);
+    framedag_streaming::StreamingAgentService svc(cfg);
     std::unique_ptr<grpc::Server> server;
     const std::string addr = startGrpcServer(&svc, server);
-    auto stub = owt::streaming_agent::StreamingAgent::NewStub(
+    auto stub = framedag::streaming_agent::StreamingAgent::NewStub(
         grpc::CreateChannel(addr, grpc::InsecureChannelCredentials()));
 
     // Address & initial list.
     {
         grpc::ClientContext ctx;
-        owt::AddressReply rep;
-        ASSERT_TRUE(stub->GetInternalAddress(&ctx, owt::Empty{}, &rep).ok());
+        framedag::AddressReply rep;
+        ASSERT_TRUE(stub->GetInternalAddress(&ctx, framedag::Empty{}, &rep).ok());
         EXPECT_EQ(rep.ip(), "127.0.0.1");
         EXPECT_GT(rep.port(), 0);
     }
     {
         grpc::ClientContext ctx;
-        owt::streaming_agent::StreamingSessionList rep;
-        ASSERT_TRUE(stub->ListSessions(&ctx, owt::Empty{}, &rep).ok());
+        framedag::streaming_agent::StreamingSessionList rep;
+        ASSERT_TRUE(stub->ListSessions(&ctx, framedag::Empty{}, &rep).ok());
         EXPECT_EQ(rep.sessions_size(), 0);
     }
 
     // Streaming-out validation and single-source lifecycle.
     {
         grpc::ClientContext ctx;
-        owt::streaming_agent::StreamingOutRequest req;
-        owt::streaming_agent::StreamingSessionInfo rep;
+        framedag::streaming_agent::StreamingOutRequest req;
+        framedag::streaming_agent::StreamingSessionInfo rep;
         EXPECT_EQ(stub->StartStreamingOut(&ctx, req, &rep).error_code(),
                   grpc::StatusCode::INVALID_ARGUMENT);
     }
     {
         grpc::ClientContext ctx;
-        owt::streaming_agent::StreamingOutRequest req;
-        req.set_url("/tmp/owt_stream_invalid_src.flv");
+        framedag::streaming_agent::StreamingOutRequest req;
+        req.set_url("/tmp/framedag_stream_invalid_src.flv");
         req.set_format("flv");
-        owt::streaming_agent::StreamingSessionInfo rep;
+        framedag::streaming_agent::StreamingSessionInfo rep;
         EXPECT_EQ(stub->StartStreamingOut(&ctx, req, &rep).error_code(),
                   grpc::StatusCode::INVALID_ARGUMENT);
     }
     {
         grpc::ClientContext ctx;
-        owt::streaming_agent::StreamingOutRequest req;
+        framedag::streaming_agent::StreamingOutRequest req;
         req.set_id("sout-life");
-        req.set_url("/tmp/owt_stream_life.flv");
+        req.set_url("/tmp/framedag_stream_life.flv");
         req.set_format("flv");
         req.mutable_audiosource()->set_id("a-src");
         req.mutable_audiosource()->set_ip("127.0.0.1");
@@ -409,55 +409,55 @@ TEST(StreamingAndWhipWhepTest, StreamingAgentValidationAndLifecycleErrors)
         req.mutable_videosource()->set_id("v-src");
         req.mutable_videosource()->set_ip("127.0.0.1");
         req.mutable_videosource()->set_port(41001);
-        owt::streaming_agent::StreamingSessionInfo rep;
+        framedag::streaming_agent::StreamingSessionInfo rep;
         ASSERT_TRUE(stub->StartStreamingOut(&ctx, req, &rep).ok());
         EXPECT_EQ(rep.id(), "sout-life");
         EXPECT_EQ(rep.direction(), "out");
-        EXPECT_EQ(rep.url(), "/tmp/owt_stream_life.flv");
+        EXPECT_EQ(rep.url(), "/tmp/framedag_stream_life.flv");
         EXPECT_TRUE(rep.hasaudio());
         EXPECT_TRUE(rep.hasvideo());
         grpc::ClientContext lctx;
-        owt::streaming_agent::StreamingSessionList lrep;
-        ASSERT_TRUE(stub->ListSessions(&lctx, owt::Empty{}, &lrep).ok());
+        framedag::streaming_agent::StreamingSessionList lrep;
+        ASSERT_TRUE(stub->ListSessions(&lctx, framedag::Empty{}, &lrep).ok());
         ASSERT_EQ(lrep.sessions_size(), 1);
         EXPECT_EQ(lrep.sessions(0).id(), "sout-life");
         grpc::ClientContext sctx;
-        owt::IdRequest sid;
+        framedag::IdRequest sid;
         sid.set_id("sout-life");
-        owt::SimpleReply srep;
+        framedag::SimpleReply srep;
         ASSERT_TRUE(stub->StopStreamingOut(&sctx, sid, &srep).ok());
         EXPECT_EQ(srep.message(), "ok");
         grpc::ClientContext sctx2;
-        owt::SimpleReply srep2;
+        framedag::SimpleReply srep2;
         EXPECT_EQ(stub->StopStreamingOut(&sctx2, sid, &srep2).error_code(),
                   grpc::StatusCode::NOT_FOUND);
-        std::remove("/tmp/owt_stream_life.flv");
+        std::remove("/tmp/framedag_stream_life.flv");
     }
 
     // Streaming-in validation, invalid URL start failure and missing stop.
     {
         grpc::ClientContext ctx;
-        owt::streaming_agent::StreamingInAgentRequest req;
-        owt::streaming_agent::StreamingSessionInfo rep;
+        framedag::streaming_agent::StreamingInAgentRequest req;
+        framedag::streaming_agent::StreamingSessionInfo rep;
         EXPECT_EQ(stub->StartStreamingIn(&ctx, req, &rep).error_code(),
                   grpc::StatusCode::INVALID_ARGUMENT);
     }
     {
         grpc::ClientContext ctx;
-        owt::streaming_agent::StreamingInAgentRequest req;
+        framedag::streaming_agent::StreamingInAgentRequest req;
         req.set_id("sin-bad-url");
-        req.set_url("/tmp/does-not-exist-owt-input.flv");
+        req.set_url("/tmp/does-not-exist-framedag-input.flv");
         req.set_enableaudio(true);
         req.set_enablevideo(true);
-        owt::streaming_agent::StreamingSessionInfo rep;
+        framedag::streaming_agent::StreamingSessionInfo rep;
         auto st = stub->StartStreamingIn(&ctx, req, &rep);
         EXPECT_EQ(st.error_code(), grpc::StatusCode::INTERNAL);
     }
     {
         grpc::ClientContext ctx;
-        owt::IdRequest req;
+        framedag::IdRequest req;
         req.set_id("missing-sin");
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         EXPECT_EQ(stub->StopStreamingIn(&ctx, req, &rep).error_code(),
                   grpc::StatusCode::NOT_FOUND);
     }

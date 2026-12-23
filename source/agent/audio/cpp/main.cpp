@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -50,7 +50,7 @@ void printUsage(const char* prog)
 
 int main(int argc, char** argv)
 {
-    owt_audio::AudioAgentConfig cfg;
+    framedag_audio::AudioAgentConfig cfg;
     std::string clusterAddr;
     std::string workerId = "audio-1";
     uint16_t metricsPort = 0;
@@ -61,23 +61,23 @@ int main(int argc, char** argv)
             printUsage(argv[0]);
             return 0;
         } else if (arg == "--config" && i + 1 < argc) {
-            cfg = owt_audio::AudioAgentConfig::loadFromToml(argv[++i]);
+            cfg = framedag_audio::AudioAgentConfig::loadFromToml(argv[++i]);
         } else if (arg == "--ip" && i + 1 < argc) {
             cfg.grpcIp = argv[++i];
         } else if (arg == "--grpc-port" && i + 1 < argc) {
-            cfg.grpcPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.grpcPort);
+            cfg.grpcPort = framedag_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.grpcPort);
         } else if (arg == "--cluster" && i + 1 < argc) {
             clusterAddr = argv[++i];
         } else if (arg == "--worker-id" && i + 1 < argc) {
             workerId = argv[++i];
         } else if (arg == "--metrics-port" && i + 1 < argc) {
-            metricsPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
+            metricsPort = framedag_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
         } else if (arg == "--internal-ip" && i + 1 < argc) {
             cfg.internalIp = argv[++i];
         } else if (arg == "--min-port" && i + 1 < argc) {
-            cfg.internalMinPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
+            cfg.internalMinPort = framedag_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
         } else if (arg == "--max-port" && i + 1 < argc) {
-            cfg.internalMaxPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
+            cfg.internalMaxPort = framedag_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
         } else {
             std::cerr << "Unknown option: " << arg << "\n";
             printUsage(argv[0]);
@@ -89,7 +89,7 @@ int main(int argc, char** argv)
     std::signal(SIGTERM, handleSignal);
 
     const std::string serverAddress = cfg.grpcIp + ":" + std::to_string(cfg.grpcPort);
-    owt_audio::AudioAgentService service(cfg);
+    framedag_audio::AudioAgentService service(cfg);
 
     grpc::ServerBuilder builder;
     builder.AddListeningPort(serverAddress, grpc::InsecureServerCredentials());
@@ -101,25 +101,25 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    std::unique_ptr<owt_base::MetricsHttpServer> metricsServer;
+    std::unique_ptr<framedag_base::MetricsHttpServer> metricsServer;
     if (metricsPort > 0) {
-        metricsServer = std::make_unique<owt_base::MetricsHttpServer>(cfg.grpcIp, metricsPort);
+        metricsServer = std::make_unique<framedag_base::MetricsHttpServer>(cfg.grpcIp, metricsPort);
         metricsServer->start();
     }
 
-    std::unique_ptr<owt_cluster::ClusterWorkerClient> workerClient;
+    std::unique_ptr<framedag_cluster::ClusterWorkerClient> workerClient;
     if (!clusterAddr.empty()) {
-        owt_cluster::ClusterWorkerClient::Config wc;
+        framedag_cluster::ClusterWorkerClient::Config wc;
         wc.clusterManagerAddress = clusterAddr;
         wc.workerId = workerId;
         wc.purpose = "audio";
         wc.ip = cfg.grpcIp;
         wc.grpcPort = cfg.grpcPort;
-        workerClient = std::make_unique<owt_cluster::ClusterWorkerClient>(std::move(wc));
+        workerClient = std::make_unique<framedag_cluster::ClusterWorkerClient>(std::move(wc));
         workerClient->start();
     }
 
-    std::cout << "owt_audio_agent listening on " << serverAddress << '\n';
+    std::cout << "framedag_audio_agent listening on " << serverAddress << '\n';
     while (!g_stopRequested.load(std::memory_order_acquire)) {
         std::this_thread::sleep_for(100ms);
     }

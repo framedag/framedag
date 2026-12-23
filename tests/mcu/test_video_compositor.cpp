@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -23,9 +23,9 @@
 using namespace std::chrono_literals;
 namespace {
 
-std::shared_ptr<owt_base::I420Buffer> makeSolidI420(int w, int h, uint8_t yVal, uint8_t uVal, uint8_t vVal)
+std::shared_ptr<framedag_base::I420Buffer> makeSolidI420(int w, int h, uint8_t yVal, uint8_t uVal, uint8_t vVal)
 {
-    auto buf = owt_base::I420Buffer::Create(w, h);
+    auto buf = framedag_base::I420Buffer::Create(w, h);
     for (int y = 0; y < h; ++y) {
         std::memset(buf->MutableDataY() + y * buf->StrideY(), yVal, static_cast<size_t>(w));
     }
@@ -38,29 +38,29 @@ std::shared_ptr<owt_base::I420Buffer> makeSolidI420(int w, int h, uint8_t yVal, 
     return buf;
 }
 
-std::vector<uint8_t> encodeOneVp8Keyframe(std::shared_ptr<owt_base::I420Buffer> buf, uint32_t ts)
+std::vector<uint8_t> encodeOneVp8Keyframe(std::shared_ptr<framedag_base::I420Buffer> buf, uint32_t ts)
 {
-    class Capture final : public owt_base::FrameDestination {
+    class Capture final : public framedag_base::FrameDestination {
     public:
         std::vector<uint8_t> data;
-        void onFrame(const owt_base::Frame& frame) override
+        void onFrame(const framedag_base::Frame& frame) override
         {
-            if (frame.format == owt_base::FRAME_FORMAT_VP8 && frame.payload && frame.length > 0) {
+            if (frame.format == framedag_base::FRAME_FORMAT_VP8 && frame.payload && frame.length > 0) {
                 data.assign(frame.payload, frame.payload + frame.length);
             }
         }
     } cap;
 
-    owt_base::FFmpegFrameEncoder enc(owt_base::FRAME_FORMAT_VP8);
+    framedag_base::FFmpegFrameEncoder enc(framedag_base::FRAME_FORMAT_VP8);
     int32_t sid = enc.generateStream(static_cast<uint32_t>(buf->width()),
                                      static_cast<uint32_t>(buf->height()),
                                      30, 500, 1, &cap);
     if (sid < 0) {
         return {};
     }
-    owt_base::RawVideoFrame raw{buf, ts};
-    owt_base::Frame f{};
-    f.format = owt_base::FRAME_FORMAT_I420;
+    framedag_base::RawVideoFrame raw{buf, ts};
+    framedag_base::Frame f{};
+    f.format = framedag_base::FRAME_FORMAT_I420;
     f.payload = reinterpret_cast<uint8_t*>(&raw);
     f.timeStamp = ts;
     enc.onFrame(f);
@@ -72,8 +72,8 @@ std::vector<uint8_t> encodeOneVp8Keyframe(std::shared_ptr<owt_base::I420Buffer> 
 
 TEST(VideoLayoutEngineTest, GridAndRegionAndPrimary)
 {
-    owt_video::VideoLayoutEngine engine;
-    engine.configure(8, owt_video::FitPolicy::Crop);
+    framedag_video::VideoLayoutEngine engine;
+    engine.configure(8, framedag_video::FitPolicy::Crop);
 
     ASSERT_TRUE(engine.addStream("s1"));
     ASSERT_TRUE(engine.addStream("s2"));
@@ -94,7 +94,7 @@ TEST(VideoLayoutEngineTest, GridAndRegionAndPrimary)
     EXPECT_EQ(engine.getRegion("s2").value_or(""), "2");
 
     // Pin custom single-region layout.
-    owt_video::RegionSpec custom;
+    framedag_video::RegionSpec custom;
     custom.id = "full";
     custom.left = {0, 1};
     custom.top = {0, 1};
@@ -108,10 +108,10 @@ TEST(VideoLayoutEngineTest, GridAndRegionAndPrimary)
 
 TEST(SoftVideoCompositorTest, TwoInputsSideBySideColors)
 {
-    owt_video::SoftVideoCompositor comp;
-    comp.configure(320, 160, 30, {0, 0, 0}, owt_video::FitPolicy::Crop);
+    framedag_video::SoftVideoCompositor comp;
+    comp.configure(320, 160, 30, {0, 0, 0}, framedag_video::FitPolicy::Crop);
 
-    auto grid = owt_video::VideoLayoutEngine::buildDefaultGrid(2);
+    auto grid = framedag_video::VideoLayoutEngine::buildDefaultGrid(2);
     grid[0].streamId = "left";
     grid[1].streamId = "right";
     comp.updateLayout(grid);
@@ -141,8 +141,8 @@ TEST(SoftVideoCompositorTest, TwoInputsSideBySideColors)
 
 TEST(VideoMixerEngineTest, Vp8DecodeCompositeEncodeRoundTrip)
 {
-    owt_video::VideoMixerEngine mixer;
-    owt_video::VideoMixerInitParams initParams;
+    framedag_video::VideoMixerEngine mixer;
+    framedag_video::VideoMixerInitParams initParams;
     initParams.owner = "room-1";
     initParams.label = "mix";
     initParams.width = 320;
@@ -156,7 +156,7 @@ TEST(VideoMixerEngineTest, Vp8DecodeCompositeEncodeRoundTrip)
     ASSERT_NE(inLeft, nullptr);
     ASSERT_NE(inRight, nullptr);
 
-    owt_video::GenerateOutputParams outParams;
+    framedag_video::GenerateOutputParams outParams;
     outParams.codec = "vp8";
     outParams.width = 320;
     outParams.height = 160;
@@ -168,20 +168,20 @@ TEST(VideoMixerEngineTest, Vp8DecodeCompositeEncodeRoundTrip)
 
     std::mutex decMutex;
     std::condition_variable decCv;
-    std::shared_ptr<owt_base::I420Buffer> decodedBuf;
+    std::shared_ptr<framedag_base::I420Buffer> decodedBuf;
 
-    class DecSink final : public owt_base::FrameDestination {
+    class DecSink final : public framedag_base::FrameDestination {
     public:
         DecSink(std::mutex& m, std::condition_variable& cv,
-                std::shared_ptr<owt_base::I420Buffer>& outBuf)
+                std::shared_ptr<framedag_base::I420Buffer>& outBuf)
             : m_mutex(m), m_cv(cv), m_outBuf(outBuf) {}
 
-        void onFrame(const owt_base::Frame& frame) override
+        void onFrame(const framedag_base::Frame& frame) override
         {
-            if (frame.format != owt_base::FRAME_FORMAT_I420 || !frame.payload) {
+            if (frame.format != framedag_base::FRAME_FORMAT_I420 || !frame.payload) {
                 return;
             }
-            const auto* raw = reinterpret_cast<const owt_base::RawVideoFrame*>(frame.payload);
+            const auto* raw = reinterpret_cast<const framedag_base::RawVideoFrame*>(frame.payload);
             if (!raw || !raw->buffer) {
                 return;
             }
@@ -194,24 +194,24 @@ TEST(VideoMixerEngineTest, Vp8DecodeCompositeEncodeRoundTrip)
     private:
         std::mutex& m_mutex;
         std::condition_variable& m_cv;
-        std::shared_ptr<owt_base::I420Buffer>& m_outBuf;
+        std::shared_ptr<framedag_base::I420Buffer>& m_outBuf;
     } decSink(decMutex, decCv, decodedBuf);
 
-    owt_base::FFmpegFrameDecoder decoder;
-    ASSERT_TRUE(decoder.init(owt_base::FRAME_FORMAT_VP8));
+    framedag_base::FFmpegFrameDecoder decoder;
+    ASSERT_TRUE(decoder.init(framedag_base::FRAME_FORMAT_VP8));
     decoder.addVideoDestination(&decSink);
 
-    class EncForwarder final : public owt_base::FrameDestination {
+    class EncForwarder final : public framedag_base::FrameDestination {
     public:
-        explicit EncForwarder(owt_base::FFmpegFrameDecoder& dec) : m_dec(dec) {}
-        void onFrame(const owt_base::Frame& frame) override
+        explicit EncForwarder(framedag_base::FFmpegFrameDecoder& dec) : m_dec(dec) {}
+        void onFrame(const framedag_base::Frame& frame) override
         {
-            if (frame.format == owt_base::FRAME_FORMAT_VP8) {
+            if (frame.format == framedag_base::FRAME_FORMAT_VP8) {
                 m_dec.onFrame(frame);
             }
         }
     private:
-        owt_base::FFmpegFrameDecoder& m_dec;
+        framedag_base::FFmpegFrameDecoder& m_dec;
     } forwarder(decoder);
 
     // Feed bright left + dark right VP8 keyframes BEFORE subscribing so first mixed keyframe reflects both.
@@ -220,14 +220,14 @@ TEST(VideoMixerEngineTest, Vp8DecodeCompositeEncodeRoundTrip)
     ASSERT_FALSE(vp8Left.empty());
     ASSERT_FALSE(vp8Right.empty());
 
-    owt_base::Frame fLeft{};
-    fLeft.format = owt_base::FRAME_FORMAT_VP8;
+    framedag_base::Frame fLeft{};
+    fLeft.format = framedag_base::FRAME_FORMAT_VP8;
     fLeft.payload = vp8Left.data();
     fLeft.length = static_cast<uint32_t>(vp8Left.size());
     inLeft->onFrame(fLeft);
 
-    owt_base::Frame fRight{};
-    fRight.format = owt_base::FRAME_FORMAT_VP8;
+    framedag_base::Frame fRight{};
+    fRight.format = framedag_base::FRAME_FORMAT_VP8;
     fRight.payload = vp8Right.data();
     fRight.length = static_cast<uint32_t>(vp8Right.size());
     inRight->onFrame(fRight);

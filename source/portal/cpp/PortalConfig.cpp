@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -6,7 +6,7 @@
 
 #include <toml++/toml.hpp>
 
-namespace owt_portal {
+namespace framedag_portal {
 
 PortalConfig PortalConfig::loadFromToml(std::string_view path)
 {
@@ -76,4 +76,4 @@ PortalConfig PortalConfig::loadFromToml(std::string_view path)
     return cfg;
 }
 
-} // namespace owt_portal
+} // namespace framedag_portal

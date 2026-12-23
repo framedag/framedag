@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_RECORDING_AGENT_SERVICE_H_
-#define OWT_RECORDING_AGENT_SERVICE_H_
+#ifndef FRAMEDAG_RECORDING_AGENT_SERVICE_H_
+#define FRAMEDAG_RECORDING_AGENT_SERVICE_H_
 
 #include <atomic>
 #include <cstdint>
@@ -20,16 +20,16 @@
 
 #include "recording_agent.grpc.pb.h"
 
-namespace owt_recording {
+namespace framedag_recording {
 
 struct RecordingAgentConfig {
     std::string grpcIp = "127.0.0.1";
     uint16_t grpcPort = 50055;
-    std::string defaultOutputDir = "/tmp/owt_recordings";
+    std::string defaultOutputDir = "/tmp/framedag_recordings";
     std::string defaultTlsCaFile;
 };
 
-class RecordingAgentService final : public owt::recording_agent::RecordingAgent::Service {
+class RecordingAgentService final : public framedag::recording_agent::RecordingAgent::Service {
     DECLARE_LOGGER();
 
 public:
@@ -45,20 +45,20 @@ public:
 
     grpc::Status StartRecording(
         grpc::ServerContext* context,
-        const owt::recording_agent::StartRecordingRequest* request,
-        owt::recording_agent::RecordingInfo* response) override;
+        const framedag::recording_agent::StartRecordingRequest* request,
+        framedag::recording_agent::RecordingInfo* response) override;
     grpc::Status StopRecording(
         grpc::ServerContext* context,
-        const owt::IdRequest* request,
-        owt::recording_agent::RecordingInfo* response) override;
+        const framedag::IdRequest* request,
+        framedag::recording_agent::RecordingInfo* response) override;
     grpc::Status GetRecording(
         grpc::ServerContext* context,
-        const owt::IdRequest* request,
-        owt::recording_agent::RecordingInfo* response) override;
+        const framedag::IdRequest* request,
+        framedag::recording_agent::RecordingInfo* response) override;
     grpc::Status ListRecordings(
         grpc::ServerContext* context,
-        const owt::Empty* request,
-        owt::recording_agent::RecordingList* response) override;
+        const framedag::Empty* request,
+        framedag::recording_agent::RecordingList* response) override;
 
 private:
     struct RecordingSession {
@@ -70,13 +70,13 @@ private:
         bool hasVideo = false;
         uint64_t finalVideoFrames = 0;
         uint64_t finalAudioFrames = 0;
-        std::unique_ptr<owt_base::MediaRecorder> recorder;
-        std::unique_ptr<owt_base::InternalClient> audioClient;
-        std::unique_ptr<owt_base::InternalClient> videoClient;
+        std::unique_ptr<framedag_base::MediaRecorder> recorder;
+        std::unique_ptr<framedag_base::InternalClient> audioClient;
+        std::unique_ptr<framedag_base::InternalClient> videoClient;
         bool sharedClient = false;
     };
 
-    static owt::recording_agent::RecordingInfo toProto(const RecordingSession& session);
+    static framedag::recording_agent::RecordingInfo toProto(const RecordingSession& session);
     std::string resolveOutputPath(const std::string& id,
                                   const std::string& container,
                                   const std::string& requestedPath) const;
@@ -87,6 +87,6 @@ private:
     std::unordered_map<std::string, std::shared_ptr<RecordingSession>> m_sessions;
 };
 
-} // namespace owt_recording
+} // namespace framedag_recording
 
-#endif // OWT_RECORDING_AGENT_SERVICE_H_
+#endif // FRAMEDAG_RECORDING_AGENT_SERVICE_H_

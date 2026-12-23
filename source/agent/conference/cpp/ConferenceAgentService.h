@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_CONFERENCE_AGENT_SERVICE_H_
-#define OWT_CONFERENCE_AGENT_SERVICE_H_
+#ifndef FRAMEDAG_CONFERENCE_AGENT_SERVICE_H_
+#define FRAMEDAG_CONFERENCE_AGENT_SERVICE_H_
 
 #include <atomic>
 #include <condition_variable>
@@ -24,9 +24,9 @@
 #include "MediaAgentBridge.h"
 #include "conference_agent.grpc.pb.h"
 
-namespace owt_conference {
+namespace framedag_conference {
 
-class ConferenceAgentService final : public owt::conference_agent::ConferenceAgent::Service {
+class ConferenceAgentService final : public framedag::conference_agent::ConferenceAgent::Service {
     DECLARE_LOGGER();
 
 public:
@@ -37,125 +37,125 @@ public:
 
     // Core conference RPCs
     grpc::Status Join(grpc::ServerContext* context,
-                      const owt::conference_agent::JoinRequest* request,
-                      owt::conference_agent::JoinReply* response) override;
+                      const framedag::conference_agent::JoinRequest* request,
+                      framedag::conference_agent::JoinReply* response) override;
     grpc::Status Leave(grpc::ServerContext* context,
-                       const owt::IdRequest* request,
-                       owt::SimpleReply* response) override;
+                       const framedag::IdRequest* request,
+                       framedag::SimpleReply* response) override;
     grpc::Status Text(grpc::ServerContext* context,
-                      const owt::conference_agent::TextRequest* request,
-                      owt::SimpleReply* response) override;
+                      const framedag::conference_agent::TextRequest* request,
+                      framedag::SimpleReply* response) override;
     grpc::Status Publish(grpc::ServerContext* context,
-                         const owt::conference_agent::RoomPublish* request,
-                         owt::SimpleReply* response) override;
+                         const framedag::conference_agent::RoomPublish* request,
+                         framedag::SimpleReply* response) override;
     grpc::Status Unpublish(grpc::ServerContext* context,
-                           const owt::conference_agent::EndRequest* request,
-                           owt::SimpleReply* response) override;
+                           const framedag::conference_agent::EndRequest* request,
+                           framedag::SimpleReply* response) override;
     grpc::Status Subscribe(grpc::ServerContext* context,
-                           const owt::conference_agent::RoomSubscribe* request,
-                           owt::SimpleReply* response) override;
+                           const framedag::conference_agent::RoomSubscribe* request,
+                           framedag::SimpleReply* response) override;
     grpc::Status Unsubscribe(grpc::ServerContext* context,
-                             const owt::conference_agent::EndRequest* request,
-                             owt::SimpleReply* response) override;
+                             const framedag::conference_agent::EndRequest* request,
+                             framedag::SimpleReply* response) override;
     grpc::Status StreamControl(grpc::ServerContext* context,
-                               const owt::conference_agent::ControlRequest* request,
-                               owt::SimpleReply* response) override;
+                               const framedag::conference_agent::ControlRequest* request,
+                               framedag::SimpleReply* response) override;
     grpc::Status SubscriptionControl(grpc::ServerContext* context,
-                                     const owt::conference_agent::ControlRequest* request,
-                                     owt::SimpleReply* response) override;
+                                     const framedag::conference_agent::ControlRequest* request,
+                                     framedag::SimpleReply* response) override;
     grpc::Status Destroy(grpc::ServerContext* context,
-                         const owt::Empty* request,
-                         owt::SimpleReply* response) override;
+                         const framedag::Empty* request,
+                         framedag::SimpleReply* response) override;
 
     // OAM RPCs
     grpc::Status GetParticipants(grpc::ServerContext* context,
-                                 const owt::Empty* request,
-                                 owt::conference_agent::ParticipantsReply* response) override;
+                                 const framedag::Empty* request,
+                                 framedag::conference_agent::ParticipantsReply* response) override;
     grpc::Status ControlParticipant(
         grpc::ServerContext* context,
-        const owt::conference_agent::UpdateParticipantRequest* request,
-        owt::conference_agent::Participant* response) override;
+        const framedag::conference_agent::UpdateParticipantRequest* request,
+        framedag::conference_agent::Participant* response) override;
     grpc::Status DropParticipant(grpc::ServerContext* context,
-                                 const owt::IdRequest* request,
-                                 owt::conference_agent::Participant* response) override;
+                                 const framedag::IdRequest* request,
+                                 framedag::conference_agent::Participant* response) override;
     grpc::Status GetStreams(grpc::ServerContext* context,
-                            const owt::Empty* request,
-                            owt::conference_agent::StreamsReply* response) override;
+                            const framedag::Empty* request,
+                            framedag::conference_agent::StreamsReply* response) override;
     grpc::Status GetStreamInfo(grpc::ServerContext* context,
-                               const owt::IdRequest* request,
-                               owt::conference_agent::Stream* response) override;
+                               const framedag::IdRequest* request,
+                               framedag::conference_agent::Stream* response) override;
     grpc::Status ControlStream(grpc::ServerContext* context,
-                               const owt::conference_agent::ManageControlRequest* request,
-                               owt::conference_agent::Stream* response) override;
+                               const framedag::conference_agent::ManageControlRequest* request,
+                               framedag::conference_agent::Stream* response) override;
     grpc::Status DeleteStream(grpc::ServerContext* context,
-                              const owt::IdRequest* request,
-                              owt::SimpleReply* response) override;
+                              const framedag::IdRequest* request,
+                              framedag::SimpleReply* response) override;
     grpc::Status GetSubscriptions(grpc::ServerContext* context,
-                                  const owt::conference_agent::TypeRequest* request,
-                                  owt::conference_agent::SubscriptionsReply* response) override;
+                                  const framedag::conference_agent::TypeRequest* request,
+                                  framedag::conference_agent::SubscriptionsReply* response) override;
     grpc::Status GetSubscriptionInfo(grpc::ServerContext* context,
-                                     const owt::IdRequest* request,
-                                     owt::conference_agent::Subscription* response) override;
+                                     const framedag::IdRequest* request,
+                                     framedag::conference_agent::Subscription* response) override;
     grpc::Status ControlSubscription(
         grpc::ServerContext* context,
-        const owt::conference_agent::ManageControlRequest* request,
-        owt::conference_agent::Subscription* response) override;
+        const framedag::conference_agent::ManageControlRequest* request,
+        framedag::conference_agent::Subscription* response) override;
     grpc::Status DeleteSubscription(grpc::ServerContext* context,
-                                    const owt::conference_agent::TypeRequest* request,
-                                    owt::conference_agent::JoinReply* response) override;
+                                    const framedag::conference_agent::TypeRequest* request,
+                                    framedag::conference_agent::JoinReply* response) override;
 
     // Signaling & notifications
     grpc::Status OnSessionSignaling(grpc::ServerContext* context,
-                                    const owt::conference_agent::SignalingRequest* request,
-                                    owt::SimpleReply* response) override;
+                                    const framedag::conference_agent::SignalingRequest* request,
+                                    framedag::SimpleReply* response) override;
     grpc::Status ListenToNotifications(
         grpc::ServerContext* context,
-        const owt::IdRequest* request,
-        grpc::ServerWriter<owt::conference_agent::SignalingNotification>* writer) override;
+        const framedag::IdRequest* request,
+        grpc::ServerWriter<framedag::conference_agent::SignalingNotification>* writer) override;
 
     // Excluded edge RPCs (return UNIMPLEMENTED)
     grpc::Status AddStreamingIn(grpc::ServerContext* context,
-                                const owt::conference_agent::StreamingInRequest* request,
-                                owt::conference_agent::Stream* response) override;
+                                const framedag::conference_agent::StreamingInRequest* request,
+                                framedag::conference_agent::Stream* response) override;
     grpc::Status AddServerSideSubscription(
         grpc::ServerContext* context,
-        const owt::conference_agent::ServerSubRequest* request,
-        owt::conference_agent::Subscription* response) override;
+        const framedag::conference_agent::ServerSubRequest* request,
+        framedag::conference_agent::Subscription* response) override;
     grpc::Status GetSipCalls(grpc::ServerContext* context,
-                             const owt::Empty* request,
-                             owt::conference_agent::SipCallsReply* response) override;
+                             const framedag::Empty* request,
+                             framedag::conference_agent::SipCallsReply* response) override;
     grpc::Status GetSipCall(grpc::ServerContext* context,
-                            const owt::IdRequest* request,
-                            owt::conference_agent::SipCall* response) override;
+                            const framedag::IdRequest* request,
+                            framedag::conference_agent::SipCall* response) override;
     grpc::Status makeSipCall(grpc::ServerContext* context,
-                             const owt::conference_agent::MakeSipCallRequest* request,
-                             owt::conference_agent::SipCall* response) override;
+                             const framedag::conference_agent::MakeSipCallRequest* request,
+                             framedag::conference_agent::SipCall* response) override;
     grpc::Status controlSipCall(grpc::ServerContext* context,
-                                const owt::conference_agent::ManageControlRequest* request,
-                                owt::conference_agent::SipCall* response) override;
+                                const framedag::conference_agent::ManageControlRequest* request,
+                                framedag::conference_agent::SipCall* response) override;
     grpc::Status endSipCall(grpc::ServerContext* context,
-                            const owt::IdRequest* request,
-                            owt::SimpleReply* response) override;
+                            const framedag::IdRequest* request,
+                            framedag::SimpleReply* response) override;
     grpc::Status ValidateWebTransportToken(grpc::ServerContext* context,
-                                           const owt::conference_agent::TokenInfo* request,
-                                           owt::conference_agent::TokenInfo* response) override;
+                                           const framedag::conference_agent::TokenInfo* request,
+                                           framedag::conference_agent::TokenInfo* response) override;
     grpc::Status PostWebTransportTokenResult(grpc::ServerContext* context,
-                                             const owt::conference_agent::TokenInfo* request,
-                                             owt::SimpleReply* response) override;
+                                             const framedag::conference_agent::TokenInfo* request,
+                                             framedag::SimpleReply* response) override;
 
     // Cross-cluster cascading RPCs
     grpc::Status GetStreamInternalAddress(grpc::ServerContext* context,
-                                          const owt::IdRequest* request,
-                                          owt::AddressReply* response) override;
+                                          const framedag::IdRequest* request,
+                                          framedag::AddressReply* response) override;
     grpc::Status StartCascade(grpc::ServerContext* context,
-                              const owt::conference_agent::CascadeRequest* request,
-                              owt::conference_agent::CascadeInfo* response) override;
+                              const framedag::conference_agent::CascadeRequest* request,
+                              framedag::conference_agent::CascadeInfo* response) override;
     grpc::Status StopCascade(grpc::ServerContext* context,
-                             const owt::IdRequest* request,
-                             owt::SimpleReply* response) override;
+                             const framedag::IdRequest* request,
+                             framedag::SimpleReply* response) override;
     grpc::Status GetCascades(grpc::ServerContext* context,
-                             const owt::Empty* request,
-                             owt::conference_agent::CascadesReply* response) override;
+                             const framedag::Empty* request,
+                             framedag::conference_agent::CascadesReply* response) override;
 
     bool registerWithCluster(const std::string& roomId, std::string& errorOut);
     [[nodiscard]] CascadeBridge* cascadeBridge() noexcept { return m_cascadeBridge.get(); }
@@ -170,12 +170,12 @@ private:
         std::string listenerId;
         std::mutex mutex;
         std::condition_variable cv;
-        std::queue<owt::conference_agent::SignalingNotification> items;
+        std::queue<framedag::conference_agent::SignalingNotification> items;
         bool closed = false;
     };
 
     struct StreamEntry {
-        owt::conference_agent::Stream proto;
+        framedag::conference_agent::Stream proto;
         std::string ownerId;
         std::string transportId;
         std::string webrtcEndpoint;
@@ -190,7 +190,7 @@ private:
     };
 
     struct SubscriptionEntry {
-        owt::conference_agent::Subscription proto;
+        framedag::conference_agent::Subscription proto;
         std::string participantId;
         std::string transportId;
         std::string webrtcEndpoint;
@@ -205,7 +205,7 @@ private:
     };
 
     struct CascadeEntry {
-        owt::conference_agent::CascadeInfo proto;
+        framedag::conference_agent::CascadeInfo proto;
         std::string localStreamId;
     };
 
@@ -223,11 +223,11 @@ private:
 
     void ensureRoomInitialized(const std::string& roomId);
     void sendNotificationTo(const std::string& targetId,
-                            const owt::conference_agent::SignalingNotification& notif);
-    void broadcastNotification(const owt::conference_agent::SignalingNotification& notif,
+                            const framedag::conference_agent::SignalingNotification& notif);
+    void broadcastNotification(const framedag::conference_agent::SignalingNotification& notif,
                                const std::string& excludeId = "");
     void handleMediaProgress(const std::string& endpoint,
-                             const owt::ProgressNotification& notif);
+                             const framedag::ProgressNotification& notif);
     void cleanupStream(const std::string& streamId);
     void cleanupSubscription(const std::string& subId);
     void cleanupParticipant(const std::string& participantId, const std::string& action);
@@ -254,7 +254,7 @@ private:
     std::mutex m_mutex;
     bool m_initialized = false;
     std::string m_roomId;
-    std::unordered_map<std::string, owt::conference_agent::Participant> m_participants;
+    std::unordered_map<std::string, framedag::conference_agent::Participant> m_participants;
     std::unordered_map<std::string, StreamEntry> m_streams;
     std::unordered_map<std::string, SubscriptionEntry> m_subscriptions;
     std::unordered_map<std::string, CascadeEntry> m_cascades;
@@ -265,6 +265,6 @@ private:
     std::unordered_map<std::string, std::string> m_streamToView;
 };
 
-} // namespace owt_conference
+} // namespace framedag_conference
 
-#endif // OWT_CONFERENCE_AGENT_SERVICE_H_
+#endif // FRAMEDAG_CONFERENCE_AGENT_SERVICE_H_

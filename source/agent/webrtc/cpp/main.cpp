@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -58,7 +58,7 @@ void printUsage(const char* prog)
 
 int main(int argc, char** argv)
 {
-    owt_webrtc::WebRtcAgentConfig cfg;
+    framedag_webrtc::WebRtcAgentConfig cfg;
     std::string clusterAddr;
     std::string workerId = "webrtc-1";
     uint16_t metricsPort = 0;
@@ -69,29 +69,29 @@ int main(int argc, char** argv)
             printUsage(argv[0]);
             return 0;
         } else if (arg == "--config" && i + 1 < argc) {
-            cfg = owt_webrtc::WebRtcAgentConfig::loadFromToml(argv[++i]);
+            cfg = framedag_webrtc::WebRtcAgentConfig::loadFromToml(argv[++i]);
         } else if (arg == "--ip" && i + 1 < argc) {
             cfg.listenIp = argv[++i];
         } else if (arg == "--grpc-port" && i + 1 < argc) {
-            cfg.grpcPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.grpcPort);
+            cfg.grpcPort = framedag_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.grpcPort);
         } else if (arg == "--cluster" && i + 1 < argc) {
             clusterAddr = argv[++i];
         } else if (arg == "--worker-id" && i + 1 < argc) {
             workerId = argv[++i];
         } else if (arg == "--metrics-port" && i + 1 < argc) {
-            metricsPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
+            metricsPort = framedag_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
         } else if (arg == "--min-port" && i + 1 < argc) {
-            cfg.webrtcMinPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
+            cfg.webrtcMinPort = framedag_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
         } else if (arg == "--max-port" && i + 1 < argc) {
-            cfg.webrtcMaxPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
+            cfg.webrtcMaxPort = framedag_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
         } else if (arg == "--stun-server" && i + 1 < argc) {
             cfg.stunServer = argv[++i];
         } else if (arg == "--stun-port" && i + 1 < argc) {
-            cfg.stunPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
+            cfg.stunPort = framedag_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
         } else if (arg == "--turn-server" && i + 1 < argc) {
             cfg.turnServer = argv[++i];
         } else if (arg == "--turn-port" && i + 1 < argc) {
-            cfg.turnPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
+            cfg.turnPort = framedag_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
         } else if (arg == "--turn-user" && i + 1 < argc) {
             cfg.turnUsername = argv[++i];
         } else if (arg == "--turn-pass" && i + 1 < argc) {
@@ -111,7 +111,7 @@ int main(int argc, char** argv)
     std::signal(SIGTERM, handleSignal);
 
     const std::string serverAddress = cfg.listenIp + ":" + std::to_string(cfg.grpcPort);
-    owt_webrtc::WebRtcAgentService service(cfg);
+    framedag_webrtc::WebRtcAgentService service(cfg);
 
     grpc::ServerBuilder builder;
     builder.AddListeningPort(serverAddress, grpc::InsecureServerCredentials());
@@ -123,25 +123,25 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    std::unique_ptr<owt_base::MetricsHttpServer> metricsServer;
+    std::unique_ptr<framedag_base::MetricsHttpServer> metricsServer;
     if (metricsPort > 0) {
-        metricsServer = std::make_unique<owt_base::MetricsHttpServer>(cfg.listenIp, metricsPort);
+        metricsServer = std::make_unique<framedag_base::MetricsHttpServer>(cfg.listenIp, metricsPort);
         metricsServer->start();
     }
 
-    std::unique_ptr<owt_cluster::ClusterWorkerClient> workerClient;
+    std::unique_ptr<framedag_cluster::ClusterWorkerClient> workerClient;
     if (!clusterAddr.empty()) {
-        owt_cluster::ClusterWorkerClient::Config wc;
+        framedag_cluster::ClusterWorkerClient::Config wc;
         wc.clusterManagerAddress = clusterAddr;
         wc.workerId = workerId;
         wc.purpose = "webrtc";
         wc.ip = cfg.listenIp;
         wc.grpcPort = cfg.grpcPort;
-        workerClient = std::make_unique<owt_cluster::ClusterWorkerClient>(std::move(wc));
+        workerClient = std::make_unique<framedag_cluster::ClusterWorkerClient>(std::move(wc));
         workerClient->start();
     }
 
-    std::cout << "owt_webrtc_agent listening on " << serverAddress << '\n';
+    std::cout << "framedag_webrtc_agent listening on " << serverAddress << '\n';
     while (!g_stopRequested.load(std::memory_order_acquire)) {
         std::this_thread::sleep_for(100ms);
     }

@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -35,7 +35,7 @@ int64_t nowSec()
         .count();
 }
 
-owt_test::HttpResponseData doHttp(
+framedag_test::HttpResponseData doHttp(
     uint16_t port,
     std::string_view method,
     const std::string& target,
@@ -51,10 +51,10 @@ owt_test::HttpResponseData doHttp(
     if (!cookieHeader.empty()) {
         headers.emplace_back("Cookie", cookieHeader);
     }
-    return owt_test::httpRequest(port, method, target, body, headers);
+    return framedag_test::httpRequest(port, method, target, body, headers);
 }
 
-std::string extractCookiePair(const owt_test::HttpResponseData& res, const std::string& name)
+std::string extractCookiePair(const framedag_test::HttpResponseData& res, const std::string& name)
 {
     const std::string hdr = res.header("Set-Cookie");
     if (hdr.empty()) return "";
@@ -91,7 +91,7 @@ struct TestAsymmetricKey {
         out->publicPem.assign(mem->data, mem->length);
         BIO_free(bio);
 
-        auto j = owt_auth::publicJwkFromPem(out->publicPem, kid, "RS256");
+        auto j = framedag_auth::publicJwkFromPem(out->publicPem, kid, "RS256");
         EXPECT_TRUE(j.has_value());
         out->jwk = *j;
         return out;
@@ -114,7 +114,7 @@ struct TestAsymmetricKey {
         out->publicPem.assign(mem->data, mem->length);
         BIO_free(bio);
 
-        auto j = owt_auth::publicJwkFromPem(out->publicPem, kid, "ES256");
+        auto j = framedag_auth::publicJwkFromPem(out->publicPem, kid, "ES256");
         EXPECT_TRUE(j.has_value());
         out->jwk = *j;
         return out;
@@ -123,8 +123,8 @@ struct TestAsymmetricKey {
     std::string signRs256(const json& payload, const std::string& kid) const
     {
         json header = {{"alg", "RS256"}, {"typ", "JWT"}, {"kid", kid}};
-        std::string input = owt_auth::base64UrlEncode(header.dump()) + "." +
-                            owt_auth::base64UrlEncode(payload.dump());
+        std::string input = framedag_auth::base64UrlEncode(header.dump()) + "." +
+                            framedag_auth::base64UrlEncode(payload.dump());
         EVP_MD_CTX* md = EVP_MD_CTX_new();
         size_t len = 0;
         EVP_DigestSignInit(md, nullptr, EVP_sha256(), nullptr, pkey);
@@ -134,14 +134,14 @@ struct TestAsymmetricKey {
         EVP_DigestSignFinal(md, sig.data(), &len);
         sig.resize(len);
         EVP_MD_CTX_free(md);
-        return input + "." + owt_auth::base64UrlEncode(sig);
+        return input + "." + framedag_auth::base64UrlEncode(sig);
     }
 
     std::string signEs256(const json& payload, const std::string& kid) const
     {
         json header = {{"alg", "ES256"}, {"typ", "JWT"}, {"kid", kid}};
-        std::string input = owt_auth::base64UrlEncode(header.dump()) + "." +
-                            owt_auth::base64UrlEncode(payload.dump());
+        std::string input = framedag_auth::base64UrlEncode(header.dump()) + "." +
+                            framedag_auth::base64UrlEncode(payload.dump());
         EVP_MD_CTX* md = EVP_MD_CTX_new();
         size_t len = 0;
         EVP_DigestSignInit(md, nullptr, EVP_sha256(), nullptr, pkey);
@@ -161,7 +161,7 @@ struct TestAsymmetricKey {
         BN_bn2binpad(r, raw.data(), 32);
         BN_bn2binpad(s, raw.data() + 32, 32);
         ECDSA_SIG_free(esig);
-        return input + "." + owt_auth::base64UrlEncode(raw);
+        return input + "." + framedag_auth::base64UrlEncode(raw);
     }
 };
 
@@ -243,52 +243,52 @@ private:
 
 TEST(AuthCryptoAndJwtTest, ScryptApiKeyAndEdDsaRs256Es256Hs256)
 {
-    const std::string hash = owt_auth::hashPasswordScrypt("S3curePass!");
-    EXPECT_TRUE(owt_auth::verifyPasswordScrypt("S3curePass!", hash));
-    EXPECT_FALSE(owt_auth::verifyPasswordScrypt("WrongPass!", hash));
+    const std::string hash = framedag_auth::hashPasswordScrypt("S3curePass!");
+    EXPECT_TRUE(framedag_auth::verifyPasswordScrypt("S3curePass!", hash));
+    EXPECT_FALSE(framedag_auth::verifyPasswordScrypt("WrongPass!", hash));
 
-    auto apiKey = owt_auth::generateApiKey();
-    EXPECT_TRUE(owt_auth::isApiKeyFormat(apiKey.fullKey));
-    auto parsed = owt_auth::parseApiKey(apiKey.fullKey);
+    auto apiKey = framedag_auth::generateApiKey();
+    EXPECT_TRUE(framedag_auth::isApiKeyFormat(apiKey.fullKey));
+    auto parsed = framedag_auth::parseApiKey(apiKey.fullKey);
     ASSERT_TRUE(parsed.has_value());
     EXPECT_EQ(parsed->id, apiKey.id);
-    EXPECT_EQ(owt_auth::sha256Hex(parsed->secret), apiKey.secretHash);
+    EXPECT_EQ(framedag_auth::sha256Hex(parsed->secret), apiKey.secretHash);
 
     const int64_t now = nowSec();
-    json claims = {{"iss", "test-iss"}, {"aud", "owt"}, {"sub", "u1"}, {"iat", now}, {"exp", now + 60}};
+    json claims = {{"iss", "test-iss"}, {"aud", "framedag"}, {"sub", "u1"}, {"iat", now}, {"exp", now + 60}};
 
     // EdDSA
-    auto ed = owt_auth::Ed25519KeyPair::generate("ed-1");
-    const std::string edJwt = owt_auth::signJwtEd25519(claims, ed);
-    owt_auth::JwtVerifyOptions opts;
+    auto ed = framedag_auth::Ed25519KeyPair::generate("ed-1");
+    const std::string edJwt = framedag_auth::signJwtEd25519(claims, ed);
+    framedag_auth::JwtVerifyOptions opts;
     opts.expectedIssuer = "test-iss";
-    opts.expectedAudience = "owt";
+    opts.expectedAudience = "framedag";
     json out;
     std::string err;
-    EXPECT_TRUE(owt_auth::verifyJwtWithJwk(edJwt, ed.toPublicJwk(), opts, out, err)) << err;
+    EXPECT_TRUE(framedag_auth::verifyJwtWithJwk(edJwt, ed.toPublicJwk(), opts, out, err)) << err;
     EXPECT_EQ(out["sub"], "u1");
-    EXPECT_FALSE(owt_auth::verifyJwtWithJwk(edJwt + "x", ed.toPublicJwk(), opts, out, err));
+    EXPECT_FALSE(framedag_auth::verifyJwtWithJwk(edJwt + "x", ed.toPublicJwk(), opts, out, err));
 
     // RS256
     auto rsa = TestAsymmetricKey::generateRsa("rsa-1");
     const std::string rsJwt = rsa->signRs256(claims, "rsa-1");
-    EXPECT_TRUE(owt_auth::verifyJwtWithJwk(rsJwt, rsa->jwk, opts, out, err)) << err;
+    EXPECT_TRUE(framedag_auth::verifyJwtWithJwk(rsJwt, rsa->jwk, opts, out, err)) << err;
 
     // ES256
     auto ec = TestAsymmetricKey::generateEcP256("ec-1");
     const std::string esJwt = ec->signEs256(claims, "ec-1");
-    EXPECT_TRUE(owt_auth::verifyJwtWithJwk(esJwt, ec->jwk, opts, out, err)) << err;
+    EXPECT_TRUE(framedag_auth::verifyJwtWithJwk(esJwt, ec->jwk, opts, out, err)) << err;
 
     // HS256
-    const std::string hsJwt = owt_auth::signJwtHs256(claims, "shared-secret");
-    EXPECT_TRUE(owt_auth::verifyJwtHs256(hsJwt, "shared-secret", opts, out, err)) << err;
-    EXPECT_FALSE(owt_auth::verifyJwtHs256(hsJwt, "wrong-secret", opts, out, err));
+    const std::string hsJwt = framedag_auth::signJwtHs256(claims, "shared-secret");
+    EXPECT_TRUE(framedag_auth::verifyJwtHs256(hsJwt, "shared-secret", opts, out, err)) << err;
+    EXPECT_FALSE(framedag_auth::verifyJwtHs256(hsJwt, "wrong-secret", opts, out, err));
 
     // Expired claim rejected
     json expiredClaims = claims;
     expiredClaims["exp"] = now - 120;
-    const std::string expJwt = owt_auth::signJwtEd25519(expiredClaims, ed);
-    EXPECT_FALSE(owt_auth::verifyJwtWithJwk(expJwt, ed.toPublicJwk(), opts, out, err));
+    const std::string expJwt = framedag_auth::signJwtEd25519(expiredClaims, ed);
+    EXPECT_FALSE(framedag_auth::verifyJwtWithJwk(expJwt, ed.toPublicJwk(), opts, out, err));
 }
 
 TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
@@ -303,18 +303,18 @@ TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
     const int64_t now = nowSec();
     const std::string adminIdToken = rsa->signRs256(
         json{{"iss", iss},
-             {"aud", "owt-console"},
+             {"aud", "framedag-console"},
              {"sub", "idp-user-1"},
              {"email", "alice@example.com"},
              {"preferred_username", "alice"},
-             {"roles", json::array({"owt-admin"})},
+             {"roles", json::array({"framedag-admin"})},
              {"iat", now},
              {"exp", now + 300}},
         "oidc-rsa-1");
 
     const std::string operatorEs256Token = ec->signEs256(
         json{{"iss", iss},
-             {"aud", "owt-console"},
+             {"aud", "framedag-console"},
              {"sub", "idp-user-2"},
              {"email", "bob@example.com"},
              {"roles", json::array({"viewer"})},
@@ -324,7 +324,7 @@ TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
 
     oidcServer.setIdToken(adminIdToken);
 
-    owt_mgmt::ManagementApiConfig cfg;
+    framedag_mgmt::ManagementApiConfig cfg;
     cfg.httpIp = "127.0.0.1";
     cfg.httpPort = 0;
     cfg.dbPath = ":memory:";
@@ -333,13 +333,13 @@ TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
     cfg.internalToken = "internal-secret-token";
     cfg.oidc.enabled = true;
     cfg.oidc.issuer = oidcServer.issuer();
-    cfg.oidc.clientId = "owt-console";
+    cfg.oidc.clientId = "framedag-console";
     cfg.oidc.roleClaim = "roles";
-    cfg.oidc.adminRoleValue = "owt-admin";
+    cfg.oidc.adminRoleValue = "framedag-admin";
     cfg.oidc.defaultScopes = {"rooms:read"};
     cfg.oidc.allowedEmails = {"alice@example.com", "bob@example.com"};
 
-    owt_mgmt::ManagementApiServer server(cfg);
+    framedag_mgmt::ManagementApiServer server(cfg);
     ASSERT_TRUE(server.start());
     const uint16_t port = server.listeningPort();
 
@@ -364,7 +364,7 @@ TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
                            R"({"username":"admin","password":"AdminPassword!23"})");
     ASSERT_EQ(loginRes.status, 200) << loginRes.body;
     const std::string access1 = json::parse(loginRes.body)["accessToken"].get<std::string>();
-    const std::string cookie1 = extractCookiePair(loginRes, "owt_refresh");
+    const std::string cookie1 = extractCookiePair(loginRes, "framedag_refresh");
     ASSERT_FALSE(cookie1.empty());
 
     auto meRes = doHttp(port, "GET", "/v1/auth/me", "", "Bearer " + access1);
@@ -373,7 +373,7 @@ TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
 
     auto refRes = doHttp(port, "POST", "/v1/auth/refresh", "", "", cookie1);
     ASSERT_EQ(refRes.status, 200);
-    const std::string cookie2 = extractCookiePair(refRes, "owt_refresh");
+    const std::string cookie2 = extractCookiePair(refRes, "framedag_refresh");
     ASSERT_FALSE(cookie2.empty());
     EXPECT_NE(cookie1, cookie2);
     // Old rotated refresh token must fail
@@ -389,7 +389,7 @@ TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
     auto keyJson = json::parse(keyRes.body);
     const std::string roKeyId = keyJson["id"].get<std::string>();
     const std::string roFullKey = keyJson["key"].get<std::string>();
-    EXPECT_TRUE(roFullKey.starts_with("owt_sk_"));
+    EXPECT_TRUE(roFullKey.starts_with("framedag_sk_"));
 
     EXPECT_EQ(doHttp(port, "GET", "/v1/rooms", "", "Bearer " + roFullKey).status,
               200);
@@ -427,7 +427,7 @@ TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
     // 6. Disallowed email rejected with 403
     const std::string badEmailTok = rsa->signRs256(
         json{{"iss", iss},
-             {"aud", "owt-console"},
+             {"aud", "framedag-console"},
              {"sub", "evil"},
              {"email", "eve@evil.com"},
              {"iat", now},

@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -9,9 +9,9 @@
 
 using namespace std::chrono_literals;
 
-namespace owt_cluster {
+namespace framedag_cluster {
 
-DEFINE_LOGGER(ClusterWorkerClient, "owt.ClusterWorkerClient");
+DEFINE_LOGGER(ClusterWorkerClient, "framedag.ClusterWorkerClient");
 
 ClusterWorkerClient::ClusterWorkerClient(Config config)
     : m_config(std::move(config))
@@ -36,7 +36,7 @@ bool ClusterWorkerClient::start(std::string* errorOut)
 
     m_channel = grpc::CreateChannel(
         m_config.clusterManagerAddress, grpc::InsecureChannelCredentials());
-    m_stub = owt::cluster_manager::ClusterManager::NewStub(m_channel);
+    m_stub = framedag::cluster_manager::ClusterManager::NewStub(m_channel);
 
     const bool joined = sendJoin(errorOut);
     m_joined.store(joined, std::memory_order_release);
@@ -69,7 +69,7 @@ bool ClusterWorkerClient::sendJoin(std::string* errorOut)
     }
     grpc::ClientContext ctx;
     ctx.set_deadline(std::chrono::system_clock::now() + 2s);
-    owt::cluster_manager::JoinInfo req;
+    framedag::cluster_manager::JoinInfo req;
     req.set_id(m_config.workerId);
     req.set_purpose(m_config.purpose);
     auto* info = req.mutable_info();
@@ -81,7 +81,7 @@ bool ClusterWorkerClient::sendJoin(std::string* errorOut)
     info->set_load(m_config.loadProvider ? m_config.loadProvider() : 0.0);
     info->set_state(2);
 
-    owt::cluster_manager::JoinReply rep;
+    framedag::cluster_manager::JoinReply rep;
     const auto st = m_stub->Join(&ctx, req, &rep);
     if (!st.ok()) {
         if (errorOut) *errorOut = st.error_message();
@@ -97,9 +97,9 @@ bool ClusterWorkerClient::sendKeepAlive()
     }
     grpc::ClientContext ctx;
     ctx.set_deadline(std::chrono::system_clock::now() + 2s);
-    owt::cluster_manager::TaskRequest req;
+    framedag::cluster_manager::TaskRequest req;
     req.set_id(m_config.workerId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     return m_stub->KeepAlive(&ctx, req, &rep).ok();
 }
 
@@ -110,10 +110,10 @@ void ClusterWorkerClient::sendReportLoad(double load)
     }
     grpc::ClientContext ctx;
     ctx.set_deadline(std::chrono::system_clock::now() + 2s);
-    owt::cluster_manager::ReportRequest req;
+    framedag::cluster_manager::ReportRequest req;
     req.set_id(m_config.workerId);
     req.set_load(std::clamp(load, 0.0, 1.0));
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     (void)m_stub->ReportLoad(&ctx, req, &rep);
 }
 
@@ -124,9 +124,9 @@ void ClusterWorkerClient::sendQuit()
     }
     grpc::ClientContext ctx;
     ctx.set_deadline(std::chrono::system_clock::now() + 2s);
-    owt::cluster_manager::TaskRequest req;
+    framedag::cluster_manager::TaskRequest req;
     req.set_id(m_config.workerId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     (void)m_stub->Quit(&ctx, req, &rep);
 }
 
@@ -164,4 +164,4 @@ void ClusterWorkerClient::heartbeatLoop()
     }
 }
 
-} // namespace owt_cluster
+} // namespace framedag_cluster

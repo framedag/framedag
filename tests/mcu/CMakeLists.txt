@@ -1,12 +1,12 @@
 find_package(GTest REQUIRED)
 find_package(Threads REQUIRED)
 
-function(owt_add_mcu_test TEST_NAME SRC_FILE)
+function(framedag_add_mcu_test TEST_NAME SRC_FILE)
   add_executable("${TEST_NAME}" "${SRC_FILE}")
   target_link_libraries("${TEST_NAME}" PRIVATE
-    owt_audio_agent_lib
-    owt_video_agent_lib
-    owt_webrtc_agent_lib
+    framedag_audio_agent_lib
+    framedag_video_agent_lib
+    framedag_webrtc_agent_lib
     GTest::gtest_main
     GTest::gtest
     Threads::Threads
@@ -18,8 +18,8 @@ function(owt_add_mcu_test TEST_NAME SRC_FILE)
   )
 endfunction()
 
-owt_add_mcu_test(test_audio_mixer test_audio_mixer.cpp)
-owt_add_mcu_test(test_video_compositor test_video_compositor.cpp)
-owt_add_mcu_test(test_audio_agent_grpc test_audio_agent_grpc.cpp)
-owt_add_mcu_test(test_video_agent_grpc test_video_agent_grpc.cpp)
-owt_add_mcu_test(test_webrtc_mcu_bridge test_webrtc_mcu_bridge.cpp)
+framedag_add_mcu_test(test_audio_mixer test_audio_mixer.cpp)
+framedag_add_mcu_test(test_video_compositor test_video_compositor.cpp)
+framedag_add_mcu_test(test_audio_agent_grpc test_audio_agent_grpc.cpp)
+framedag_add_mcu_test(test_video_agent_grpc test_video_agent_grpc.cpp)
+framedag_add_mcu_test(test_webrtc_mcu_bridge test_webrtc_mcu_bridge.cpp)

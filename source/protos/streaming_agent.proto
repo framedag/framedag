@@ -2,7 +2,7 @@ syntax = "proto3";
 
 import "access_agent.proto";
 
-package owt.streaming_agent;
+package framedag.streaming_agent;
 
 message InternalSource {
   string id = 1;
@@ -53,9 +53,9 @@ message StreamingSessionList {
 
 service StreamingAgent {
   rpc StartStreamingOut(StreamingOutRequest) returns (StreamingSessionInfo) {}
-  rpc StopStreamingOut(owt.IdRequest) returns (owt.SimpleReply) {}
+  rpc StopStreamingOut(framedag.IdRequest) returns (framedag.SimpleReply) {}
   rpc StartStreamingIn(StreamingInAgentRequest) returns (StreamingSessionInfo) {}
-  rpc StopStreamingIn(owt.IdRequest) returns (owt.SimpleReply) {}
-  rpc GetInternalAddress(owt.Empty) returns (owt.AddressReply) {}
-  rpc ListSessions(owt.Empty) returns (StreamingSessionList) {}
+  rpc StopStreamingIn(framedag.IdRequest) returns (framedag.SimpleReply) {}
+  rpc GetInternalAddress(framedag.Empty) returns (framedag.AddressReply) {}
+  rpc ListSessions(framedag.Empty) returns (StreamingSessionList) {}
 }

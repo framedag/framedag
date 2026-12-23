@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -16,9 +16,9 @@
 #include <SsrcGenerator.h>
 #include <rtputils.h>
 
-namespace owt_webrtc {
+namespace framedag_webrtc {
 
-DEFINE_LOGGER(WebRtcTransport, "owt.WebRtcTransport");
+DEFINE_LOGGER(WebRtcTransport, "framedag.WebRtcTransport");
 
 namespace {
 
@@ -179,7 +179,7 @@ std::string upperCopy(std::string_view s)
 // Track Bridge Implementations
 // ============================================================================
 
-class WebRtcTransport::InboundVideoTrack final : public owt_base::FrameSource,
+class WebRtcTransport::InboundVideoTrack final : public framedag_base::FrameSource,
                                                   public rtc_adapter::AdapterFrameListener,
                                                   public rtc_adapter::AdapterStatsListener,
                                                   public rtc_adapter::AdapterDataListener {
@@ -189,7 +189,7 @@ public:
                       rtc_adapter::RtcAdapter* adapter,
                       uint32_t initialSsrc,
                       int negotiatedPt,
-                      owt_base::FrameFormat format,
+                      framedag_base::FrameFormat format,
                       int transportCcExtId,
                       int ridExtId = 0,
                       std::vector<std::string> rids = {})
@@ -277,10 +277,10 @@ public:
         receiver->onRtpData(reinterpret_cast<char*>(buf.data()), static_cast<int>(buf.size()));
     }
 
-    void onFeedback(const owt_base::FeedbackMsg& msg) override
+    void onFeedback(const framedag_base::FeedbackMsg& msg) override
     {
-        if (msg.type == owt_base::VIDEO_FEEDBACK &&
-            msg.cmd == owt_base::REQUEST_KEY_FRAME) {
+        if (msg.type == framedag_base::VIDEO_FEEDBACK &&
+            msg.cmd == framedag_base::REQUEST_KEY_FRAME) {
             uint32_t targetSsrc = 0;
             {
                 std::scoped_lock lock(m_layerMutex);
@@ -305,7 +305,7 @@ public:
         }
     }
 
-    void onAdapterFrame(const owt_base::Frame& frame) override
+    void onAdapterFrame(const framedag_base::Frame& frame) override
     {
         if (!m_enabled.load(std::memory_order_acquire)) {
             return;
@@ -317,7 +317,7 @@ public:
     {
         if (m_parent && m_parent->m_callbacks.onMediaUpdate) {
             m_parent->m_callbacks.onMediaUpdate(
-                m_trackId, stat.width, stat.height, owt_base::getFormatStr(stat.format));
+                m_trackId, stat.width, stat.height, framedag_base::getFormatStr(stat.format));
         }
     }
 
@@ -340,7 +340,7 @@ private:
     public:
         LayerFrameProxy(InboundVideoTrack* owner, uint32_t ssrc)
             : m_owner(owner), m_ssrc(ssrc) {}
-        void onAdapterFrame(const owt_base::Frame& frame) override
+        void onAdapterFrame(const framedag_base::Frame& frame) override
         {
             if (m_owner->shouldForwardSsrc(m_ssrc)) {
                 m_owner->onAdapterFrame(frame);
@@ -416,7 +416,7 @@ private:
     rtc_adapter::RtcAdapter* m_adapter;
     int m_negotiatedPt;
     int m_internalPt;
-    owt_base::FrameFormat m_format;
+    framedag_base::FrameFormat m_format;
     int m_transportCcExtId;
     int m_ridExtId;
     std::vector<std::string> m_expectedRids;
@@ -430,9 +430,9 @@ private:
     std::atomic<bool> m_enabled{true};
 };
 
-class WebRtcTransport::InboundAudioTrack final : public owt_base::FrameSource {
+class WebRtcTransport::InboundAudioTrack final : public framedag_base::FrameSource {
 public:
-    InboundAudioTrack(owt_base::FrameFormat format, int negotiatedPt)
+    InboundAudioTrack(framedag_base::FrameFormat format, int negotiatedPt)
         : m_format(format)
         , m_negotiatedPt(negotiatedPt)
     {
@@ -454,24 +454,24 @@ public:
             return;
         }
         const uint32_t ts = readU32Be(data + 4);
-        owt_base::Frame f{};
+        framedag_base::Frame f{};
         f.format = m_format;
         f.payload = const_cast<uint8_t*>(data + hdrLen);
         f.length = static_cast<uint32_t>(len - hdrLen);
         f.timeStamp = ts;
         f.additionalInfo.audio.isRtpPacket = 0;
-        f.additionalInfo.audio.sampleRate = (m_format == owt_base::FRAME_FORMAT_OPUS) ? 48000 : 8000;
-        f.additionalInfo.audio.channels = (m_format == owt_base::FRAME_FORMAT_OPUS) ? 2 : 1;
+        f.additionalInfo.audio.sampleRate = (m_format == framedag_base::FRAME_FORMAT_OPUS) ? 48000 : 8000;
+        f.additionalInfo.audio.channels = (m_format == framedag_base::FRAME_FORMAT_OPUS) ? 2 : 1;
         deliverFrame(f);
     }
 
 private:
-    owt_base::FrameFormat m_format;
+    framedag_base::FrameFormat m_format;
     int m_negotiatedPt;
     std::atomic<bool> m_enabled{true};
 };
 
-class WebRtcTransport::OutboundVideoTrack final : public owt_base::FrameDestination,
+class WebRtcTransport::OutboundVideoTrack final : public framedag_base::FrameDestination,
                                                    public rtc_adapter::AdapterDataListener,
                                                    public rtc_adapter::AdapterFeedbackListener {
 public:
@@ -481,7 +481,7 @@ public:
                        int midExtId,
                        int transportCcExtId,
                        int negotiatedPt,
-                       owt_base::FrameFormat format)
+                       framedag_base::FrameFormat format)
         : m_parent(parent)
         , m_adapter(adapter)
         , m_negotiatedPt(negotiatedPt)
@@ -508,7 +508,7 @@ public:
     uint32_t ssrc() const { return m_sender ? m_sender->ssrc() : 0; }
     void setEnabled(bool enabled) { m_enabled.store(enabled, std::memory_order_release); }
 
-    void onFrame(const owt_base::Frame& frame) override
+    void onFrame(const framedag_base::Frame& frame) override
     {
         if (!m_enabled.load(std::memory_order_acquire) || !m_sender) {
             return;
@@ -537,7 +537,7 @@ public:
         }
     }
 
-    void onFeedback(const owt_base::FeedbackMsg& msg) override
+    void onFeedback(const framedag_base::FeedbackMsg& msg) override
     {
         deliverFeedbackMsg(msg);
     }
@@ -551,7 +551,7 @@ private:
     std::atomic<bool> m_enabled{true};
 };
 
-class WebRtcTransport::OutboundAudioTrack final : public owt_base::FrameDestination,
+class WebRtcTransport::OutboundAudioTrack final : public framedag_base::FrameDestination,
                                                    public rtc_adapter::AdapterDataListener {
 public:
     OutboundAudioTrack(WebRtcTransport* parent,
@@ -559,7 +559,7 @@ public:
                        const std::string& mid,
                        int midExtId,
                        int negotiatedPt,
-                       owt_base::FrameFormat format)
+                       framedag_base::FrameFormat format)
         : m_parent(parent)
         , m_adapter(adapter)
         , m_negotiatedPt(negotiatedPt)
@@ -583,7 +583,7 @@ public:
     uint32_t ssrc() const { return m_sender ? m_sender->ssrc() : 0; }
     void setEnabled(bool enabled) { m_enabled.store(enabled, std::memory_order_release); }
 
-    void onFrame(const owt_base::Frame& frame) override
+    void onFrame(const framedag_base::Frame& frame) override
     {
         if (!m_enabled.load(std::memory_order_acquire) || !m_sender) {
             return;
@@ -625,31 +625,31 @@ private:
 // WebRtcTransport
 // ============================================================================
 
-owt_base::FrameFormat WebRtcTransport::codecNameToFormat(const std::string& name)
+framedag_base::FrameFormat WebRtcTransport::codecNameToFormat(const std::string& name)
 {
     const std::string u = upperCopy(name);
-    if (u == "VP8") return owt_base::FRAME_FORMAT_VP8;
-    if (u == "VP9") return owt_base::FRAME_FORMAT_VP9;
-    if (u == "H264") return owt_base::FRAME_FORMAT_H264;
-    if (u == "H265" || u == "HEVC") return owt_base::FRAME_FORMAT_H265;
-    if (u == "AV1" || u == "AV1X") return owt_base::FRAME_FORMAT_AV1;
-    if (u == "OPUS") return owt_base::FRAME_FORMAT_OPUS;
-    if (u == "PCMU") return owt_base::FRAME_FORMAT_PCMU;
-    if (u == "PCMA") return owt_base::FRAME_FORMAT_PCMA;
-    return owt_base::FRAME_FORMAT_UNKNOWN;
+    if (u == "VP8") return framedag_base::FRAME_FORMAT_VP8;
+    if (u == "VP9") return framedag_base::FRAME_FORMAT_VP9;
+    if (u == "H264") return framedag_base::FRAME_FORMAT_H264;
+    if (u == "H265" || u == "HEVC") return framedag_base::FRAME_FORMAT_H265;
+    if (u == "AV1" || u == "AV1X") return framedag_base::FRAME_FORMAT_AV1;
+    if (u == "OPUS") return framedag_base::FRAME_FORMAT_OPUS;
+    if (u == "PCMU") return framedag_base::FRAME_FORMAT_PCMU;
+    if (u == "PCMA") return framedag_base::FRAME_FORMAT_PCMA;
+    return framedag_base::FRAME_FORMAT_UNKNOWN;
 }
 
-int WebRtcTransport::formatToInternalPt(owt_base::FrameFormat format)
+int WebRtcTransport::formatToInternalPt(framedag_base::FrameFormat format)
 {
     switch (format) {
-        case owt_base::FRAME_FORMAT_VP8: return VP8_90000_PT;
-        case owt_base::FRAME_FORMAT_VP9: return VP9_90000_PT;
-        case owt_base::FRAME_FORMAT_H264: return H264_90000_PT;
-        case owt_base::FRAME_FORMAT_H265: return H265_90000_PT;
-        case owt_base::FRAME_FORMAT_AV1: return AV1_90000_PT;
-        case owt_base::FRAME_FORMAT_OPUS: return OPUS_48000_PT;
-        case owt_base::FRAME_FORMAT_PCMU: return PCMU_8000_PT;
-        case owt_base::FRAME_FORMAT_PCMA: return PCMA_8000_PT;
+        case framedag_base::FRAME_FORMAT_VP8: return VP8_90000_PT;
+        case framedag_base::FRAME_FORMAT_VP9: return VP9_90000_PT;
+        case framedag_base::FRAME_FORMAT_H264: return H264_90000_PT;
+        case framedag_base::FRAME_FORMAT_H265: return H265_90000_PT;
+        case framedag_base::FRAME_FORMAT_AV1: return AV1_90000_PT;
+        case framedag_base::FRAME_FORMAT_OPUS: return OPUS_48000_PT;
+        case framedag_base::FRAME_FORMAT_PCMU: return PCMU_8000_PT;
+        case framedag_base::FRAME_FORMAT_PCMA: return PCMA_8000_PT;
         default: return -1;
     }
 }
@@ -805,19 +805,19 @@ std::string WebRtcTransport::createOffer(const std::vector<LocalTrackOffer>& tra
                 if (!t.preferredCodecs.empty()) {
                     primaryCodec = upperCopy(t.preferredCodecs.front());
                 }
-                owt_base::FrameFormat primaryFormat = codecNameToFormat(primaryCodec);
-                if (primaryFormat == owt_base::FRAME_FORMAT_UNKNOWN) {
+                framedag_base::FrameFormat primaryFormat = codecNameToFormat(primaryCodec);
+                if (primaryFormat == framedag_base::FRAME_FORMAT_UNKNOWN) {
                     primaryFormat = (t.kind == MediaKind::Video)
-                        ? owt_base::FRAME_FORMAT_VP8
-                        : owt_base::FRAME_FORMAT_OPUS;
+                        ? framedag_base::FRAME_FORMAT_VP8
+                        : framedag_base::FRAME_FORMAT_OPUS;
                 }
                 int defaultPt = (t.kind == MediaKind::Video) ? 96 : 111;
-                if (primaryFormat == owt_base::FRAME_FORMAT_VP9) defaultPt = 98;
-                else if (primaryFormat == owt_base::FRAME_FORMAT_H264) defaultPt = 102;
-                else if (primaryFormat == owt_base::FRAME_FORMAT_H265) defaultPt = 121;
-                else if (primaryFormat == owt_base::FRAME_FORMAT_AV1) defaultPt = 35;
-                else if (primaryFormat == owt_base::FRAME_FORMAT_PCMU) defaultPt = 0;
-                else if (primaryFormat == owt_base::FRAME_FORMAT_PCMA) defaultPt = 8;
+                if (primaryFormat == framedag_base::FRAME_FORMAT_VP9) defaultPt = 98;
+                else if (primaryFormat == framedag_base::FRAME_FORMAT_H264) defaultPt = 102;
+                else if (primaryFormat == framedag_base::FRAME_FORMAT_H265) defaultPt = 121;
+                else if (primaryFormat == framedag_base::FRAME_FORMAT_AV1) defaultPt = 35;
+                else if (primaryFormat == framedag_base::FRAME_FORMAT_PCMU) defaultPt = 0;
+                else if (primaryFormat == framedag_base::FRAME_FORMAT_PCMA) defaultPt = 8;
 
                 if (t.kind == MediaKind::Video) {
                     auto out = std::make_unique<OutboundVideoTrack>(
@@ -904,7 +904,7 @@ bool WebRtcTransport::processSignalingAnswer(const std::string& answerSdp)
                 }
                 const auto& codec = rm.codecs.front();
                 const auto format = codecNameToFormat(codec.name);
-                if (format == owt_base::FRAME_FORMAT_UNKNOWN) {
+                if (format == framedag_base::FRAME_FORMAT_UNKNOWN) {
                     continue;
                 }
                 const uint32_t remoteSsrc = rm.ssrcs.empty() ? 0u : rm.ssrcs.front().ssrc;
@@ -998,7 +998,7 @@ bool WebRtcTransport::processSignalingOffer(const std::string& offerSdp, std::st
             continue;
         }
         const auto format = codecNameToFormat(nt.codecName);
-        if (format == owt_base::FRAME_FORMAT_UNKNOWN) {
+        if (format == framedag_base::FRAME_FORMAT_UNKNOWN) {
             continue;
         }
         if (nt.kind == MediaKind::Video) {
@@ -1210,7 +1210,7 @@ void WebRtcTransport::sendRawRtcp(std::span<const uint8_t> data)
     }
 }
 
-owt_base::FrameSource* WebRtcTransport::getInboundTrackSource(const std::string& trackId)
+framedag_base::FrameSource* WebRtcTransport::getInboundTrackSource(const std::string& trackId)
 {
     std::scoped_lock lock(m_mutex);
     if (auto it = m_inboundVideo.find(trackId); it != m_inboundVideo.end()) {
@@ -1222,7 +1222,7 @@ owt_base::FrameSource* WebRtcTransport::getInboundTrackSource(const std::string&
     return nullptr;
 }
 
-owt_base::FrameDestination* WebRtcTransport::getOutboundTrackDest(const std::string& trackId)
+framedag_base::FrameDestination* WebRtcTransport::getOutboundTrackDest(const std::string& trackId)
 {
     std::scoped_lock lock(m_mutex);
     if (auto it = m_outboundVideo.find(trackId); it != m_outboundVideo.end()) {
@@ -1320,4 +1320,4 @@ void WebRtcTransport::close()
     m_rtcAdapter.reset();
 }
 
-} // namespace owt_webrtc
+} // namespace framedag_webrtc

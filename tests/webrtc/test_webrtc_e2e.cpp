@@ -18,8 +18,8 @@
 
 
 using namespace std::chrono_literals;
-using namespace owt_base;
-using namespace owt_webrtc;
+using namespace framedag_base;
+using namespace framedag_webrtc;
 
 namespace {
 

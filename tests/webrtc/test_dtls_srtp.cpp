@@ -15,7 +15,7 @@
 
 
 using namespace std::chrono_literals;
-using namespace owt_webrtc;
+using namespace framedag_webrtc;
 
 TEST(DtlsSrtpTest, HandshakeAndBidirectionalRtpRtcpProtection) {
     auto clientCert = DtlsCertificate::generate();

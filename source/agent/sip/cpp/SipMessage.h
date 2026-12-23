@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_SIP_MESSAGE_H_
-#define OWT_SIP_MESSAGE_H_
+#ifndef FRAMEDAG_SIP_MESSAGE_H_
+#define FRAMEDAG_SIP_MESSAGE_H_
 
 #include <cstdint>
 #include <optional>
@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace owt_sip {
+namespace framedag_sip {
 
 struct SipUri {
     std::string user;
@@ -50,7 +50,7 @@ std::string serializeSipMessage(const SipMessage& msg);
 [[nodiscard]] std::string buildSipSdp(std::string_view ip,
                                       uint16_t audioPort,
                                       uint16_t videoPort,
-                                      std::string_view sessionName = "OWT SIP Gateway");
+                                      std::string_view sessionName = "FrameDAG SIP Gateway");
 [[nodiscard]] SipSdpInfo parseSipSdp(std::string_view sdp);
 
 [[nodiscard]] std::string computeMd5Hex(std::string_view input);
@@ -61,6 +61,6 @@ std::string serializeSipMessage(const SipMessage& msg);
                                                 std::string_view method,
                                                 std::string_view uri);
 
-} // namespace owt_sip
+} // namespace framedag_sip
 
-#endif // OWT_SIP_MESSAGE_H_
+#endif // FRAMEDAG_SIP_MESSAGE_H_

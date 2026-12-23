@@ -12,7 +12,7 @@
 #include <asio/dispatch.hpp>
 #include <asio/post.hpp>
 
-namespace owt_base {
+namespace framedag_base {
 
 namespace {
 
@@ -126,4 +126,4 @@ std::shared_ptr<IOService> getIOService()
     return pool.services[idx];
 }
 
-} // namespace owt_base
+} // namespace framedag_base

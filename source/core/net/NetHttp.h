@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_NET_HTTP_H_
-#define OWT_NET_HTTP_H_
+#ifndef FRAMEDAG_NET_HTTP_H_
+#define FRAMEDAG_NET_HTTP_H_
 
 #include <cstddef>
 #include <optional>
@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace owt_net::http {
+namespace framedag_net::http {
 
 enum class Verb {
     get = 0,
@@ -152,6 +152,6 @@ private:
 
 [[nodiscard]] std::string_view reasonPhrase(Status status) noexcept;
 
-} // namespace owt_net::http
+} // namespace framedag_net::http
 
-#endif // OWT_NET_HTTP_H_
+#endif // FRAMEDAG_NET_HTTP_H_

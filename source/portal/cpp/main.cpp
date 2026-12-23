@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -38,7 +38,7 @@ void printUsage(const char* prog)
               << "  --management-api <addr>   Management API HTTP(S) address (ip:port)\n"
               << "  --management-api-tls      Use HTTPS when calling Management API\n"
               << "  --jwks-uri <url>          JWKS URL for local Room JWT verification\n"
-              << "  --internal-token <tok>    Bearer token for /internal/tokens/consume (or env OWT_INTERNAL_TOKEN)\n"
+              << "  --internal-token <tok>    Bearer token for /internal/tokens/consume (or env FRAMEDAG_INTERNAL_TOKEN)\n"
               << "  --tls-cert <path>         PEM TLS certificate chain for WSS\n"
               << "  --tls-key <path>          PEM TLS private key for WSS\n"
               << "  --help                    Show this help message\n";
@@ -48,9 +48,9 @@ void printUsage(const char* prog)
 
 int main(int argc, char** argv)
 {
-    owt_portal::PortalConfig cfg;
+    framedag_portal::PortalConfig cfg;
 
-    if (const char* envInt = std::getenv("OWT_INTERNAL_TOKEN"); envInt && *envInt) {
+    if (const char* envInt = std::getenv("FRAMEDAG_INTERNAL_TOKEN"); envInt && *envInt) {
         cfg.internalToken = envInt;
     }
 
@@ -60,11 +60,11 @@ int main(int argc, char** argv)
             printUsage(argv[0]);
             return 0;
         } else if (arg == "--config" && i + 1 < argc) {
-            cfg = owt_portal::PortalConfig::loadFromToml(argv[++i]);
+            cfg = framedag_portal::PortalConfig::loadFromToml(argv[++i]);
         } else if (arg == "--ip" && i + 1 < argc) {
             cfg.wsIp = argv[++i];
         } else if (arg == "--port" && i + 1 < argc) {
-            cfg.wsPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.wsPort);
+            cfg.wsPort = framedag_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.wsPort);
         } else if (arg == "--cluster" && i + 1 < argc) {
             cfg.clusterManagerAddress = argv[++i];
         } else if (arg == "--conference" && i + 1 < argc) {
@@ -91,16 +91,16 @@ int main(int argc, char** argv)
     std::signal(SIGINT, handleSignal);
     std::signal(SIGTERM, handleSignal);
 
-    owt_portal::PortalServer server(cfg);
+    framedag_portal::PortalServer server(cfg);
     if (!server.start()) {
-        std::cerr << "Failed to start owt_portal\n";
+        std::cerr << "Failed to start framedag_portal\n";
         return 1;
     }
 
     std::string err;
     server.registerWithCluster(err);
 
-    std::cout << "owt_portal listening on "
+    std::cout << "framedag_portal listening on "
               << (server.isTlsEnabled() ? "wss://" : "ws://")
               << cfg.wsIp << ":" << server.listeningPort() << '\n';
     while (!g_stopRequested.load(std::memory_order_acquire)) {

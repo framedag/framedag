@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_WEBRTC_SDP_ENGINE_H_
-#define OWT_WEBRTC_SDP_ENGINE_H_
+#ifndef FRAMEDAG_WEBRTC_SDP_ENGINE_H_
+#define FRAMEDAG_WEBRTC_SDP_ENGINE_H_
 
 #include <cstdint>
 #include <optional>
@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-namespace owt_webrtc {
+namespace framedag_webrtc {
 
 enum class MediaKind {
     Audio,
@@ -85,7 +85,7 @@ struct LocalTrackOffer {
     std::string msid;
     MediaDirection direction = MediaDirection::SendOnly;
     uint32_t ssrc = 0;
-    std::string cname = "owt-server";
+    std::string cname = "framedag";
     std::vector<std::string> preferredCodecs; // empty = defaults
     std::vector<std::string> simulcastRids;   // optional a=rid send + a=simulcast:send
 };
@@ -140,6 +140,6 @@ public:
     [[nodiscard]] static MediaDirection flipDirection(MediaDirection remoteDir);
 };
 
-} // namespace owt_webrtc
+} // namespace framedag_webrtc
 
-#endif // OWT_WEBRTC_SDP_ENGINE_H_
+#endif // FRAMEDAG_WEBRTC_SDP_ENGINE_H_

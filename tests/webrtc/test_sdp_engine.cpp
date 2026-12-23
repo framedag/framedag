@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -8,7 +8,7 @@
 
 #include "SdpEngine.h"
 
-using namespace owt_webrtc;
+using namespace framedag_webrtc;
 
 namespace {
 
@@ -174,9 +174,9 @@ TEST(SdpEngineTest, H265AndAv1PreferredCodecOffersWithSimulcast) {
     local.icePwd = "h265password1234567890123";
     local.fingerprint = "12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0";
     local.offerTracks.push_back(LocalTrackOffer{
-        MediaKind::Video, "v0", "", MediaDirection::SendOnly, 3333, "owt", {"H265"}, {"q", "h", "f"}});
+        MediaKind::Video, "v0", "", MediaDirection::SendOnly, 3333, "framedag", {"H265"}, {"q", "h", "f"}});
     local.offerTracks.push_back(LocalTrackOffer{
-        MediaKind::Video, "v1", "", MediaDirection::SendOnly, 4444, "owt", {"AV1"}, {}});
+        MediaKind::Video, "v1", "", MediaDirection::SendOnly, 4444, "framedag", {"AV1"}, {}});
 
     auto generated = SdpEngine::generateOffer(local);
     ASSERT_EQ(generated.tracks.size(), 2u);

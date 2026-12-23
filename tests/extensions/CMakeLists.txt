@@ -7,9 +7,9 @@ pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavut
 
 add_executable(test_recording_agent test_recording_agent.cpp)
 target_link_libraries(test_recording_agent PRIVATE
-  owt_recording_agent_lib
-  owt_conference_agent_lib
-  owt_base
+  framedag_recording_agent_lib
+  framedag_conference_agent_lib
+  framedag_base
   PkgConfig::FFMPEG
   GTest::gtest_main
   GTest::gtest
@@ -23,15 +23,15 @@ set_tests_properties(test_recording_agent PROPERTIES
 
 add_executable(test_streaming_and_whip_whep test_streaming_and_whip_whep.cpp)
 target_link_libraries(test_streaming_and_whip_whep PRIVATE
-  owt_streaming_agent_lib
-  owt_portal_lib
-  owt_management_api_lib
-  owt_conference_agent_lib
-  owt_cluster_manager_lib
-  owt_webrtc_agent_lib
-  owt_audio_agent_lib
-  owt_video_agent_lib
-  owt_base
+  framedag_streaming_agent_lib
+  framedag_portal_lib
+  framedag_management_api_lib
+  framedag_conference_agent_lib
+  framedag_cluster_manager_lib
+  framedag_webrtc_agent_lib
+  framedag_audio_agent_lib
+  framedag_video_agent_lib
+  framedag_base
   PkgConfig::FFMPEG
   ixwebsocket
   GTest::gtest_main
@@ -46,8 +46,8 @@ set_tests_properties(test_streaming_and_whip_whep PROPERTIES
 
 add_executable(test_cascading test_cascading.cpp)
 target_link_libraries(test_cascading PRIVATE
-  owt_conference_agent_lib
-  owt_base
+  framedag_conference_agent_lib
+  framedag_base
   GTest::gtest_main
   GTest::gtest
   Threads::Threads
@@ -60,9 +60,9 @@ set_tests_properties(test_cascading PROPERTIES
 
 add_executable(test_analytics_agent test_analytics_agent.cpp)
 target_link_libraries(test_analytics_agent PRIVATE
-  owt_analytics_agent_lib
-  owt_audio_agent_lib
-  owt_base
+  framedag_analytics_agent_lib
+  framedag_audio_agent_lib
+  framedag_base
   nlohmann_json::nlohmann_json
   GTest::gtest_main
   GTest::gtest
@@ -76,8 +76,8 @@ set_tests_properties(test_analytics_agent PROPERTIES
 
 add_executable(test_sip_gateway test_sip_gateway.cpp)
 target_link_libraries(test_sip_gateway PRIVATE
-  owt_sip_gateway_lib
-  owt_base
+  framedag_sip_gateway_lib
+  framedag_base
   GTest::gtest_main
   GTest::gtest
   Threads::Threads

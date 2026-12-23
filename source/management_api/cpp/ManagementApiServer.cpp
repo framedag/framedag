@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -24,13 +24,13 @@
 #include <Metrics.h>
 #include "CrowBridge.h"
 
-namespace owt_mgmt {
+namespace framedag_mgmt {
 
-DEFINE_LOGGER(ManagementApiServer, "owt.ManagementApiServer");
+DEFINE_LOGGER(ManagementApiServer, "framedag.ManagementApiServer");
 
 namespace {
 
-namespace http = owt_net::http;
+namespace http = framedag_net::http;
 using json = nlohmann::json;
 
 int64_t nowSec()
@@ -240,9 +240,9 @@ struct ManagementApiServer::Impl {
         m_app = std::make_unique<App>(
             ManagementHttpMiddleware{
                 [this](const crow::request& crowReq, crow::response& crowRes) {
-                    const HttpRequest req = owt_net::crow_bridge::fromCrow(crowReq);
+                    const HttpRequest req = framedag_net::crow_bridge::fromCrow(crowReq);
                     const HttpResponse res = m_owner->handleRequest(req);
-                    owt_net::crow_bridge::toCrow(res, crowRes);
+                    framedag_net::crow_bridge::toCrow(res, crowRes);
                 },
                 [this](const crow::request& crowReq, crow::response& crowRes) {
                     handleOptionsCors(crowReq, crowRes);
@@ -322,7 +322,7 @@ private:
         if (crowReq.method != crow::HTTPMethod::Options) {
             return;
         }
-        const HttpRequest req = owt_net::crow_bridge::fromCrow(crowReq);
+        const HttpRequest req = framedag_net::crow_bridge::fromCrow(crowReq);
         HttpResponse response{http::status::no_content, req.version()};
         m_owner->applyCorsHeaders(req, response);
         for (const auto& [name, value] : response.headers().entries()) {
@@ -354,7 +354,7 @@ bool ManagementApiServer::start()
     }
 
     try {
-        m_signingKey = owt_auth::Ed25519KeyPair::loadOrGenerate(m_config.signingKeyFile);
+        m_signingKey = framedag_auth::Ed25519KeyPair::loadOrGenerate(m_config.signingKeyFile);
     } catch (const std::exception& ex) {
         ELOG_ERROR("Failed to initialize Ed25519 signing key: %s", ex.what());
         m_running.store(false, std::memory_order_release);
@@ -362,7 +362,7 @@ bool ManagementApiServer::start()
     }
 
     m_effectiveInternalToken = m_config.internalToken.empty()
-                                   ? owt_auth::randomBase64Url(32)
+                                   ? framedag_auth::randomBase64Url(32)
                                    : m_config.internalToken;
 
     if (!m_store.open(m_config.dbPath)) {
@@ -378,9 +378,9 @@ bool ManagementApiServer::start()
             ELOG_ERROR("Failed to ensure bootstrap admin user");
         }
     } else if (!m_store.hasAnyAdminUser()) {
-        const std::string generatedPwd = owt_auth::randomBase64Url(18);
+        const std::string generatedPwd = framedag_auth::randomBase64Url(18);
         if (m_store.ensureAdminUser(m_config.bootstrapAdminUser, generatedPwd, "admin")) {
-            std::cout << "[owt_management_api] Generated initial admin credentials -> username: "
+            std::cout << "[framedag_management_api] Generated initial admin credentials -> username: "
                       << m_config.bootstrapAdminUser << " password: " << generatedPwd << '\n';
         } else {
             ELOG_ERROR("Failed to create generated bootstrap admin user");
@@ -389,26 +389,26 @@ bool ManagementApiServer::start()
 
     // Optional pre-seeded API key (hashed on insert; never stored in plaintext)
     if (!m_config.bootstrapApiKey.empty()) {
-        if (auto parsed = owt_auth::parseApiKey(m_config.bootstrapApiKey)) {
+        if (auto parsed = framedag_auth::parseApiKey(m_config.bootstrapApiKey)) {
             ApiKeyRecord rec;
             rec.id = parsed->id;
             rec.name = "bootstrap";
             rec.keyPrefix = parsed->prefix;
-            rec.secretHash = owt_auth::sha256Hex(parsed->secret);
+            rec.secretHash = framedag_auth::sha256Hex(parsed->secret);
             rec.scopes = allAdminScopes();
             rec.createdBy = "system";
             m_store.insertApiKey(rec);
         } else {
-            ELOG_WARN("Ignoring invalid bootstrapApiKey (expected owt_sk_<id>.<secret>)");
+            ELOG_WARN("Ignoring invalid bootstrapApiKey (expected framedag_sk_<id>.<secret>)");
         }
     }
 
     if (m_config.oidc.enabled) {
-        owt_auth::JwksClient::Options jopts;
+        framedag_auth::JwksClient::Options jopts;
         jopts.oidcIssuer = m_config.oidc.issuer;
         jopts.jwksUri = m_config.oidc.jwksUri;
         jopts.tlsVerify = m_config.oidc.tlsVerify;
-        m_oidcJwks = std::make_unique<owt_auth::JwksClient>(std::move(jopts));
+        m_oidcJwks = std::make_unique<framedag_auth::JwksClient>(std::move(jopts));
     } else {
         m_oidcJwks.reset();
     }
@@ -479,7 +479,7 @@ void ManagementApiServer::applyCorsHeaders(const HttpRequest& req, HttpResponse&
 }
 
 ManagementApiServer::HttpResponse ManagementApiServer::jsonResponse(
-    const HttpRequest& req, owt_net::http::Status status, const json& body, unsigned version)
+    const HttpRequest& req, framedag_net::http::Status status, const json& body, unsigned version)
 {
     HttpResponse res{status, version};
     res.set(http::field::content_type, "application/json");
@@ -491,7 +491,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::jsonResponse(
 
 ManagementApiServer::HttpResponse ManagementApiServer::textResponse(
     const HttpRequest& req,
-    owt_net::http::Status status,
+    framedag_net::http::Status status,
     const std::string& body,
     unsigned version,
     const std::string& contentType)
@@ -530,7 +530,7 @@ void ManagementApiServer::setRefreshCookie(HttpResponse& res,
                                            const std::string& rawToken,
                                            int maxAgeSec) const
 {
-    std::string cookie = "owt_refresh=" + rawToken +
+    std::string cookie = "framedag_refresh=" + rawToken +
                          "; HttpOnly; SameSite=Lax; Path=/v1/auth; Max-Age=" +
                          std::to_string(maxAgeSec);
     if (isTlsEnabled()) {
@@ -548,19 +548,19 @@ std::string ManagementApiServer::issueAccessToken(const std::string& sub,
     const int64_t now = nowSec();
     json claims = {
         {"iss", m_config.issuer},
-        {"aud", "owt-management-api"},
+        {"aud", "framedag-management-api"},
         {"sub", sub},
         {"name", name},
         {"role", role},
         {"kind", kind},
         {"type", "access"},
         {"scopes", scopes},
-        {"jti", "acc_" + owt_auth::randomHex(8)},
+        {"jti", "acc_" + framedag_auth::randomHex(8)},
         {"iat", now},
         {"nbf", now},
         {"exp", now + m_config.accessTokenTtlSec},
     };
-    return owt_auth::signJwtEd25519(claims, m_signingKey);
+    return framedag_auth::signJwtEd25519(claims, m_signingKey);
 }
 
 bool ManagementApiServer::isOidcEmailAllowed(const json& claims) const
@@ -596,7 +596,7 @@ json ManagementApiServer::buildAuthConfigJson()
     json out = {
         {"issuer", m_config.issuer},
         {"localEnabled", true},
-        {"apiKeyPrefix", "owt_sk_"},
+        {"apiKeyPrefix", "framedag_sk_"},
         {"jwksUri", "/.well-known/jwks.json"},
         {"oidc", {{"enabled", m_config.oidc.enabled}}},
     };
@@ -633,9 +633,9 @@ std::optional<AuthPrincipal> ManagementApiServer::authenticate(const HttpRequest
         return std::nullopt;
     }
 
-    // 1. Prefixed Scoped API Key (owt_sk_<id>.<secret>)
-    if (owt_auth::isApiKeyFormat(token)) {
-        auto parsed = owt_auth::parseApiKey(token);
+    // 1. Prefixed Scoped API Key (framedag_sk_<id>.<secret>)
+    if (framedag_auth::isApiKeyFormat(token)) {
+        auto parsed = framedag_auth::parseApiKey(token);
         if (!parsed) {
             errorOut = "Malformed API key";
             return std::nullopt;
@@ -653,8 +653,8 @@ std::optional<AuthPrincipal> ManagementApiServer::authenticate(const HttpRequest
             errorOut = "API key has expired";
             return std::nullopt;
         }
-        const std::string computedHash = owt_auth::sha256Hex(parsed->secret);
-        if (!owt_auth::constantTimeEquals(computedHash, rec->secretHash)) {
+        const std::string computedHash = framedag_auth::sha256Hex(parsed->secret);
+        if (!framedag_auth::constantTimeEquals(computedHash, rec->secretHash)) {
             errorOut = "Invalid API key secret";
             return std::nullopt;
         }
@@ -670,13 +670,13 @@ std::optional<AuthPrincipal> ManagementApiServer::authenticate(const HttpRequest
 
     // 2. Local Ed25519 Access JWT
     {
-        owt_auth::JwtVerifyOptions opts;
+        framedag_auth::JwtVerifyOptions opts;
         opts.expectedIssuer = m_config.issuer;
-        opts.expectedAudience = "owt-management-api";
+        opts.expectedAudience = "framedag-management-api";
         opts.expectedType = "access";
         json payload;
         std::string jwtErr;
-        if (owt_auth::verifyJwtWithJwk(token, m_signingKey.toPublicJwk(), opts, payload, jwtErr)) {
+        if (framedag_auth::verifyJwtWithJwk(token, m_signingKey.toPublicJwk(), opts, payload, jwtErr)) {
             AuthPrincipal p;
             const std::string kindStr = payload.value("kind", "admin_user");
             p.kind = (kindStr == "oidc_user") ? AuthPrincipal::Kind::OidcUser
@@ -694,7 +694,7 @@ std::optional<AuthPrincipal> ManagementApiServer::authenticate(const HttpRequest
 
     // 3. Direct OIDC Bearer JWT (if enabled)
     if (m_config.oidc.enabled && m_oidcJwks) {
-        owt_auth::JwtVerifyOptions opts;
+        framedag_auth::JwtVerifyOptions opts;
         opts.expectedIssuer = m_config.oidc.issuer;
         opts.expectedAudience = m_config.oidc.clientId;
         json payload;
@@ -730,7 +730,7 @@ std::shared_ptr<grpc::Channel> ManagementApiServer::getOrCreateChannel(const std
     return ch;
 }
 
-owt::cluster_manager::ClusterManager::Stub* ManagementApiServer::clusterStub()
+framedag::cluster_manager::ClusterManager::Stub* ManagementApiServer::clusterStub()
 {
     if (m_config.clusterManagerAddress.empty()) {
         return nullptr;
@@ -740,15 +740,15 @@ owt::cluster_manager::ClusterManager::Stub* ManagementApiServer::clusterStub()
         auto ch = grpc::CreateChannel(
             m_config.clusterManagerAddress, grpc::InsecureChannelCredentials());
         m_channels[m_config.clusterManagerAddress] = ch;
-        m_clusterStub = owt::cluster_manager::ClusterManager::NewStub(ch);
+        m_clusterStub = framedag::cluster_manager::ClusterManager::NewStub(ch);
     }
     return m_clusterStub.get();
 }
 
-std::unique_ptr<owt::conference_agent::ConferenceAgent::Stub> ManagementApiServer::conferenceStub(
+std::unique_ptr<framedag::conference_agent::ConferenceAgent::Stub> ManagementApiServer::conferenceStub(
     const std::string& endpoint)
 {
-    return owt::conference_agent::ConferenceAgent::NewStub(getOrCreateChannel(endpoint));
+    return framedag::conference_agent::ConferenceAgent::NewStub(getOrCreateChannel(endpoint));
 }
 
 std::string ManagementApiServer::resolveConferenceEndpoint(const std::string& roomId,
@@ -756,15 +756,15 @@ std::string ManagementApiServer::resolveConferenceEndpoint(const std::string& ro
 {
     if (auto* cm = clusterStub()) {
         grpc::ClientContext ctx;
-        owt::cluster_manager::TaskRequest req;
+        framedag::cluster_manager::TaskRequest req;
         req.set_purpose("conference");
         req.set_task(roomId);
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         if (cm->GetScheduled(&ctx, req, &rep).ok() && !rep.message().empty()) {
             grpc::ClientContext actx;
-            owt::cluster_manager::TaskRequest areq;
+            framedag::cluster_manager::TaskRequest areq;
             areq.set_id(rep.message());
-            owt::cluster_manager::JoinInfo info;
+            framedag::cluster_manager::JoinInfo info;
             if (cm->GetWorkerAttr(&actx, areq, &info).ok()) {
                 const int port =
                     info.info().grpcport() > 0 ? info.info().grpcport() : info.info().port();
@@ -775,11 +775,11 @@ std::string ManagementApiServer::resolveConferenceEndpoint(const std::string& ro
         }
         if (scheduleIfMissing) {
             grpc::ClientContext sctx;
-            owt::cluster_manager::ScheduleRequest sreq;
+            framedag::cluster_manager::ScheduleRequest sreq;
             sreq.set_purpose("conference");
             sreq.set_task(roomId);
             sreq.set_reservetime(60000);
-            owt::cluster_manager::JoinInfo info;
+            framedag::cluster_manager::JoinInfo info;
             if (cm->Schedule(&sctx, sreq, &info).ok()) {
                 const int port =
                     info.info().grpcport() > 0 ? info.info().grpcport() : info.info().port();
@@ -799,7 +799,7 @@ std::string ManagementApiServer::resolvePortalHost(const std::string& roomId,
     secureOut = m_config.portalSecure;
     if (auto* cm = clusterStub()) {
         grpc::ClientContext ctx;
-        owt::cluster_manager::ScheduleRequest req;
+        framedag::cluster_manager::ScheduleRequest req;
         req.set_purpose("portal");
         req.set_task(roomId);
         req.set_reservetime(60000);
@@ -811,7 +811,7 @@ std::string ManagementApiServer::resolvePortalHost(const std::string& roomId,
                 req.mutable_preference()->set_isp(preference["isp"].get<std::string>());
             }
         }
-        owt::cluster_manager::JoinInfo info;
+        framedag::cluster_manager::JoinInfo info;
         if (cm->Schedule(&ctx, req, &info).ok()) {
             const int port = info.info().port() > 0 ? info.info().port() : info.info().grpcport();
             if (!info.info().ip().empty() && port > 0) {
@@ -823,7 +823,7 @@ std::string ManagementApiServer::resolvePortalHost(const std::string& roomId,
     return m_config.portalHost;
 }
 
-json ManagementApiServer::participantToJson(const owt::conference_agent::Participant& p)
+json ManagementApiServer::participantToJson(const framedag::conference_agent::Participant& p)
 {
     json j = {
         {"id", p.id()},
@@ -841,7 +841,7 @@ json ManagementApiServer::participantToJson(const owt::conference_agent::Partici
     return j;
 }
 
-json ManagementApiServer::streamToJson(const owt::conference_agent::Stream& s)
+json ManagementApiServer::streamToJson(const framedag::conference_agent::Stream& s)
 {
     json tracks = json::array();
     for (const auto& t : s.media().tracks()) {
@@ -894,8 +894,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
     std::string query;
     const auto parts = splitPath(std::string(req.target()), query);
 
-    owt_base::MetricsRegistry::instance().incrementCounter(
-        "owt_mgmt_http_requests_total", 1.0, "Total HTTP requests handled by owt_management_api");
+    framedag_base::MetricsRegistry::instance().incrementCounter(
+        "framedag_mgmt_http_requests_total", 1.0, "Total HTTP requests handled by framedag_management_api");
 
     // CORS preflight
     if (method == http::verb::options) {
@@ -934,7 +934,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
     if (method == http::verb::get && parts.size() == 1 && parts[0] == "metrics") {
         return textResponse(req,
                             http::status::ok,
-                            owt_base::MetricsRegistry::instance().renderPrometheus(),
+                            framedag_base::MetricsRegistry::instance().renderPrometheus(),
                             ver,
                             "text/plain; version=0.0.4; charset=utf-8");
     }
@@ -943,20 +943,20 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
     if (method == http::verb::post && parts.size() == 3 &&
         parts[0] == "internal" && parts[1] == "tokens" && parts[2] == "consume") {
         const std::string presented = extractBearerToken(req);
-        if (presented.empty() || !owt_auth::constantTimeEquals(presented, m_effectiveInternalToken)) {
-            owt_base::MetricsRegistry::instance().incrementCounter(
-                "owt_mgmt_auth_failures_total", 1.0, "Total authentication failures");
+        if (presented.empty() || !framedag_auth::constantTimeEquals(presented, m_effectiveInternalToken)) {
+            framedag_base::MetricsRegistry::instance().incrementCounter(
+                "framedag_mgmt_auth_failures_total", 1.0, "Total authentication failures");
             return authErrorResponse(req, ver, "Invalid internal token");
         }
         auto body = json::parse(req.body(), nullptr, false);
         if (body.is_discarded() || !body.contains("token") || !body["token"].is_string()) {
             return jsonResponse(req, http::status::bad_request, json{{"error", "missing token field"}}, ver);
         }
-        owt_auth::JwtVerifyOptions opts;
+        framedag_auth::JwtVerifyOptions opts;
         opts.expectedIssuer = m_config.issuer;
         json payload;
         std::string jwtErr;
-        if (!owt_auth::verifyJwtWithJwk(
+        if (!framedag_auth::verifyJwtWithJwk(
                 body["token"].get<std::string>(), m_signingKey.toPublicJwk(), opts, payload, jwtErr)) {
             return jsonResponse(req, http::status::unauthorized, json{{"error", jwtErr}}, ver);
         }
@@ -966,8 +966,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             return jsonResponse(
                 req, http::status::unauthorized, json{{"error", "token expired or already used"}}, ver);
         }
-        owt_base::MetricsRegistry::instance().incrementCounter(
-            "owt_mgmt_tokens_verified_total", 1.0, "Total room tokens verified and consumed");
+        framedag_base::MetricsRegistry::instance().incrementCounter(
+            "framedag_mgmt_tokens_verified_total", 1.0, "Total room tokens verified and consumed");
         return jsonResponse(req, http::status::ok,
                             json{{"jti", rec->jti},
                                  {"room", rec->roomId},
@@ -992,18 +992,18 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             const std::string username = body.value("username", "");
             const std::string password = body.value("password", "");
             auto user = m_store.getAdminByUsername(username);
-            if (!user || user->disabled || !owt_auth::verifyPasswordScrypt(password, user->passwordHash)) {
-                owt_base::MetricsRegistry::instance().incrementCounter(
-                    "owt_mgmt_auth_failures_total", 1.0, "Total authentication failures");
+            if (!user || user->disabled || !framedag_auth::verifyPasswordScrypt(password, user->passwordHash)) {
+                framedag_base::MetricsRegistry::instance().incrementCounter(
+                    "framedag_mgmt_auth_failures_total", 1.0, "Total authentication failures");
                 return authErrorResponse(req, ver, "Invalid username or password");
             }
             const auto& scopes = allAdminScopes();
             const std::string accessToken =
                 issueAccessToken(user->id, user->username, user->role, "admin_user", scopes);
-            const std::string rawRefresh = owt_auth::randomBase64Url(32);
+            const std::string rawRefresh = framedag_auth::randomBase64Url(32);
             const int64_t expSec = nowSec() + m_config.refreshTokenTtlSec;
             m_store.createRefreshSession(
-                user->id, user->username, scopes, owt_auth::sha256Hex(rawRefresh), expSec);
+                user->id, user->username, scopes, framedag_auth::sha256Hex(rawRefresh), expSec);
             m_store.appendAuditLog(user->id, "admin_user", "auth.login", user->username, 200);
 
             auto res = jsonResponse(req, http::status::ok,
@@ -1058,7 +1058,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 if (body.contains("codeVerifier") && body["codeVerifier"].is_string()) {
                     form.emplace_back("code_verifier", body["codeVerifier"].get<std::string>());
                 }
-                auto exRes = owt_auth::httpPostFormJson(tokenEp, form, 6000, m_config.oidc.tlsVerify);
+                auto exRes = framedag_auth::httpPostFormJson(tokenEp, form, 6000, m_config.oidc.tlsVerify);
                 if (!exRes.ok || !exRes.body.is_object()) {
                     return jsonResponse(req, http::status::unauthorized,
                                         json{{"error", exRes.error.empty() ? "OIDC code exchange failed" : exRes.error}},
@@ -1072,14 +1072,14 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                                     json{{"error", "Provide idToken or authorization code"}}, ver);
             }
 
-            owt_auth::JwtVerifyOptions opts;
+            framedag_auth::JwtVerifyOptions opts;
             opts.expectedIssuer = m_config.oidc.issuer;
             opts.expectedAudience = m_config.oidc.clientId;
             json claims;
             std::string verifyErr;
             if (!m_oidcJwks->verifyJwt(idToken, opts, claims, verifyErr)) {
-                owt_base::MetricsRegistry::instance().incrementCounter(
-                    "owt_mgmt_auth_failures_total", 1.0, "Total authentication failures");
+                framedag_base::MetricsRegistry::instance().incrementCounter(
+                    "framedag_mgmt_auth_failures_total", 1.0, "Total authentication failures");
                 return authErrorResponse(req, ver, "OIDC verification failed: " + verifyErr);
             }
             if (!isOidcEmailAllowed(claims)) {
@@ -1095,10 +1095,10 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
 
             const std::string accessToken =
                 issueAccessToken(sub, displayName, role, "oidc_user", scopes);
-            const std::string rawRefresh = owt_auth::randomBase64Url(32);
+            const std::string rawRefresh = framedag_auth::randomBase64Url(32);
             const int64_t expSec = nowSec() + m_config.refreshTokenTtlSec;
             m_store.createRefreshSession(
-                sub, displayName, scopes, owt_auth::sha256Hex(rawRefresh), expSec);
+                sub, displayName, scopes, framedag_auth::sha256Hex(rawRefresh), expSec);
             m_store.appendAuditLog(sub, "oidc_user", "auth.oidc_login", displayName, 200);
 
             auto res = jsonResponse(req, http::status::ok,
@@ -1117,7 +1117,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
         }
 
         if (parts.size() == 3 && parts[2] == "refresh" && method == http::verb::post) {
-            std::string rawRefresh = extractCookie(req, "owt_refresh");
+            std::string rawRefresh = extractCookie(req, "framedag_refresh");
             if (rawRefresh.empty()) {
                 auto body = json::parse(req.body(), nullptr, false);
                 if (!body.is_discarded() && body.is_object()) {
@@ -1127,11 +1127,11 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             if (rawRefresh.empty()) {
                 return authErrorResponse(req, ver, "Missing refresh token");
             }
-            const std::string newRawRefresh = owt_auth::randomBase64Url(32);
+            const std::string newRawRefresh = framedag_auth::randomBase64Url(32);
             const int64_t newExpSec = nowSec() + m_config.refreshTokenTtlSec;
             auto rotated = m_store.rotateRefreshSession(
-                owt_auth::sha256Hex(rawRefresh),
-                owt_auth::sha256Hex(newRawRefresh),
+                framedag_auth::sha256Hex(rawRefresh),
+                framedag_auth::sha256Hex(newRawRefresh),
                 newExpSec,
                 nowSec());
             if (!rotated) {
@@ -1161,7 +1161,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
         }
 
         if (parts.size() == 3 && parts[2] == "logout" && method == http::verb::post) {
-            std::string rawRefresh = extractCookie(req, "owt_refresh");
+            std::string rawRefresh = extractCookie(req, "framedag_refresh");
             if (rawRefresh.empty()) {
                 auto body = json::parse(req.body(), nullptr, false);
                 if (!body.is_discarded() && body.is_object()) {
@@ -1169,7 +1169,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 }
             }
             if (!rawRefresh.empty()) {
-                m_store.revokeRefreshSessionByHash(owt_auth::sha256Hex(rawRefresh), nowSec());
+                m_store.revokeRefreshSessionByHash(framedag_auth::sha256Hex(rawRefresh), nowSec());
             }
             auto res = jsonResponse(req, http::status::ok, json{{"ok", true}}, ver);
             setRefreshCookie(res, "", 0);
@@ -1181,8 +1181,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
     std::string authErr;
     auto principal = authenticate(req, authErr);
     if (!principal) {
-        owt_base::MetricsRegistry::instance().incrementCounter(
-            "owt_mgmt_auth_failures_total", 1.0, "Total authentication failures");
+        framedag_base::MetricsRegistry::instance().incrementCounter(
+            "framedag_mgmt_auth_failures_total", 1.0, "Total authentication failures");
         return authErrorResponse(req, ver, authErr.empty() ? "Authentication failed" : authErr);
     }
 
@@ -1232,7 +1232,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 const int64_t ttl = body["expiresInSec"].get<int64_t>();
                 if (ttl > 0) expiresAtSec = nowSec() + ttl;
             }
-            auto gen = owt_auth::generateApiKey();
+            auto gen = framedag_auth::generateApiKey();
             ApiKeyRecord rec;
             rec.id = gen.id;
             rec.name = body["name"].get<std::string>();
@@ -1313,8 +1313,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 return jsonResponse(req, http::status::internal_server_error,
                                     json{{"error", "Create room failed"}}, ver);
             }
-            owt_base::MetricsRegistry::instance().incrementCounter(
-                "owt_mgmt_rooms_created_total", 1.0, "Total rooms created");
+            framedag_base::MetricsRegistry::instance().incrementCounter(
+                "framedag_mgmt_rooms_created_total", 1.0, "Total rooms created");
             m_store.appendAuditLog(
                 principal->id, principal->kindString(), "room.create", (*room)["_id"].get<std::string>(), 200);
             return jsonResponse(req, http::status::ok, *room, ver);
@@ -1374,8 +1374,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 if (!ep.empty()) {
                     auto stub = conferenceStub(ep);
                     grpc::ClientContext ctx;
-                    owt::SimpleReply rep;
-                    stub->Destroy(&ctx, owt::Empty{}, &rep);
+                    framedag::SimpleReply rep;
+                    stub->Destroy(&ctx, framedag::Empty{}, &rep);
                 }
                 m_store.deleteRoom(roomId);
                 m_store.appendAuditLog(
@@ -1425,7 +1425,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
 
             const int64_t now = nowSec();
             const int64_t exp = now + m_config.roomTokenTtlSec;
-            const std::string jti = "tok_" + owt_auth::randomHex(8);
+            const std::string jti = "tok_" + framedag_auth::randomHex(8);
 
             ConsumedTokenRecord rec;
             rec.jti = jti;
@@ -1452,11 +1452,11 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                            {"roomJoin", true},
                            {"canPublish", canPub},
                            {"canSubscribe", canSub}}},
-                {"owt", {{"host", host}, {"secure", secure}}},
+                {"framedag", {{"host", host}, {"secure", secure}}},
             };
-            const std::string roomJwt = owt_auth::signJwtEd25519(claims, m_signingKey);
-            owt_base::MetricsRegistry::instance().incrementCounter(
-                "owt_mgmt_tokens_issued_total", 1.0, "Total room access tokens issued");
+            const std::string roomJwt = framedag_auth::signJwtEd25519(claims, m_signingKey);
+            framedag_base::MetricsRegistry::instance().incrementCounter(
+                "framedag_mgmt_tokens_issued_total", 1.0, "Total room access tokens issued");
             m_store.appendAuditLog(
                 principal->id, principal->kindString(), "token.create", roomId + ":" + user, 200);
             return textResponse(req, http::status::ok, roomJwt, ver);
@@ -1487,8 +1487,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
 
             if (parts.size() == 4 && method == http::verb::get) {
                 grpc::ClientContext ctx;
-                owt::conference_agent::ParticipantsReply rep;
-                auto st = stub->GetParticipants(&ctx, owt::Empty{}, &rep);
+                framedag::conference_agent::ParticipantsReply rep;
+                auto st = stub->GetParticipants(&ctx, framedag::Empty{}, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
@@ -1504,8 +1504,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 const std::string& pid = parts[4];
                 if (method == http::verb::get) {
                     grpc::ClientContext ctx;
-                    owt::conference_agent::ParticipantsReply rep;
-                    auto st = stub->GetParticipants(&ctx, owt::Empty{}, &rep);
+                    framedag::conference_agent::ParticipantsReply rep;
+                    auto st = stub->GetParticipants(&ctx, framedag::Empty{}, &rep);
                     if (!st.ok()) {
                         return jsonResponse(req, http::status::internal_server_error,
                                             json{{"error", st.error_message()}}, ver);
@@ -1520,10 +1520,10 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 }
                 if (method == http::verb::patch) {
                     grpc::ClientContext ctx;
-                    owt::conference_agent::UpdateParticipantRequest greq;
+                    framedag::conference_agent::UpdateParticipantRequest greq;
                     greq.set_participantid(pid);
                     greq.set_jsonpatch(req.body());
-                    owt::conference_agent::Participant rep;
+                    framedag::conference_agent::Participant rep;
                     auto st = stub->ControlParticipant(&ctx, greq, &rep);
                     if (!st.ok()) {
                         return jsonResponse(
@@ -1539,9 +1539,9 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 }
                 if (method == http::verb::delete_) {
                     grpc::ClientContext ctx;
-                    owt::IdRequest greq;
+                    framedag::IdRequest greq;
                     greq.set_id(pid);
-                    owt::conference_agent::Participant rep;
+                    framedag::conference_agent::Participant rep;
                     auto st = stub->DropParticipant(&ctx, greq, &rep);
                     if (!st.ok()) {
                         return jsonResponse(
@@ -1569,8 +1569,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
 
             if (parts.size() == 4 && method == http::verb::get) {
                 grpc::ClientContext ctx;
-                owt::conference_agent::StreamsReply rep;
-                auto st = stub->GetStreams(&ctx, owt::Empty{}, &rep);
+                framedag::conference_agent::StreamsReply rep;
+                auto st = stub->GetStreams(&ctx, framedag::Empty{}, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
@@ -1586,9 +1586,9 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 const std::string& sid = parts[4];
                 if (method == http::verb::get) {
                     grpc::ClientContext ctx;
-                    owt::IdRequest greq;
+                    framedag::IdRequest greq;
                     greq.set_id(sid);
-                    owt::conference_agent::Stream rep;
+                    framedag::conference_agent::Stream rep;
                     auto st = stub->GetStreamInfo(&ctx, greq, &rep);
                     if (!st.ok()) {
                         return jsonResponse(
@@ -1603,7 +1603,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 if (method == http::verb::patch) {
                     auto ops = json::parse(req.body(), nullptr, false);
                     grpc::ClientContext ctx;
-                    owt::conference_agent::ManageControlRequest greq;
+                    framedag::conference_agent::ManageControlRequest greq;
                     greq.set_id(sid);
                     if (!ops.is_discarded() && ops.is_array()) {
                         for (const auto& op : ops) {
@@ -1612,7 +1612,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     } else {
                         greq.add_commands(req.body());
                     }
-                    owt::conference_agent::Stream rep;
+                    framedag::conference_agent::Stream rep;
                     auto st = stub->ControlStream(&ctx, greq, &rep);
                     if (!st.ok()) {
                         return jsonResponse(
@@ -1626,9 +1626,9 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 }
                 if (method == http::verb::delete_) {
                     grpc::ClientContext ctx;
-                    owt::IdRequest greq;
+                    framedag::IdRequest greq;
                     greq.set_id(sid);
-                    owt::SimpleReply rep;
+                    framedag::SimpleReply rep;
                     auto st = stub->DeleteStream(&ctx, greq, &rep);
                     if (!st.ok()) {
                         return jsonResponse(req, http::status::internal_server_error,
@@ -1653,9 +1653,9 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
 
             if (parts.size() == 4 && method == http::verb::get) {
                 grpc::ClientContext ctx;
-                owt::conference_agent::TypeRequest greq;
+                framedag::conference_agent::TypeRequest greq;
                 greq.set_type(subType);
-                owt::conference_agent::SubscriptionsReply rep;
+                framedag::conference_agent::SubscriptionsReply rep;
                 auto st = stub->GetSubscriptions(&ctx, greq, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
@@ -1677,7 +1677,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     return jsonResponse(req, http::status::bad_request, json{{"error", "Invalid JSON"}}, ver);
                 }
                 grpc::ClientContext ctx;
-                owt::conference_agent::ServerSubRequest greq;
+                framedag::conference_agent::ServerSubRequest greq;
                 greq.set_roomid(roomId);
                 auto* info = greq.mutable_subinfo();
                 info->set_type(subType);
@@ -1701,7 +1701,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 } else if (body.contains("protocol") && body["protocol"].is_string()) {
                     info->mutable_connection()->set_protocol(body["protocol"].get<std::string>());
                 }
-                owt::conference_agent::Subscription rep;
+                framedag::conference_agent::Subscription rep;
                 auto st = stub->AddServerSideSubscription(&ctx, greq, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
@@ -1715,10 +1715,10 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             }
             if (parts.size() == 5 && method == http::verb::delete_) {
                 grpc::ClientContext ctx;
-                owt::conference_agent::TypeRequest greq;
+                framedag::conference_agent::TypeRequest greq;
                 greq.set_type(subType);
                 greq.set_id(parts[4]);
-                owt::conference_agent::JoinReply rep;
+                framedag::conference_agent::JoinReply rep;
                 auto st = stub->DeleteSubscription(&ctx, greq, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
@@ -1740,7 +1740,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 return jsonResponse(req, http::status::bad_request, json{{"error", "url required"}}, ver);
             }
             grpc::ClientContext ctx;
-            owt::conference_agent::StreamingInRequest greq;
+            framedag::conference_agent::StreamingInRequest greq;
             greq.set_roomid(roomId);
             greq.mutable_pubinfo()->set_type("streaming");
             greq.mutable_pubinfo()->mutable_connection()->set_url(body["url"].get<std::string>());
@@ -1750,7 +1750,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             }
             greq.mutable_pubinfo()->mutable_media()->mutable_audio()->set_codec("opus_48000_2");
             greq.mutable_pubinfo()->mutable_media()->mutable_video()->set_codec("h264");
-            owt::conference_agent::Stream rep;
+            framedag::conference_agent::Stream rep;
             auto st = conferenceStub(ep)->AddStreamingIn(&ctx, greq, &rep);
             if (!st.ok()) {
                 return jsonResponse(req, http::status::internal_server_error,
@@ -1769,8 +1769,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             auto stub = conferenceStub(ep);
             if (parts.size() == 4 && method == http::verb::get) {
                 grpc::ClientContext ctx;
-                owt::conference_agent::SipCallsReply rep;
-                auto st = stub->GetSipCalls(&ctx, owt::Empty{}, &rep);
+                framedag::conference_agent::SipCallsReply rep;
+                auto st = stub->GetSipCalls(&ctx, framedag::Empty{}, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
@@ -1787,11 +1787,11 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     return jsonResponse(req, http::status::bad_request, json{{"error", "peer required"}}, ver);
                 }
                 grpc::ClientContext ctx;
-                owt::conference_agent::MakeSipCallRequest greq;
+                framedag::conference_agent::MakeSipCallRequest greq;
                 greq.set_peer(body["peer"].get<std::string>());
                 greq.mutable_mediain()->set_audio(true);
                 greq.mutable_mediain()->set_video(true);
-                owt::conference_agent::SipCall rep;
+                framedag::conference_agent::SipCall rep;
                 auto st = stub->makeSipCall(&ctx, greq, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
@@ -1802,9 +1802,9 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             }
             if (parts.size() == 5 && method == http::verb::delete_) {
                 grpc::ClientContext ctx;
-                owt::IdRequest greq;
+                framedag::IdRequest greq;
                 greq.set_id(parts[4]);
-                owt::SimpleReply rep;
+                framedag::SimpleReply rep;
                 auto st = stub->endSipCall(&ctx, greq, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
@@ -1824,8 +1824,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             auto stub = conferenceStub(ep);
             if (parts.size() == 4 && method == http::verb::get) {
                 grpc::ClientContext ctx;
-                owt::conference_agent::CascadesReply rep;
-                auto st = stub->GetCascades(&ctx, owt::Empty{}, &rep);
+                framedag::conference_agent::CascadesReply rep;
+                auto st = stub->GetCascades(&ctx, framedag::Empty{}, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
@@ -1846,13 +1846,13 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     return jsonResponse(req, http::status::bad_request, json{{"error", "Invalid JSON"}}, ver);
                 }
                 grpc::ClientContext ctx;
-                owt::conference_agent::CascadeRequest greq;
+                framedag::conference_agent::CascadeRequest greq;
                 greq.set_remoteconferenceaddress(body.value("remoteConferenceAddress", ""));
                 greq.set_remoteroomid(body.value("remoteRoomId", roomId));
                 greq.set_remotestreamid(body.value("remoteStreamId", ""));
                 greq.set_usetls(body.value("useTls", false));
                 greq.set_tlscafile(body.value("tlsCaFile", ""));
-                owt::conference_agent::CascadeInfo rep;
+                framedag::conference_agent::CascadeInfo rep;
                 auto st = stub->StartCascade(&ctx, greq, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
@@ -1867,9 +1867,9 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             }
             if (parts.size() == 5 && method == http::verb::delete_) {
                 grpc::ClientContext ctx;
-                owt::IdRequest greq;
+                framedag::IdRequest greq;
                 greq.set_id(parts[4]);
-                owt::SimpleReply rep;
+                framedag::SimpleReply rep;
                 auto st = stub->StopCascade(&ctx, greq, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
@@ -1883,4 +1883,4 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
     return jsonResponse(req, http::status::not_found, json{{"error", "not found"}}, ver);
 }
 
-} // namespace owt_mgmt
+} // namespace framedag_mgmt

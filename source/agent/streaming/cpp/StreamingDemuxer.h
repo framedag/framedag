@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_STREAMING_DEMUXER_H_
-#define OWT_STREAMING_DEMUXER_H_
+#ifndef FRAMEDAG_STREAMING_DEMUXER_H_
+#define FRAMEDAG_STREAMING_DEMUXER_H_
 
 #include <atomic>
 #include <cstdint>
@@ -18,9 +18,9 @@ extern "C" {
 #include <libavformat/avformat.h>
 }
 
-namespace owt_streaming {
+namespace framedag_streaming {
 
-class StreamingDemuxer final : public owt_base::FrameSource {
+class StreamingDemuxer final : public framedag_base::FrameSource {
     DECLARE_LOGGER();
 
 public:
@@ -64,8 +64,8 @@ private:
     bool m_seenVideoKeyframe = false;
     int m_videoStreamIdx = -1;
     int m_audioStreamIdx = -1;
-    owt_base::FrameFormat m_videoFormat = owt_base::FRAME_FORMAT_UNKNOWN;
-    owt_base::FrameFormat m_audioFormat = owt_base::FRAME_FORMAT_UNKNOWN;
+    framedag_base::FrameFormat m_videoFormat = framedag_base::FRAME_FORMAT_UNKNOWN;
+    framedag_base::FrameFormat m_audioFormat = framedag_base::FRAME_FORMAT_UNKNOWN;
     std::string m_videoCodecName;
     std::string m_audioCodecName;
     int m_width = 0;
@@ -78,6 +78,6 @@ private:
     std::jthread m_thread;
 };
 
-} // namespace owt_streaming
+} // namespace framedag_streaming
 
-#endif // OWT_STREAMING_DEMUXER_H_
+#endif // FRAMEDAG_STREAMING_DEMUXER_H_

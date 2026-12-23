@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -52,7 +52,7 @@ void printUsage(const char* prog)
 
 int main(int argc, char** argv)
 {
-    owt_sip::SipGatewayConfig cfg;
+    framedag_sip::SipGatewayConfig cfg;
     std::string clusterAddr;
     std::string workerId = "sip-1";
     uint16_t metricsPort = 0;
@@ -65,11 +65,11 @@ int main(int argc, char** argv)
         } else if (arg == "--ip" && i + 1 < argc) {
             cfg.grpcIp = argv[++i];
         } else if ((arg == "--port" || arg == "--grpc-port") && i + 1 < argc) {
-            cfg.grpcPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.grpcPort);
+            cfg.grpcPort = framedag_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.grpcPort);
         } else if (arg == "--sip-ip" && i + 1 < argc) {
             cfg.sipIp = argv[++i];
         } else if (arg == "--sip-port" && i + 1 < argc) {
-            cfg.sipPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.sipPort);
+            cfg.sipPort = framedag_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.sipPort);
         } else if (arg == "--internal-ip" && i + 1 < argc) {
             cfg.internalIp = argv[++i];
         } else if (arg == "--tls-cert" && i + 1 < argc) {
@@ -83,7 +83,7 @@ int main(int argc, char** argv)
         } else if (arg == "--worker-id" && i + 1 < argc) {
             workerId = argv[++i];
         } else if (arg == "--metrics-port" && i + 1 < argc) {
-            metricsPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
+            metricsPort = framedag_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
         } else {
             std::cerr << "Unknown option: " << arg << "\n";
             printUsage(argv[0]);
@@ -95,7 +95,7 @@ int main(int argc, char** argv)
     std::signal(SIGTERM, handleSignal);
 
     const std::string serverAddress = cfg.grpcIp + ":" + std::to_string(cfg.grpcPort);
-    owt_sip::SipGatewayService service(cfg);
+    framedag_sip::SipGatewayService service(cfg);
     if (!service.start()) {
         std::cerr << "Failed to start SIP Gateway UDP listener\n";
         return 1;
@@ -112,25 +112,25 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    std::unique_ptr<owt_base::MetricsHttpServer> metricsServer;
+    std::unique_ptr<framedag_base::MetricsHttpServer> metricsServer;
     if (metricsPort > 0) {
-        metricsServer = std::make_unique<owt_base::MetricsHttpServer>(cfg.grpcIp, metricsPort);
+        metricsServer = std::make_unique<framedag_base::MetricsHttpServer>(cfg.grpcIp, metricsPort);
         metricsServer->start();
     }
 
-    std::unique_ptr<owt_cluster::ClusterWorkerClient> workerClient;
+    std::unique_ptr<framedag_cluster::ClusterWorkerClient> workerClient;
     if (!clusterAddr.empty()) {
-        owt_cluster::ClusterWorkerClient::Config wc;
+        framedag_cluster::ClusterWorkerClient::Config wc;
         wc.clusterManagerAddress = clusterAddr;
         wc.workerId = workerId;
         wc.purpose = "sip";
         wc.ip = cfg.grpcIp;
         wc.grpcPort = cfg.grpcPort;
-        workerClient = std::make_unique<owt_cluster::ClusterWorkerClient>(std::move(wc));
+        workerClient = std::make_unique<framedag_cluster::ClusterWorkerClient>(std::move(wc));
         workerClient->start();
     }
 
-    std::cout << "owt_sip_gateway listening on " << serverAddress
+    std::cout << "framedag_sip_gateway listening on " << serverAddress
               << " (SIP UDP " << cfg.sipIp << ":" << service.sipListeningPort() << ")" << '\n';
     while (!g_stopRequested.load(std::memory_order_acquire)) {
         std::this_thread::sleep_for(100ms);

@@ -71,7 +71,7 @@ private:
         DecoderInfo GetDecoderInfo() const override
         {
             DecoderInfo info;
-            info.implementation_name = "OwtAdapterDecoder";
+            info.implementation_name = "FrameDAGAdapterDecoder";
             info.is_hardware_accelerated = false;
             return info;
         }
@@ -96,7 +96,7 @@ private:
     }
 
     RtcAdapter::Config m_config;
-    owt_base::FrameFormat m_format = owt_base::FRAME_FORMAT_UNKNOWN;
+    framedag_base::FrameFormat m_format = framedag_base::FRAME_FORMAT_UNKNOWN;
     uint16_t m_width = 0;
     uint16_t m_height = 0;
 

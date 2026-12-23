@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_CLUSTER_MANAGER_SERVICE_H_
-#define OWT_CLUSTER_MANAGER_SERVICE_H_
+#ifndef FRAMEDAG_CLUSTER_MANAGER_SERVICE_H_
+#define FRAMEDAG_CLUSTER_MANAGER_SERVICE_H_
 
 #include <atomic>
 #include <condition_variable>
@@ -19,9 +19,9 @@
 #include "ClusterScheduler.h"
 #include "cluster_manager.grpc.pb.h"
 
-namespace owt_cluster {
+namespace framedag_cluster {
 
-class ClusterManagerService final : public owt::cluster_manager::ClusterManager::Service {
+class ClusterManagerService final : public framedag::cluster_manager::ClusterManager::Service {
     DECLARE_LOGGER();
 
 public:
@@ -35,46 +35,46 @@ public:
 
     void shutdown();
 
-    // All 13 RPCs from owt.cluster_manager.ClusterManager
+    // All 13 RPCs from framedag.cluster_manager.ClusterManager
     grpc::Status Join(grpc::ServerContext* context,
-                      const owt::cluster_manager::JoinInfo* request,
-                      owt::cluster_manager::JoinReply* response) override;
+                      const framedag::cluster_manager::JoinInfo* request,
+                      framedag::cluster_manager::JoinReply* response) override;
     grpc::Status Quit(grpc::ServerContext* context,
-                      const owt::cluster_manager::TaskRequest* request,
-                      owt::SimpleReply* response) override;
+                      const framedag::cluster_manager::TaskRequest* request,
+                      framedag::SimpleReply* response) override;
     grpc::Status KeepAlive(grpc::ServerContext* context,
-                           const owt::cluster_manager::TaskRequest* request,
-                           owt::SimpleReply* response) override;
+                           const framedag::cluster_manager::TaskRequest* request,
+                           framedag::SimpleReply* response) override;
     grpc::Status ReportLoad(grpc::ServerContext* context,
-                            const owt::cluster_manager::ReportRequest* request,
-                            owt::SimpleReply* response) override;
+                            const framedag::cluster_manager::ReportRequest* request,
+                            framedag::SimpleReply* response) override;
     grpc::Status ReportState(grpc::ServerContext* context,
-                             const owt::cluster_manager::ReportRequest* request,
-                             owt::SimpleReply* response) override;
+                             const framedag::cluster_manager::ReportRequest* request,
+                             framedag::SimpleReply* response) override;
     grpc::Status PickUpTasks(grpc::ServerContext* context,
-                             const owt::cluster_manager::TaskRequest* request,
-                             owt::SimpleReply* response) override;
+                             const framedag::cluster_manager::TaskRequest* request,
+                             framedag::SimpleReply* response) override;
     grpc::Status LayDownTask(grpc::ServerContext* context,
-                             const owt::cluster_manager::TaskRequest* request,
-                             owt::SimpleReply* response) override;
+                             const framedag::cluster_manager::TaskRequest* request,
+                             framedag::SimpleReply* response) override;
     grpc::Status Schedule(grpc::ServerContext* context,
-                          const owt::cluster_manager::ScheduleRequest* request,
-                          owt::cluster_manager::JoinInfo* response) override;
+                          const framedag::cluster_manager::ScheduleRequest* request,
+                          framedag::cluster_manager::JoinInfo* response) override;
     grpc::Status Unschedule(grpc::ServerContext* context,
-                            const owt::cluster_manager::TaskRequest* request,
-                            owt::SimpleReply* response) override;
+                            const framedag::cluster_manager::TaskRequest* request,
+                            framedag::SimpleReply* response) override;
     grpc::Status GetWorkerAttr(grpc::ServerContext* context,
-                               const owt::cluster_manager::TaskRequest* request,
-                               owt::cluster_manager::JoinInfo* response) override;
+                               const framedag::cluster_manager::TaskRequest* request,
+                               framedag::cluster_manager::JoinInfo* response) override;
     grpc::Status GetWorkers(grpc::ServerContext* context,
-                            const owt::cluster_manager::TaskRequest* request,
-                            owt::cluster_manager::ListReply* response) override;
+                            const framedag::cluster_manager::TaskRequest* request,
+                            framedag::cluster_manager::ListReply* response) override;
     grpc::Status GetTasks(grpc::ServerContext* context,
-                          const owt::cluster_manager::TaskRequest* request,
-                          owt::cluster_manager::ListReply* response) override;
+                          const framedag::cluster_manager::TaskRequest* request,
+                          framedag::cluster_manager::ListReply* response) override;
     grpc::Status GetScheduled(grpc::ServerContext* context,
-                              const owt::cluster_manager::TaskRequest* request,
-                              owt::SimpleReply* response) override;
+                              const framedag::cluster_manager::TaskRequest* request,
+                              framedag::SimpleReply* response) override;
 
 private:
     void watchdogLoop();
@@ -87,6 +87,6 @@ private:
     std::jthread m_watchdogThread;
 };
 
-} // namespace owt_cluster
+} // namespace framedag_cluster
 
-#endif // OWT_CLUSTER_MANAGER_SERVICE_H_
+#endif // FRAMEDAG_CLUSTER_MANAGER_SERVICE_H_

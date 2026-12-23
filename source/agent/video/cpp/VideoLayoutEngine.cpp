@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -10,7 +10,7 @@
 #include <ranges>
 #include <string_view>
 
-namespace owt_video {
+namespace framedag_video {
 
 FitPolicy parseFitPolicy(std::string_view policy)
 {
@@ -239,7 +239,7 @@ std::vector<RegionSpec> VideoLayoutEngine::setLayout(const std::vector<RegionSpe
     return m_activeRegions;
 }
 
-RegionSpec VideoLayoutEngine::regionFromProto(const owt::Region& proto)
+RegionSpec VideoLayoutEngine::regionFromProto(const framedag::Region& proto)
 {
     RegionSpec r;
     r.id = proto.id();
@@ -262,7 +262,7 @@ RegionSpec VideoLayoutEngine::regionFromProto(const owt::Region& proto)
     return r;
 }
 
-RegionSpec VideoLayoutEngine::regionMapFromProto(const owt::RegionMap& proto)
+RegionSpec VideoLayoutEngine::regionMapFromProto(const framedag::RegionMap& proto)
 {
     RegionSpec r = regionFromProto(proto.region());
     if (proto.has_stream()) {
@@ -271,12 +271,12 @@ RegionSpec VideoLayoutEngine::regionMapFromProto(const owt::RegionMap& proto)
     return r;
 }
 
-owt::video_agent::VideoLayoutChangeData VideoLayoutEngine::toProto(
+framedag::video_agent::VideoLayoutChangeData VideoLayoutEngine::toProto(
     const std::string& owner,
     const std::string& label,
     const std::string& domain) const
 {
-    owt::video_agent::VideoLayoutChangeData out;
+    framedag::video_agent::VideoLayoutChangeData out;
     out.set_owner(owner);
     out.set_label(label);
     if (!domain.empty()) {
@@ -299,4 +299,4 @@ owt::video_agent::VideoLayoutChangeData VideoLayoutEngine::toProto(
     return out;
 }
 
-} // namespace owt_video
+} // namespace framedag_video

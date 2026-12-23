@@ -4,7 +4,7 @@ import type {
   AuthConfigResponse,
   AuthUser,
   CascadeInfo,
-  IOwtManagementClient,
+  IFrameDAGManagementClient,
   LoginResponse,
   Participant,
   RoomConfig,
@@ -22,16 +22,16 @@ function b64u(obj: unknown): string {
 function makeDemoJwt(roomId: string, user: string, role: string): string {
   const now = Math.floor(Date.now() / 1000)
   return [
-    b64u({ alg: 'EdDSA', typ: 'JWT', kid: 'owt-demo-0001' }),
+    b64u({ alg: 'EdDSA', typ: 'JWT', kid: 'framedag-demo-0001' }),
     b64u({
-      iss: 'owt-management-api',
+      iss: 'framedag-management-api',
       sub: user,
       jti: `tok_${Math.random().toString(16).slice(2, 10)}`,
       iat: now,
       nbf: now,
       exp: now + 600,
       video: { room: roomId, role, roomJoin: true, canPublish: true, canSubscribe: true },
-      owt: { host: '127.0.0.1:8080', secure: false },
+      framedag: { host: '127.0.0.1:8080', secure: false },
     }),
     'demo_ed25519_signature',
   ].join('.')
@@ -53,12 +53,12 @@ const DEMO_USER: AuthUser = {
   ],
 }
 
-export class MockOwtManagementClient implements IOwtManagementClient {
+export class MockFrameDAGManagementClient implements IFrameDAGManagementClient {
   private apiKeys: ApiKeyRecord[] = [
     {
       id: 'a1b2c3d4e5f6',
       name: 'demo-backend',
-      prefix: 'owt_sk_a1b2c3d4e5f6',
+      prefix: 'framedag_sk_a1b2c3d4e5f6',
       scopes: ['rooms:read', 'rooms:write', 'tokens:create'],
       expiresAt: 0,
       revokedAt: 0,
@@ -141,9 +141,9 @@ export class MockOwtManagementClient implements IOwtManagementClient {
 
   async getAuthConfig(): Promise<AuthConfigResponse> {
     return {
-      issuer: 'owt-management-api',
+      issuer: 'framedag-management-api',
       localEnabled: true,
-      apiKeyPrefix: 'owt_sk_',
+      apiKeyPrefix: 'framedag_sk_',
       jwksUri: '/.well-known/jwks.json',
       oidc: { enabled: false },
     }
@@ -169,23 +169,23 @@ export class MockOwtManagementClient implements IOwtManagementClient {
 
   async getMetrics(): Promise<string> {
     return [
-      '# HELP owt_mgmt_http_requests_total Total HTTP requests handled by owt_management_api',
-      '# TYPE owt_mgmt_http_requests_total counter',
-      'owt_mgmt_http_requests_total 128',
-      '# HELP owt_mgmt_rooms_created_total Total rooms created',
-      '# TYPE owt_mgmt_rooms_created_total counter',
-      `owt_mgmt_rooms_created_total ${this.rooms.length}`,
-      '# HELP owt_mgmt_tokens_issued_total Total room access tokens issued',
-      '# TYPE owt_mgmt_tokens_issued_total counter',
-      `owt_mgmt_tokens_issued_total ${this.issuedCount}`,
+      '# HELP framedag_mgmt_http_requests_total Total HTTP requests handled by framedag_management_api',
+      '# TYPE framedag_mgmt_http_requests_total counter',
+      'framedag_mgmt_http_requests_total 128',
+      '# HELP framedag_mgmt_rooms_created_total Total rooms created',
+      '# TYPE framedag_mgmt_rooms_created_total counter',
+      `framedag_mgmt_rooms_created_total ${this.rooms.length}`,
+      '# HELP framedag_mgmt_tokens_issued_total Total room access tokens issued',
+      '# TYPE framedag_mgmt_tokens_issued_total counter',
+      `framedag_mgmt_tokens_issued_total ${this.issuedCount}`,
     ].join('\n')
   }
 
   async getPortalMetrics(): Promise<string> {
     return [
-      '# HELP owt_portal_ws_connections_active Active WebSocket connections',
-      '# TYPE owt_portal_ws_connections_active gauge',
-      'owt_portal_ws_connections_active 4',
+      '# HELP framedag_portal_ws_connections_active Active WebSocket connections',
+      '# TYPE framedag_portal_ws_connections_active gauge',
+      'framedag_portal_ws_connections_active 4',
     ].join('\n')
   }
 
@@ -199,7 +199,7 @@ export class MockOwtManagementClient implements IOwtManagementClient {
     expiresInSec?: number
   }): Promise<ApiKeyRecord> {
     const id = Math.random().toString(16).slice(2, 14)
-    const prefix = `owt_sk_${id}`
+    const prefix = `framedag_sk_${id}`
     const fullKey = `${prefix}.demo_secret_${Math.random().toString(36).slice(2, 18)}`
     const rec: ApiKeyRecord = {
       id,

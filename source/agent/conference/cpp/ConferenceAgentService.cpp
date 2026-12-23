@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -9,9 +9,9 @@
 
 #include <nlohmann/json.hpp>
 
-namespace owt_conference {
+namespace framedag_conference {
 
-DEFINE_LOGGER(ConferenceAgentService, "owt.ConferenceAgentService");
+DEFINE_LOGGER(ConferenceAgentService, "framedag.ConferenceAgentService");
 
 using namespace std::chrono_literals;
 
@@ -19,9 +19,9 @@ namespace {
 
 using json = nlohmann::json;
 
-owt::conference_agent::Permission defaultPermission()
+framedag::conference_agent::Permission defaultPermission()
 {
-    owt::conference_agent::Permission p;
+    framedag::conference_agent::Permission p;
     p.mutable_publish()->set_audio(true);
     p.mutable_publish()->set_video(true);
     p.mutable_subscribe()->set_audio(true);
@@ -29,7 +29,7 @@ owt::conference_agent::Permission defaultPermission()
     return p;
 }
 
-std::string participantToJson(const owt::conference_agent::Participant& p)
+std::string participantToJson(const framedag::conference_agent::Participant& p)
 {
     json j = {
         {"id", p.id()},
@@ -47,7 +47,7 @@ std::string participantToJson(const owt::conference_agent::Participant& p)
     return j.dump();
 }
 
-std::string streamToJson(const owt::conference_agent::Stream& s)
+std::string streamToJson(const framedag::conference_agent::Stream& s)
 {
     json tracks = json::array();
     for (const auto& t : s.media().tracks()) {
@@ -81,10 +81,10 @@ std::string streamToJson(const owt::conference_agent::Stream& s)
     return j.dump();
 }
 
-owt::webrtc_agent::SignalingMessage convertSignaling(
-    const owt::conference_agent::SignalingMessage& in)
+framedag::webrtc_agent::SignalingMessage convertSignaling(
+    const framedag::conference_agent::SignalingMessage& in)
 {
-    owt::webrtc_agent::SignalingMessage out;
+    framedag::webrtc_agent::SignalingMessage out;
     out.set_type(in.type());
     if (in.has_sdp()) {
         out.set_sdp(in.sdp());
@@ -107,7 +107,7 @@ owt::webrtc_agent::SignalingMessage convertSignaling(
     return out;
 }
 
-std::string signalingToJson(const owt::webrtc_agent::SignalingMessage& sig)
+std::string signalingToJson(const framedag::webrtc_agent::SignalingMessage& sig)
 {
     json j = {{"type", sig.type()}};
     if (sig.has_sdp()) {
@@ -126,7 +126,7 @@ std::string signalingToJson(const owt::webrtc_agent::SignalingMessage& sig)
     return j.dump();
 }
 
-bool hasAudioTrack(const owt::conference_agent::Stream& s)
+bool hasAudioTrack(const framedag::conference_agent::Stream& s)
 {
     for (const auto& t : s.media().tracks()) {
         if (t.type() == "audio") {
@@ -136,7 +136,7 @@ bool hasAudioTrack(const owt::conference_agent::Stream& s)
     return false;
 }
 
-bool hasVideoTrack(const owt::conference_agent::Stream& s)
+bool hasVideoTrack(const framedag::conference_agent::Stream& s)
 {
     for (const auto& t : s.media().tracks()) {
         if (t.type() == "video") {
@@ -146,7 +146,7 @@ bool hasVideoTrack(const owt::conference_agent::Stream& s)
     return false;
 }
 
-std::string firstCodec(const owt::conference_agent::Stream& s, const std::string& type)
+std::string firstCodec(const framedag::conference_agent::Stream& s, const std::string& type)
 {
     for (const auto& t : s.media().tracks()) {
         if (t.type() == type && t.has_format() && !t.format().codec().empty()) {
@@ -202,7 +202,7 @@ void ConferenceAgentService::shutdown()
 
 void ConferenceAgentService::sendNotificationTo(
     const std::string& targetId,
-    const owt::conference_agent::SignalingNotification& notif)
+    const framedag::conference_agent::SignalingNotification& notif)
 {
     std::scoped_lock lock(m_notifyMutex);
     for (auto& q : m_listeners) {
@@ -217,7 +217,7 @@ void ConferenceAgentService::sendNotificationTo(
 }
 
 void ConferenceAgentService::broadcastNotification(
-    const owt::conference_agent::SignalingNotification& notif,
+    const framedag::conference_agent::SignalingNotification& notif,
     const std::string& excludeId)
 {
     std::scoped_lock lock(m_notifyMutex);
@@ -234,10 +234,10 @@ void ConferenceAgentService::broadcastNotification(
 }
 
 void ConferenceAgentService::handleMediaProgress(const std::string& /*endpoint*/,
-                                                 const owt::ProgressNotification& notif)
+                                                 const framedag::ProgressNotification& notif)
 {
     if (notif.name() == "onTransportProgress") {
-        owt::webrtc_agent::TransportProgressData data;
+        framedag::webrtc_agent::TransportProgressData data;
         if (!notif.data().UnpackTo(&data)) {
             return;
         }
@@ -251,7 +251,7 @@ void ConferenceAgentService::handleMediaProgress(const std::string& /*endpoint*/
                 participantId = it->second;
             }
         }
-        owt::conference_agent::SignalingNotification sigNotif;
+        framedag::conference_agent::SignalingNotification sigNotif;
         sigNotif.set_id(participantId);
         sigNotif.set_name("soac");
         sigNotif.set_from(data.transportid());
@@ -266,11 +266,11 @@ void ConferenceAgentService::handleMediaProgress(const std::string& /*endpoint*/
             broadcastNotification(sigNotif);
         }
     } else if (notif.name() == "onAudioActiveness") {
-        owt::audio_agent::AudioActivenessData data;
+        framedag::audio_agent::AudioActivenessData data;
         if (!notif.data().UnpackTo(&data)) {
             return;
         }
-        owt::conference_agent::SignalingNotification sigNotif;
+        framedag::conference_agent::SignalingNotification sigNotif;
         sigNotif.set_name("stream");
         sigNotif.set_room(m_roomId);
         sigNotif.set_data(json{
@@ -280,11 +280,11 @@ void ConferenceAgentService::handleMediaProgress(const std::string& /*endpoint*/
         }.dump());
         broadcastNotification(sigNotif);
     } else if (notif.name() == "onVideoLayoutChange") {
-        owt::video_agent::VideoLayoutChangeData data;
+        framedag::video_agent::VideoLayoutChangeData data;
         if (!notif.data().UnpackTo(&data)) {
             return;
         }
-        owt::conference_agent::SignalingNotification sigNotif;
+        framedag::conference_agent::SignalingNotification sigNotif;
         sigNotif.set_name("stream");
         sigNotif.set_room(m_roomId);
         json regions = json::array();
@@ -338,7 +338,7 @@ void ConferenceAgentService::ensureRoomInitialized(const std::string& roomId)
                 m_bridge->audioGetInternalAddress(aEp, view.audioInternalIp, view.audioInternalPort, err);
                 m_bridge->startAudioListener(
                     aEp, m_config.workerId,
-                    [this](const std::string& ep, const owt::ProgressNotification& n) {
+                    [this](const std::string& ep, const framedag::ProgressNotification& n) {
                         handleMediaProgress(ep, n);
                     });
             }
@@ -350,7 +350,7 @@ void ConferenceAgentService::ensureRoomInitialized(const std::string& roomId)
                 m_bridge->videoGetInternalAddress(vEp, view.videoInternalIp, view.videoInternalPort, err);
                 m_bridge->startVideoListener(
                     vEp, m_config.workerId,
-                    [this](const std::string& ep, const owt::ProgressNotification& n) {
+                    [this](const std::string& ep, const framedag::ProgressNotification& n) {
                         handleMediaProgress(ep, n);
                     });
             }
@@ -385,8 +385,8 @@ void ConferenceAgentService::ensureRoomInitialized(const std::string& roomId)
 }
 
 grpc::Status ConferenceAgentService::Join(grpc::ServerContext* /*context*/,
-                                          const owt::conference_agent::JoinRequest* request,
-                                          owt::conference_agent::JoinReply* response)
+                                          const framedag::conference_agent::JoinRequest* request,
+                                          framedag::conference_agent::JoinReply* response)
 {
     const auto& pIn = request->participant();
     if (pIn.id().empty()) {
@@ -395,7 +395,7 @@ grpc::Status ConferenceAgentService::Join(grpc::ServerContext* /*context*/,
 
     ensureRoomInitialized(request->roomid());
 
-    owt::conference_agent::Participant p = pIn;
+    framedag::conference_agent::Participant p = pIn;
     if (!p.has_permission()) {
         *p.mutable_permission() = defaultPermission();
     }
@@ -421,7 +421,7 @@ grpc::Status ConferenceAgentService::Join(grpc::ServerContext* /*context*/,
         }
     }
 
-    owt::conference_agent::SignalingNotification notif;
+    framedag::conference_agent::SignalingNotification notif;
     notif.set_name("participant");
     notif.set_room(m_roomId);
     notif.set_data(json{
@@ -459,7 +459,7 @@ void ConferenceAgentService::cleanupStream(const std::string& streamId)
         m_bridge->webrtcUnpublish(entry.webrtcEndpoint, streamId);
     }
 
-    owt::conference_agent::SignalingNotification notif;
+    framedag::conference_agent::SignalingNotification notif;
     notif.set_name("stream");
     notif.set_room(m_roomId);
     notif.set_data(json{{"status", "remove"}, {"id", streamId}}.dump());
@@ -540,7 +540,7 @@ void ConferenceAgentService::cleanupParticipant(const std::string& participantId
     }
 
     if (existed) {
-        owt::conference_agent::SignalingNotification notif;
+        framedag::conference_agent::SignalingNotification notif;
         notif.set_name("participant");
         notif.set_room(m_roomId);
         notif.set_data(json{{"action", action}, {"data", participantId}}.dump());
@@ -549,8 +549,8 @@ void ConferenceAgentService::cleanupParticipant(const std::string& participantId
 }
 
 grpc::Status ConferenceAgentService::Leave(grpc::ServerContext* /*context*/,
-                                           const owt::IdRequest* request,
-                                           owt::SimpleReply* response)
+                                           const framedag::IdRequest* request,
+                                           framedag::SimpleReply* response)
 {
     cleanupParticipant(request->id(), "leave");
     response->set_message("ok");
@@ -558,8 +558,8 @@ grpc::Status ConferenceAgentService::Leave(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status ConferenceAgentService::Text(grpc::ServerContext* /*context*/,
-                                          const owt::conference_agent::TextRequest* request,
-                                          owt::SimpleReply* response)
+                                          const framedag::conference_agent::TextRequest* request,
+                                          framedag::SimpleReply* response)
 {
     {
         std::scoped_lock lock(m_mutex);
@@ -567,7 +567,7 @@ grpc::Status ConferenceAgentService::Text(grpc::ServerContext* /*context*/,
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "sender participant not found");
         }
     }
-    owt::conference_agent::SignalingNotification notif;
+    framedag::conference_agent::SignalingNotification notif;
     notif.set_name("text");
     notif.set_from(request->from());
     notif.set_room(m_roomId);
@@ -588,12 +588,12 @@ grpc::Status ConferenceAgentService::Text(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status ConferenceAgentService::Publish(grpc::ServerContext* /*context*/,
-                                             const owt::conference_agent::RoomPublish* request,
-                                             owt::SimpleReply* response)
+                                             const framedag::conference_agent::RoomPublish* request,
+                                             framedag::SimpleReply* response)
 {
     const std::string& pid = request->participantid();
     const std::string& streamId = request->streamid();
-    owt::conference_agent::Participant participant;
+    framedag::conference_agent::Participant participant;
     {
         std::scoped_lock lock(m_mutex);
         auto pit = m_participants.find(pid);
@@ -663,7 +663,7 @@ grpc::Status ConferenceAgentService::Publish(grpc::ServerContext* /*context*/,
         }
         m_bridge->startWebRtcListener(
             webrtcEndpoint, m_config.workerId,
-            [this](const std::string& ep, const owt::ProgressNotification& n) {
+            [this](const std::string& ep, const framedag::ProgressNotification& n) {
                 handleMediaProgress(ep, n);
             });
         if (!m_bridge->webrtcPublish(webrtcEndpoint, streamId, transportId, tracks, pid, err)) {
@@ -718,7 +718,7 @@ grpc::Status ConferenceAgentService::Publish(grpc::ServerContext* /*context*/,
         m_streams[streamId] = entry;
     }
 
-    owt::conference_agent::SignalingNotification notif;
+    framedag::conference_agent::SignalingNotification notif;
     notif.set_name("stream");
     notif.set_room(m_roomId);
     notif.set_data(json{
@@ -733,8 +733,8 @@ grpc::Status ConferenceAgentService::Publish(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status ConferenceAgentService::Unpublish(grpc::ServerContext* /*context*/,
-                                               const owt::conference_agent::EndRequest* request,
-                                               owt::SimpleReply* response)
+                                               const framedag::conference_agent::EndRequest* request,
+                                               framedag::SimpleReply* response)
 {
     cleanupStream(request->sessionid());
     response->set_message("ok");
@@ -742,14 +742,14 @@ grpc::Status ConferenceAgentService::Unpublish(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status ConferenceAgentService::Subscribe(grpc::ServerContext* /*context*/,
-                                               const owt::conference_agent::RoomSubscribe* request,
-                                               owt::SimpleReply* response)
+                                               const framedag::conference_agent::RoomSubscribe* request,
+                                               framedag::SimpleReply* response)
 {
     const std::string& pid = request->participantid();
     const std::string& subId = request->subscriptionid();
     const auto& subInfo = request->subinfo();
 
-    owt::conference_agent::Participant participant;
+    framedag::conference_agent::Participant participant;
     {
         std::scoped_lock lock(m_mutex);
         auto pit = m_participants.find(pid);
@@ -890,7 +890,7 @@ grpc::Status ConferenceAgentService::Subscribe(grpc::ServerContext* /*context*/,
         }
         m_bridge->startWebRtcListener(
             webrtcEndpoint, m_config.workerId,
-            [this](const std::string& ep, const owt::ProgressNotification& n) {
+            [this](const std::string& ep, const framedag::ProgressNotification& n) {
                 handleMediaProgress(ep, n);
             });
         std::vector<WebRtcTrackSpec> tracks;
@@ -921,8 +921,8 @@ grpc::Status ConferenceAgentService::Subscribe(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status ConferenceAgentService::Unsubscribe(grpc::ServerContext* /*context*/,
-                                                 const owt::conference_agent::EndRequest* request,
-                                                 owt::SimpleReply* response)
+                                                 const framedag::conference_agent::EndRequest* request,
+                                                 framedag::SimpleReply* response)
 {
     cleanupSubscription(request->sessionid());
     response->set_message("ok");
@@ -1090,11 +1090,11 @@ void ConferenceAgentService::removeStreamFromView(const std::string& streamId,
 
 grpc::Status ConferenceAgentService::StreamControl(
     grpc::ServerContext* /*context*/,
-    const owt::conference_agent::ControlRequest* request,
-    owt::SimpleReply* response)
+    const framedag::conference_agent::ControlRequest* request,
+    framedag::SimpleReply* response)
 {
     std::string webrtcEndpoint;
-    owt::conference_agent::Stream updated;
+    framedag::conference_agent::Stream updated;
     {
         std::scoped_lock lock(m_mutex);
         auto it = m_streams.find(request->sessionid());
@@ -1110,7 +1110,7 @@ grpc::Status ConferenceAgentService::StreamControl(
         m_bridge->webrtcSessionControl(webrtcEndpoint, request->sessionid(), "in",
                                        request->command(), {}, err);
     }
-    owt::conference_agent::SignalingNotification notif;
+    framedag::conference_agent::SignalingNotification notif;
     notif.set_name("stream");
     notif.set_room(m_roomId);
     notif.set_data(json{
@@ -1126,8 +1126,8 @@ grpc::Status ConferenceAgentService::StreamControl(
 
 grpc::Status ConferenceAgentService::SubscriptionControl(
     grpc::ServerContext* /*context*/,
-    const owt::conference_agent::ControlRequest* request,
-    owt::SimpleReply* response)
+    const framedag::conference_agent::ControlRequest* request,
+    framedag::SimpleReply* response)
 {
     std::string webrtcEndpoint;
     {
@@ -1203,8 +1203,8 @@ void ConferenceAgentService::destroyRoomState()
 }
 
 grpc::Status ConferenceAgentService::Destroy(grpc::ServerContext* /*context*/,
-                                             const owt::Empty* /*request*/,
-                                             owt::SimpleReply* response)
+                                             const framedag::Empty* /*request*/,
+                                             framedag::SimpleReply* response)
 {
     destroyRoomState();
     response->set_message("ok");
@@ -1215,8 +1215,8 @@ grpc::Status ConferenceAgentService::Destroy(grpc::ServerContext* /*context*/,
 
 grpc::Status ConferenceAgentService::GetParticipants(
     grpc::ServerContext* /*context*/,
-    const owt::Empty* /*request*/,
-    owt::conference_agent::ParticipantsReply* response)
+    const framedag::Empty* /*request*/,
+    framedag::conference_agent::ParticipantsReply* response)
 {
     std::scoped_lock lock(m_mutex);
     for (const auto& [id, p] : m_participants) {
@@ -1228,8 +1228,8 @@ grpc::Status ConferenceAgentService::GetParticipants(
 
 grpc::Status ConferenceAgentService::ControlParticipant(
     grpc::ServerContext* /*context*/,
-    const owt::conference_agent::UpdateParticipantRequest* request,
-    owt::conference_agent::Participant* response)
+    const framedag::conference_agent::UpdateParticipantRequest* request,
+    framedag::conference_agent::Participant* response)
 {
     std::scoped_lock lock(m_mutex);
     auto it = m_participants.find(request->participantid());
@@ -1265,8 +1265,8 @@ grpc::Status ConferenceAgentService::ControlParticipant(
 
 grpc::Status ConferenceAgentService::DropParticipant(
     grpc::ServerContext* /*context*/,
-    const owt::IdRequest* request,
-    owt::conference_agent::Participant* response)
+    const framedag::IdRequest* request,
+    framedag::conference_agent::Participant* response)
 {
     {
         std::scoped_lock lock(m_mutex);
@@ -1282,8 +1282,8 @@ grpc::Status ConferenceAgentService::DropParticipant(
 
 grpc::Status ConferenceAgentService::GetStreams(
     grpc::ServerContext* /*context*/,
-    const owt::Empty* /*request*/,
-    owt::conference_agent::StreamsReply* response)
+    const framedag::Empty* /*request*/,
+    framedag::conference_agent::StreamsReply* response)
 {
     std::scoped_lock lock(m_mutex);
     for (const auto& [id, s] : m_streams) {
@@ -1295,8 +1295,8 @@ grpc::Status ConferenceAgentService::GetStreams(
 
 grpc::Status ConferenceAgentService::GetStreamInfo(
     grpc::ServerContext* /*context*/,
-    const owt::IdRequest* request,
-    owt::conference_agent::Stream* response)
+    const framedag::IdRequest* request,
+    framedag::conference_agent::Stream* response)
 {
     std::scoped_lock lock(m_mutex);
     auto it = m_streams.find(request->id());
@@ -1309,8 +1309,8 @@ grpc::Status ConferenceAgentService::GetStreamInfo(
 
 grpc::Status ConferenceAgentService::ControlStream(
     grpc::ServerContext* /*context*/,
-    const owt::conference_agent::ManageControlRequest* request,
-    owt::conference_agent::Stream* response)
+    const framedag::conference_agent::ManageControlRequest* request,
+    framedag::conference_agent::Stream* response)
 {
     std::vector<std::pair<std::string, std::string>> viewAdds;
     std::vector<std::pair<std::string, std::string>> viewRemoves;
@@ -1355,8 +1355,8 @@ grpc::Status ConferenceAgentService::ControlStream(
 }
 
 grpc::Status ConferenceAgentService::DeleteStream(grpc::ServerContext* /*context*/,
-                                                  const owt::IdRequest* request,
-                                                  owt::SimpleReply* response)
+                                                  const framedag::IdRequest* request,
+                                                  framedag::SimpleReply* response)
 {
     cleanupStream(request->id());
     response->set_message("ok");
@@ -1365,8 +1365,8 @@ grpc::Status ConferenceAgentService::DeleteStream(grpc::ServerContext* /*context
 
 grpc::Status ConferenceAgentService::GetSubscriptions(
     grpc::ServerContext* /*context*/,
-    const owt::conference_agent::TypeRequest* /*request*/,
-    owt::conference_agent::SubscriptionsReply* response)
+    const framedag::conference_agent::TypeRequest* /*request*/,
+    framedag::conference_agent::SubscriptionsReply* response)
 {
     std::scoped_lock lock(m_mutex);
     for (const auto& [id, sub] : m_subscriptions) {
@@ -1378,8 +1378,8 @@ grpc::Status ConferenceAgentService::GetSubscriptions(
 
 grpc::Status ConferenceAgentService::GetSubscriptionInfo(
     grpc::ServerContext* /*context*/,
-    const owt::IdRequest* request,
-    owt::conference_agent::Subscription* response)
+    const framedag::IdRequest* request,
+    framedag::conference_agent::Subscription* response)
 {
     std::scoped_lock lock(m_mutex);
     auto it = m_subscriptions.find(request->id());
@@ -1392,8 +1392,8 @@ grpc::Status ConferenceAgentService::GetSubscriptionInfo(
 
 grpc::Status ConferenceAgentService::ControlSubscription(
     grpc::ServerContext* /*context*/,
-    const owt::conference_agent::ManageControlRequest* request,
-    owt::conference_agent::Subscription* response)
+    const framedag::conference_agent::ManageControlRequest* request,
+    framedag::conference_agent::Subscription* response)
 {
     std::scoped_lock lock(m_mutex);
     auto it = m_subscriptions.find(request->id());
@@ -1409,8 +1409,8 @@ grpc::Status ConferenceAgentService::ControlSubscription(
 
 grpc::Status ConferenceAgentService::DeleteSubscription(
     grpc::ServerContext* /*context*/,
-    const owt::conference_agent::TypeRequest* request,
-    owt::conference_agent::JoinReply* /*response*/)
+    const framedag::conference_agent::TypeRequest* request,
+    framedag::conference_agent::JoinReply* /*response*/)
 {
     if (request->has_id()) {
         std::string serverType;
@@ -1444,8 +1444,8 @@ grpc::Status ConferenceAgentService::DeleteSubscription(
 
 grpc::Status ConferenceAgentService::OnSessionSignaling(
     grpc::ServerContext* /*context*/,
-    const owt::conference_agent::SignalingRequest* request,
-    owt::SimpleReply* response)
+    const framedag::conference_agent::SignalingRequest* request,
+    framedag::SimpleReply* response)
 {
     std::string endpoint;
     {
@@ -1467,8 +1467,8 @@ grpc::Status ConferenceAgentService::OnSessionSignaling(
 
 grpc::Status ConferenceAgentService::ListenToNotifications(
     grpc::ServerContext* context,
-    const owt::IdRequest* request,
-    grpc::ServerWriter<owt::conference_agent::SignalingNotification>* writer)
+    const framedag::IdRequest* request,
+    grpc::ServerWriter<framedag::conference_agent::SignalingNotification>* writer)
 {
     auto q = std::make_shared<NotificationQueue>();
     q->listenerId = request->id().empty() ? "*" : request->id();
@@ -1481,7 +1481,7 @@ grpc::Status ConferenceAgentService::ListenToNotifications(
     }
 
     while (!context->IsCancelled()) {
-        owt::conference_agent::SignalingNotification notif;
+        framedag::conference_agent::SignalingNotification notif;
         bool hasItem = false;
         {
             std::unique_lock<std::mutex> qlock(q->mutex);
@@ -1575,8 +1575,8 @@ void ConferenceAgentService::registerExternalStreamForCascade(const std::string&
 
 grpc::Status ConferenceAgentService::AddStreamingIn(
     grpc::ServerContext* /*context*/,
-    const owt::conference_agent::StreamingInRequest* request,
-    owt::conference_agent::Stream* response)
+    const framedag::conference_agent::StreamingInRequest* request,
+    framedag::conference_agent::Stream* response)
 {
     ensureRoomInitialized(request->roomid());
     std::string endpoint, err;
@@ -1585,7 +1585,7 @@ grpc::Status ConferenceAgentService::AddStreamingIn(
     }
 
     const std::string streamId = "sin_" + std::to_string(m_extIdCounter.fetch_add(1));
-    owt::streaming_agent::StreamingInAgentRequest sreq;
+    framedag::streaming_agent::StreamingInAgentRequest sreq;
     sreq.set_id(streamId);
     sreq.set_url(request->pubinfo().connection().url());
     if (request->pubinfo().connection().has_transportprotocol()) {
@@ -1598,7 +1598,7 @@ grpc::Status ConferenceAgentService::AddStreamingIn(
         sreq.set_enablevideo(true);
     }
 
-    owt::streaming_agent::StreamingSessionInfo srep;
+    framedag::streaming_agent::StreamingSessionInfo srep;
     if (!m_bridge->startStreamingIn(endpoint, sreq, srep, err)) {
         return grpc::Status(grpc::StatusCode::INTERNAL, err);
     }
@@ -1632,7 +1632,7 @@ grpc::Status ConferenceAgentService::AddStreamingIn(
         roomId = m_roomId;
         m_streams[streamId] = entry;
     }
-    owt::conference_agent::SignalingNotification notif;
+    framedag::conference_agent::SignalingNotification notif;
     notif.set_name("stream");
     notif.set_room(roomId);
     notif.set_data(json{
@@ -1648,8 +1648,8 @@ grpc::Status ConferenceAgentService::AddStreamingIn(
 
 grpc::Status ConferenceAgentService::AddServerSideSubscription(
     grpc::ServerContext* /*context*/,
-    const owt::conference_agent::ServerSubRequest* request,
-    owt::conference_agent::Subscription* response)
+    const framedag::conference_agent::ServerSubRequest* request,
+    framedag::conference_agent::Subscription* response)
 {
     ensureRoomInitialized(request->roomid());
     const auto& info = request->subinfo();
@@ -1696,7 +1696,7 @@ grpc::Status ConferenceAgentService::AddServerSideSubscription(
         if (!m_bridge->resolveRecordingAgent(subId, endpoint, err)) {
             return grpc::Status(grpc::StatusCode::UNAVAILABLE, err);
         }
-        owt::recording_agent::StartRecordingRequest rreq;
+        framedag::recording_agent::StartRecordingRequest rreq;
         rreq.set_id(subId);
         if (info.has_connection()) {
             rreq.set_container(info.connection().container());
@@ -1714,7 +1714,7 @@ grpc::Status ConferenceAgentService::AddServerSideSubscription(
             s->set_ip(vIp);
             s->set_port(vPort);
         }
-        owt::recording_agent::RecordingInfo rrep;
+        framedag::recording_agent::RecordingInfo rrep;
         if (!m_bridge->startRecording(endpoint, rreq, rrep, err)) {
             return grpc::Status(grpc::StatusCode::INTERNAL, err);
         }
@@ -1723,7 +1723,7 @@ grpc::Status ConferenceAgentService::AddServerSideSubscription(
         if (!m_bridge->resolveStreamingAgent(subId, endpoint, err)) {
             return grpc::Status(grpc::StatusCode::UNAVAILABLE, err);
         }
-        owt::streaming_agent::StreamingOutRequest sreq;
+        framedag::streaming_agent::StreamingOutRequest sreq;
         sreq.set_id(subId);
         if (info.has_connection()) {
             sreq.set_url(info.connection().url());
@@ -1751,7 +1751,7 @@ grpc::Status ConferenceAgentService::AddServerSideSubscription(
             s->set_ip(vIp);
             s->set_port(vPort);
         }
-        owt::streaming_agent::StreamingSessionInfo srep;
+        framedag::streaming_agent::StreamingSessionInfo srep;
         if (!m_bridge->startStreamingOut(endpoint, sreq, srep, err)) {
             return grpc::Status(grpc::StatusCode::INTERNAL, err);
         }
@@ -1760,7 +1760,7 @@ grpc::Status ConferenceAgentService::AddServerSideSubscription(
         if (!m_bridge->resolveAnalyticsAgent(subId, endpoint, err)) {
             return grpc::Status(grpc::StatusCode::UNAVAILABLE, err);
         }
-        owt::analytics_agent::StartAnalysisRequest areq;
+        framedag::analytics_agent::StartAnalysisRequest areq;
         areq.set_id(subId);
         if (info.has_connection() && !info.connection().protocol().empty()) {
             areq.set_algorithm(info.connection().protocol());
@@ -1777,7 +1777,7 @@ grpc::Status ConferenceAgentService::AddServerSideSubscription(
             s->set_ip(vIp);
             s->set_port(vPort);
         }
-        owt::analytics_agent::AnalysisSessionInfo arep;
+        framedag::analytics_agent::AnalysisSessionInfo arep;
         if (!m_bridge->startAnalysis(endpoint, areq, arep, err)) {
             return grpc::Status(grpc::StatusCode::INTERNAL, err);
         }
@@ -1798,14 +1798,14 @@ grpc::Status ConferenceAgentService::AddServerSideSubscription(
 
 grpc::Status ConferenceAgentService::GetSipCalls(
     grpc::ServerContext* /*context*/,
-    const owt::Empty* /*request*/,
-    owt::conference_agent::SipCallsReply* response)
+    const framedag::Empty* /*request*/,
+    framedag::conference_agent::SipCallsReply* response)
 {
     std::string endpoint, err;
     if (!m_bridge->resolveSipGateway("list", endpoint, err)) {
         return grpc::Status::OK;
     }
-    owt::sip_gateway::SipCallList list;
+    framedag::sip_gateway::SipCallList list;
     if (m_bridge->sipListCalls(endpoint, list, err)) {
         for (const auto& c : list.calls()) {
             auto* out = response->add_result();
@@ -1820,14 +1820,14 @@ grpc::Status ConferenceAgentService::GetSipCalls(
 
 grpc::Status ConferenceAgentService::GetSipCall(
     grpc::ServerContext* /*context*/,
-    const owt::IdRequest* request,
-    owt::conference_agent::SipCall* response)
+    const framedag::IdRequest* request,
+    framedag::conference_agent::SipCall* response)
 {
     std::string endpoint, err;
     if (!m_bridge->resolveSipGateway(request->id(), endpoint, err)) {
         return grpc::Status(grpc::StatusCode::UNAVAILABLE, err);
     }
-    owt::sip_gateway::SipCallList list;
+    framedag::sip_gateway::SipCallList list;
     if (!m_bridge->sipListCalls(endpoint, list, err)) {
         return grpc::Status(grpc::StatusCode::INTERNAL, err);
     }
@@ -1845,15 +1845,15 @@ grpc::Status ConferenceAgentService::GetSipCall(
 
 grpc::Status ConferenceAgentService::makeSipCall(
     grpc::ServerContext* /*context*/,
-    const owt::conference_agent::MakeSipCallRequest* request,
-    owt::conference_agent::SipCall* response)
+    const framedag::conference_agent::MakeSipCallRequest* request,
+    framedag::conference_agent::SipCall* response)
 {
     std::string endpoint, err;
     if (!m_bridge->resolveSipGateway(request->id(), endpoint, err)) {
         return grpc::Status(grpc::StatusCode::UNAVAILABLE, err);
     }
 
-    owt::sip_gateway::SipMakeCallRequest sreq;
+    framedag::sip_gateway::SipMakeCallRequest sreq;
     const std::string callId = request->id().empty()
                                    ? ("sip_" + std::to_string(m_extIdCounter.fetch_add(1)))
                                    : request->id();
@@ -1883,7 +1883,7 @@ grpc::Status ConferenceAgentService::makeSipCall(
         }
     }
 
-    owt::sip_gateway::SipCallInfo srep;
+    framedag::sip_gateway::SipCallInfo srep;
     if (!m_bridge->sipMakeCall(endpoint, sreq, srep, err)) {
         return grpc::Status(grpc::StatusCode::INTERNAL, err);
     }
@@ -1907,16 +1907,16 @@ grpc::Status ConferenceAgentService::makeSipCall(
 }
 
 grpc::Status ConferenceAgentService::controlSipCall(
-    grpc::ServerContext*, const owt::conference_agent::ManageControlRequest*,
-    owt::conference_agent::SipCall*)
+    grpc::ServerContext*, const framedag::conference_agent::ManageControlRequest*,
+    framedag::conference_agent::SipCall*)
 {
     return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "Use external SipGateway RPCs for call control");
 }
 
 grpc::Status ConferenceAgentService::endSipCall(
     grpc::ServerContext* /*context*/,
-    const owt::IdRequest* request,
-    owt::SimpleReply* response)
+    const framedag::IdRequest* request,
+    framedag::SimpleReply* response)
 {
     std::string endpoint, err;
     {
@@ -1938,14 +1938,14 @@ grpc::Status ConferenceAgentService::endSipCall(
 }
 
 grpc::Status ConferenceAgentService::ValidateWebTransportToken(
-    grpc::ServerContext*, const owt::conference_agent::TokenInfo*,
-    owt::conference_agent::TokenInfo*)
+    grpc::ServerContext*, const framedag::conference_agent::TokenInfo*,
+    framedag::conference_agent::TokenInfo*)
 {
     return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "WebTransport excluded in current scope");
 }
 
 grpc::Status ConferenceAgentService::PostWebTransportTokenResult(
-    grpc::ServerContext*, const owt::conference_agent::TokenInfo*, owt::SimpleReply*)
+    grpc::ServerContext*, const framedag::conference_agent::TokenInfo*, framedag::SimpleReply*)
 {
     return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "WebTransport excluded in current scope");
 }
@@ -1954,8 +1954,8 @@ grpc::Status ConferenceAgentService::PostWebTransportTokenResult(
 
 grpc::Status ConferenceAgentService::GetStreamInternalAddress(
     grpc::ServerContext* /*context*/,
-    const owt::IdRequest* request,
-    owt::AddressReply* response)
+    const framedag::IdRequest* request,
+    framedag::AddressReply* response)
 {
     std::scoped_lock lock(m_mutex);
     std::string id, ip;
@@ -1971,8 +1971,8 @@ grpc::Status ConferenceAgentService::GetStreamInternalAddress(
 
 grpc::Status ConferenceAgentService::StartCascade(
     grpc::ServerContext* /*context*/,
-    const owt::conference_agent::CascadeRequest* request,
-    owt::conference_agent::CascadeInfo* response)
+    const framedag::conference_agent::CascadeRequest* request,
+    framedag::conference_agent::CascadeInfo* response)
 {
     if (request->remoteconferenceaddress().empty() || request->remotestreamid().empty()) {
         return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
@@ -1988,7 +1988,7 @@ grpc::Status ConferenceAgentService::StartCascade(
 
     std::string remoteIp, err;
     int32_t remotePort = 0;
-    owt::conference_agent::Stream remoteInfo;
+    framedag::conference_agent::Stream remoteInfo;
     if (!m_bridge->getRemoteStreamAddress(
             request->remoteconferenceaddress(), request->remotestreamid(),
             remoteIp, remotePort, &remoteInfo, err)) {
@@ -2039,7 +2039,7 @@ grpc::Status ConferenceAgentService::StartCascade(
         m_cascades[cascadeId] = cas;
     }
 
-    owt::conference_agent::SignalingNotification notif;
+    framedag::conference_agent::SignalingNotification notif;
     notif.set_name("stream");
     notif.set_room(roomId);
     notif.set_data(json{
@@ -2055,8 +2055,8 @@ grpc::Status ConferenceAgentService::StartCascade(
 
 grpc::Status ConferenceAgentService::StopCascade(
     grpc::ServerContext* /*context*/,
-    const owt::IdRequest* request,
-    owt::SimpleReply* response)
+    const framedag::IdRequest* request,
+    framedag::SimpleReply* response)
 {
     std::string localStreamId;
     std::string roomId;
@@ -2074,7 +2074,7 @@ grpc::Status ConferenceAgentService::StopCascade(
 
     m_cascadeBridge->stopPull(request->id());
 
-    owt::conference_agent::SignalingNotification notif;
+    framedag::conference_agent::SignalingNotification notif;
     notif.set_name("stream");
     notif.set_room(roomId);
     notif.set_data(json{
@@ -2089,8 +2089,8 @@ grpc::Status ConferenceAgentService::StopCascade(
 
 grpc::Status ConferenceAgentService::GetCascades(
     grpc::ServerContext* /*context*/,
-    const owt::Empty* /*request*/,
-    owt::conference_agent::CascadesReply* response)
+    const framedag::Empty* /*request*/,
+    framedag::conference_agent::CascadesReply* response)
 {
     std::scoped_lock lock(m_mutex);
     for (const auto& [id, cas] : m_cascades) {
@@ -2100,4 +2100,4 @@ grpc::Status ConferenceAgentService::GetCascades(
     return grpc::Status::OK;
 }
 
-} // namespace owt_conference
+} // namespace framedag_conference

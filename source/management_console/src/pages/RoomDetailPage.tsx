@@ -495,7 +495,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
           <div className="space-y-0.5">
             <div className="font-medium">Conference Agent 当前未连接（HTTP 503）</div>
             <div className="opacity-90">
-              管理面（房间配置、令牌签发、服务凭证、监控指标）均可正常使用；参会者、实时媒体流、录制、推流、AI 分析、SIP 与级联功能在启动 owt_conference_agent 后自动可用。
+              管理面（房间配置、令牌签发、服务凭证、监控指标）均可正常使用；参会者、实时媒体流、录制、推流、AI 分析、SIP 与级联功能在启动 framedag_conference_agent 后自动可用。
             </div>
           </div>
         </div>
@@ -831,7 +831,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 <CardTitle className="text-base flex items-center gap-2">
                   <Brain className="size-4 text-muted-foreground" /> AI 视频分析 (Analytics)
                 </CardTitle>
-                <CardDescription>挂载独立进程 owt_analytics_agent 执行智能分析流水线</CardDescription>
+                <CardDescription>挂载独立进程 framedag_analytics_agent 执行智能分析流水线</CardDescription>
               </div>
               <Button size="sm" onClick={() => setAnaOpen(true)} disabled={agentOffline}>
                 <Plus className="size-3.5" /> 启动分析
@@ -890,7 +890,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 <CardTitle className="text-base flex items-center gap-2">
                   <PhoneCall className="size-4 text-muted-foreground" /> SIP 呼叫桥接
                 </CardTitle>
-                <CardDescription>通过 owt_sip_gateway 呼出或管理会议内 SIP 终端</CardDescription>
+                <CardDescription>通过 framedag_sip_gateway 呼出或管理会议内 SIP 终端</CardDescription>
               </div>
               <Button size="sm" onClick={() => setSipOpen(true)} disabled={agentOffline}>
                 <Plus className="size-3.5" /> 发起呼叫
@@ -949,7 +949,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 <CardTitle className="text-base flex items-center gap-2">
                   <Globe2 className="size-4 text-muted-foreground" /> 跨集群级联 (Cascading)
                 </CardTitle>
-                <CardDescription>订阅远端 OWT 集群的媒体流并引入当前房间</CardDescription>
+                <CardDescription>订阅远端 FrameDAG 集群的媒体流并引入当前房间</CardDescription>
               </div>
               <Button size="sm" onClick={() => setCasOpen(true)} disabled={agentOffline}>
                 <Plus className="size-3.5" /> 建立级联
@@ -1264,7 +1264,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                   id="rec-url"
                   value={recUrl}
                   onChange={(e) => setRecUrl(e.target.value)}
-                  placeholder="/var/owt/recordings/output.mp4"
+                  placeholder="/var/framedag/recordings/output.mp4"
                   className="font-mono text-xs"
                 />
               </div>

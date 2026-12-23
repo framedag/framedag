@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -9,10 +9,10 @@
 #include <cmath>
 #include <cstring>
 
-namespace owt_audio {
+namespace framedag_audio {
 
-DEFINE_LOGGER(AudioInputNode, "owt.AudioInputNode");
-DEFINE_LOGGER(AudioMixerEngine, "owt.AudioMixerEngine");
+DEFINE_LOGGER(AudioInputNode, "framedag.AudioInputNode");
+DEFINE_LOGGER(AudioMixerEngine, "framedag.AudioMixerEngine");
 
 namespace {
 
@@ -41,7 +41,7 @@ AudioInputNode::AudioInputNode(std::string streamId, std::string ownerId, std::s
     , m_codec(std::move(codec))
 {
     const auto fmt = parseAudioCodec(m_codec);
-    if (fmt != owt_base::FRAME_FORMAT_UNKNOWN) {
+    if (fmt != framedag_base::FRAME_FORMAT_UNKNOWN) {
         m_decoder.init(fmt);
     }
 }
@@ -57,7 +57,7 @@ void AudioInputNode::setActive(bool active)
     }
 }
 
-void AudioInputNode::onFrame(const owt_base::Frame& frame)
+void AudioInputNode::onFrame(const framedag_base::Frame& frame)
 {
     if (!m_active.load(std::memory_order_acquire)) {
         return;
@@ -65,7 +65,7 @@ void AudioInputNode::onFrame(const owt_base::Frame& frame)
     if (!frame.payload || frame.length == 0) {
         return;
     }
-    if (frame.format == owt_base::FRAME_FORMAT_UNKNOWN) {
+    if (frame.format == framedag_base::FRAME_FORMAT_UNKNOWN) {
         return;
     }
 
@@ -75,7 +75,7 @@ void AudioInputNode::onFrame(const owt_base::Frame& frame)
         if (!m_decoder.isInitialized() || m_decoder.format() != frame.format) {
             if (!m_decoder.init(frame.format)) {
                 ELOG_WARN("Failed to initialize audio decoder for stream=%s format=%s",
-                          m_streamId.c_str(), owt_base::getFormatStr(frame.format));
+                          m_streamId.c_str(), framedag_base::getFormatStr(frame.format));
                 return;
             }
             m_codec = audioFormatToCodecString(frame.format);
@@ -234,7 +234,7 @@ std::string AudioMixerEngine::addOutput(const std::string& forWhom,
                                         const std::string& preferredId)
 {
     const auto fmt = parseAudioCodec(codec.empty() ? "opus_48000_2" : codec);
-    if (fmt == owt_base::FRAME_FORMAT_UNKNOWN) {
+    if (fmt == framedag_base::FRAME_FORMAT_UNKNOWN) {
         ELOG_ERROR("Unsupported audio output codec: %s", codec.c_str());
         return "";
     }
@@ -255,7 +255,7 @@ std::string AudioMixerEngine::addOutput(const std::string& forWhom,
     out->forWhom = forWhom;
     out->format = fmt;
     out->codec = audioFormatToCodecString(fmt);
-    out->multicaster = std::make_shared<owt_base::MediaFrameMulticaster>();
+    out->multicaster = std::make_shared<framedag_base::MediaFrameMulticaster>();
     out->encoder = std::move(encoder);
     m_outputs[streamId] = out;
 
@@ -270,7 +270,7 @@ bool AudioMixerEngine::removeOutput(const std::string& streamId)
     return m_outputs.erase(streamId) > 0;
 }
 
-owt_base::FrameSource* AudioMixerEngine::getOutputSource(const std::string& streamId)
+framedag_base::FrameSource* AudioMixerEngine::getOutputSource(const std::string& streamId)
 {
     std::scoped_lock lock(m_mutex);
     auto it = m_outputs.find(streamId);
@@ -323,8 +323,8 @@ void AudioMixerEngine::mixOnce()
     };
 
     struct DeliveryItem {
-        std::shared_ptr<owt_base::MediaFrameMulticaster> multicaster;
-        owt_base::FrameFormat format = owt_base::FRAME_FORMAT_OPUS;
+        std::shared_ptr<framedag_base::MediaFrameMulticaster> multicaster;
+        framedag_base::FrameFormat format = framedag_base::FRAME_FORMAT_OPUS;
         std::vector<uint8_t> payload;
         uint32_t timestamp = 0;
         uint8_t voice = 0;
@@ -446,7 +446,7 @@ void AudioMixerEngine::mixOnce()
     }
 
     for (auto& d : deliveries) {
-        owt_base::Frame frame{};
+        framedag_base::Frame frame{};
         frame.format = d.format;
         frame.payload = d.payload.data();
         frame.length = static_cast<uint32_t>(d.payload.size());
@@ -488,4 +488,4 @@ void AudioMixerEngine::mixerLoop()
     }
 }
 
-} // namespace owt_audio
+} // namespace framedag_audio

@@ -1,0 +1,18 @@
+[Unit]
+Description=FrameDAG Pure C++20 (WebRTC M161)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=forking
+Environment=FRAMEDAG_BIN_DIR=/opt/framedag/bin
+Environment=LD_LIBRARY_PATH=/opt/framedag/lib
+Environment=FRAMEDAG_PID_DIR=/run/framedag-cpp20
+Environment=FRAMEDAG_LOG_DIR=/var/log/framedag-cpp20
+ExecStart=/opt/framedag/bin/start_framedag.sh start
+ExecStop=/opt/framedag/bin/start_framedag.sh stop
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

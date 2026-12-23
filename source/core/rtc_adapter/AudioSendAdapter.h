@@ -31,7 +31,7 @@ public:
     AudioSendAdapterImpl& operator=(const AudioSendAdapterImpl&) = delete;
 
     // Implement AudioSendAdapter
-    void onFrame(const owt_base::Frame&) override;
+    void onFrame(const framedag_base::Frame&) override;
     int onRtcpData(const char* data, int len) override;
     uint32_t ssrc() override { return m_ssrc; }
 
@@ -43,14 +43,14 @@ public:
 
 private:
     bool init();
-    bool setSendCodec(owt_base::FrameFormat format);
+    bool setSendCodec(framedag_base::FrameFormat format);
     void updateSeqNo(uint8_t* rtp, size_t len);
 
     CallOwner* m_owner = nullptr;
     std::shared_mutex m_rtpRtcpMutex;
     std::unique_ptr<webrtc::ModuleRtpRtcpImpl2> m_rtpRtcp;
 
-    owt_base::FrameFormat m_frameFormat = owt_base::FRAME_FORMAT_UNKNOWN;
+    framedag_base::FrameFormat m_frameFormat = framedag_base::FRAME_FORMAT_UNKNOWN;
     bool m_hasOriginSeqNo = false;
     uint16_t m_lastOriginSeqNo = 0;
     uint16_t m_seqNo = 0;

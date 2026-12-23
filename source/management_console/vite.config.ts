@@ -14,18 +14,18 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
     proxy: {
-      '/owt-api': {
+      '/framedag-api': {
         target: 'http://127.0.0.1:3000',
         changeOrigin: true,
-        rewrite: (p) => p.replace(/^\/owt-api/, ''),
+        rewrite: (p) => p.replace(/^\/framedag-api/, ''),
         cookiePathRewrite: {
-          '/v1/auth': '/owt-api/v1/auth',
+          '/v1/auth': '/framedag-api/v1/auth',
         },
       },
-      '/owt-portal': {
+      '/framedag-portal': {
         target: 'http://127.0.0.1:8080',
         changeOrigin: true,
-        rewrite: (p) => p.replace(/^\/owt-portal/, ''),
+        rewrite: (p) => p.replace(/^\/framedag-portal/, ''),
       },
     },
   },

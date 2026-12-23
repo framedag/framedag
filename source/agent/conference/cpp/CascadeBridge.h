@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_CONFERENCE_CASCADE_BRIDGE_H_
-#define OWT_CONFERENCE_CASCADE_BRIDGE_H_
+#ifndef FRAMEDAG_CONFERENCE_CASCADE_BRIDGE_H_
+#define FRAMEDAG_CONFERENCE_CASCADE_BRIDGE_H_
 
 #include <cstdint>
 #include <memory>
@@ -16,7 +16,7 @@
 #include <internal/InternalServer.h>
 #include <logger.h>
 
-namespace owt_conference {
+namespace framedag_conference {
 
 class CascadeBridge {
     DECLARE_LOGGER();
@@ -46,18 +46,18 @@ public:
     void stopPull(const std::string& cascadeId);
 
     // Exposes a local stream source (e.g., from a test or local relay) on the cascade InternalServer.
-    bool exposeLocalSource(const std::string& streamId, owt_base::FrameSource* source);
+    bool exposeLocalSource(const std::string& streamId, framedag_base::FrameSource* source);
     void unexposeLocalSource(const std::string& streamId);
 
     [[nodiscard]] std::string listeningIp() const { return m_advertiseIp; }
     [[nodiscard]] uint16_t listeningPort();
 
 private:
-    class CascadeRelay final : public owt_base::FrameDestination, public owt_base::FrameSource {
+    class CascadeRelay final : public framedag_base::FrameDestination, public framedag_base::FrameSource {
     public:
-        void setUpstream(owt_base::FrameSource* upstream) { m_upstream = upstream; }
-        void onFrame(const owt_base::Frame& frame) override { deliverFrame(frame); }
-        void onFeedback(const owt_base::FeedbackMsg& msg) override
+        void setUpstream(framedag_base::FrameSource* upstream) { m_upstream = upstream; }
+        void onFrame(const framedag_base::Frame& frame) override { deliverFrame(frame); }
+        void onFeedback(const framedag_base::FeedbackMsg& msg) override
         {
             if (m_upstream) {
                 m_upstream->onFeedback(msg);
@@ -65,14 +65,14 @@ private:
         }
 
     private:
-        owt_base::FrameSource* m_upstream = nullptr;
+        framedag_base::FrameSource* m_upstream = nullptr;
     };
 
     struct PullSession {
         std::string cascadeId;
         std::string localStreamId;
         std::unique_ptr<CascadeRelay> relay;
-        std::unique_ptr<owt_base::InternalClient> client;
+        std::unique_ptr<framedag_base::InternalClient> client;
     };
 
     bool ensureServerStarted();
@@ -83,10 +83,10 @@ private:
     std::string m_defaultTlsCaFile;
 
     std::mutex m_mutex;
-    std::unique_ptr<owt_base::InternalServer> m_server;
+    std::unique_ptr<framedag_base::InternalServer> m_server;
     std::unordered_map<std::string, std::unique_ptr<PullSession>> m_pulls;
 };
 
-} // namespace owt_conference
+} // namespace framedag_conference
 
-#endif // OWT_CONFERENCE_CASCADE_BRIDGE_H_
+#endif // FRAMEDAG_CONFERENCE_CASCADE_BRIDGE_H_

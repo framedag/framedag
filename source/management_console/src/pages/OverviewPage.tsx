@@ -47,17 +47,17 @@ interface OverviewPageProps {
 }
 
 const CLUSTER_MODULES = [
-  { name: 'owt_cluster_manager', port: '10080', role: '节点注册、心跳与负载均衡' },
-  { name: 'owt_webrtc_agent', port: '50051', role: 'WebRTC M161 媒体接入与传输' },
-  { name: 'owt_audio_agent', port: '50052', role: '音频混音与编解码流水线' },
-  { name: 'owt_video_agent', port: '50053', role: '视频合流与转码流水线' },
-  { name: 'owt_conference_agent', port: '50054', role: '房间状态机、信令与级联' },
-  { name: 'owt_recording_agent', port: '50055', role: 'MP4/MKV 服务端录制' },
-  { name: 'owt_streaming_agent', port: '50056', role: 'RTMP/HLS/RTSP 拉流与推流' },
-  { name: 'owt_analytics_agent', port: '50057', role: '独立进程 AI 视频分析' },
-  { name: 'owt_sip_gateway', port: '50058 / 5060', role: 'SIP 信令与 RTP 桥接' },
-  { name: 'owt_management_api', port: '3000', role: '控制面 REST、Ed25519 JWKS 与 OIDC' },
-  { name: 'owt_portal', port: '8080', role: 'WS/WSS 信令与 WHIP/WHEP 网关' },
+  { name: 'framedag_cluster_manager', port: '10080', role: '节点注册、心跳与负载均衡' },
+  { name: 'framedag_webrtc_agent', port: '50051', role: 'WebRTC M161 媒体接入与传输' },
+  { name: 'framedag_audio_agent', port: '50052', role: '音频混音与编解码流水线' },
+  { name: 'framedag_video_agent', port: '50053', role: '视频合流与转码流水线' },
+  { name: 'framedag_conference_agent', port: '50054', role: '房间状态机、信令与级联' },
+  { name: 'framedag_recording_agent', port: '50055', role: 'MP4/MKV 服务端录制' },
+  { name: 'framedag_streaming_agent', port: '50056', role: 'RTMP/HLS/RTSP 拉流与推流' },
+  { name: 'framedag_analytics_agent', port: '50057', role: '独立进程 AI 视频分析' },
+  { name: 'framedag_sip_gateway', port: '50058 / 5060', role: 'SIP 信令与 RTP 桥接' },
+  { name: 'framedag_management_api', port: '3000', role: '控制面 REST、Ed25519 JWKS 与 OIDC' },
+  { name: 'framedag_portal', port: '8080', role: 'WS/WSS 信令与 WHIP/WHEP 网关' },
 ]
 
 export function OverviewPage({
@@ -159,7 +159,7 @@ export function OverviewPage({
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">集群总览</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            查看 pure C++20 OWT 控制面状态、活跃房间与服务凭证摘要。
+            查看 pure C++20 FrameDAG 控制面状态、活跃房间与服务凭证摘要。
           </p>
         </div>
         <div className="flex items-center gap-2">

@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_CLUSTER_SCHEDULER_H_
-#define OWT_CLUSTER_SCHEDULER_H_
+#ifndef FRAMEDAG_CLUSTER_SCHEDULER_H_
+#define FRAMEDAG_CLUSTER_SCHEDULER_H_
 
 #include <chrono>
 #include <mutex>
@@ -17,12 +17,12 @@
 #include "ClusterManagerConfig.h"
 #include "cluster_manager.pb.h"
 
-namespace owt_cluster {
+namespace framedag_cluster {
 
 struct WorkerEntry {
     std::string id;
     std::string purpose;
-    owt::cluster_manager::WorkerInfo info;
+    framedag::cluster_manager::WorkerInfo info;
     int state = 2; // 1 = initializing, 2 = in-service
     double load = 0.0;
     double maxLoad = 1.0;
@@ -41,7 +41,7 @@ public:
 
     [[nodiscard]] int join(const std::string& id,
              const std::string& purpose,
-             const owt::cluster_manager::WorkerInfo& info);
+             const framedag::cluster_manager::WorkerInfo& info);
     bool quit(const std::string& id);
     [[nodiscard]] bool keepAlive(const std::string& id);
     [[nodiscard]] bool reportLoad(const std::string& id, double load);
@@ -49,14 +49,14 @@ public:
     [[nodiscard]] bool pickUpTasks(const std::string& id, const std::vector<std::string>& tasks);
     [[nodiscard]] bool layDownTask(const std::string& id, const std::string& task);
 
-    [[nodiscard]] std::optional<owt::cluster_manager::JoinInfo> schedule(
+    [[nodiscard]] std::optional<framedag::cluster_manager::JoinInfo> schedule(
         const std::string& purpose,
         const std::string& task,
-        const owt::cluster_manager::Preference& pref,
+        const framedag::cluster_manager::Preference& pref,
         int reserveTimeMs);
     [[nodiscard]] bool unschedule(const std::string& workerId, const std::string& task);
 
-    [[nodiscard]] std::optional<owt::cluster_manager::JoinInfo> getWorkerAttr(const std::string& id) const;
+    [[nodiscard]] std::optional<framedag::cluster_manager::JoinInfo> getWorkerAttr(const std::string& id) const;
     [[nodiscard]] std::vector<std::string> getWorkers(const std::string& purpose) const;
     [[nodiscard]] std::vector<std::string> getTasks(const std::string& workerId) const;
     [[nodiscard]] std::optional<std::string> getScheduled(const std::string& purpose,
@@ -72,8 +72,8 @@ private:
     };
 
     static bool matchesPreference(const WorkerEntry& w,
-                                  const owt::cluster_manager::Preference& pref);
-    static owt::cluster_manager::JoinInfo toJoinInfo(const WorkerEntry& w);
+                                  const framedag::cluster_manager::Preference& pref);
+    static framedag::cluster_manager::JoinInfo toJoinInfo(const WorkerEntry& w);
     static std::string taskKey(const std::string& purpose, const std::string& task);
 
     std::string selectWorker(const std::string& purpose,
@@ -90,6 +90,6 @@ private:
     std::mt19937 m_rng;
 };
 
-} // namespace owt_cluster
+} // namespace framedag_cluster
 
-#endif // OWT_CLUSTER_SCHEDULER_H_
+#endif // FRAMEDAG_CLUSTER_SCHEDULER_H_

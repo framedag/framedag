@@ -198,7 +198,7 @@ export const ALL_SCOPES = [
   { id: 'metrics:read', label: '指标读取', desc: '读取受保护监控指标' },
 ] as const
 
-export interface IOwtManagementClient {
+export interface IFrameDAGManagementClient {
   checkHealth(): Promise<{ ok: boolean; latencyMs: number; error?: string }>
   getAuthConfig(): Promise<AuthConfigResponse>
   login(username: string, password: string): Promise<LoginResponse>

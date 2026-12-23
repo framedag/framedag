@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -7,15 +7,15 @@
 #include <algorithm>
 #include <chrono>
 
-namespace owt_video {
+namespace framedag_video {
 
-DEFINE_LOGGER(VideoAgentService, "owt.VideoAgentService");
+DEFINE_LOGGER(VideoAgentService, "framedag.VideoAgentService");
 
 using namespace std::chrono_literals;
 
 namespace {
 
-class NoopClientListener final : public owt_base::InternalClient::Listener {
+class NoopClientListener final : public framedag_base::InternalClient::Listener {
 public:
     void onConnected() override {}
     void onDisconnected() override {}
@@ -32,7 +32,7 @@ NoopClientListener& noopClientListener()
 VideoAgentService::VideoAgentService(VideoAgentConfig config)
     : m_config(std::move(config))
     , m_mixer(std::make_unique<VideoMixerEngine>())
-    , m_internalServer(std::make_unique<owt_base::InternalServer>(
+    , m_internalServer(std::make_unique<framedag_base::InternalServer>(
           "tcp", m_config.internalMinPort, m_config.internalMaxPort, this))
 {
     ELOG_INFO("VideoAgentService started (internal port=%u)",
@@ -104,7 +104,7 @@ void VideoAgentService::detachLink(LinkState& link)
     link.inputDest.reset();
 }
 
-void VideoAgentService::broadcastNotification(const owt::ProgressNotification& notification)
+void VideoAgentService::broadcastNotification(const framedag::ProgressNotification& notification)
 {
     std::scoped_lock lock(m_notifyMutex);
     for (auto& q : m_listeners) {
@@ -116,9 +116,9 @@ void VideoAgentService::broadcastNotification(const owt::ProgressNotification& n
     }
 }
 
-void VideoAgentService::emitLayoutChange(const owt::video_agent::VideoLayoutChangeData& data)
+void VideoAgentService::emitLayoutChange(const framedag::video_agent::VideoLayoutChangeData& data)
 {
-    owt::ProgressNotification notif;
+    framedag::ProgressNotification notif;
     notif.set_type("video");
     notif.set_name("onVideoLayoutChange");
     notif.mutable_data()->PackFrom(data);
@@ -136,10 +136,10 @@ void VideoAgentService::onDisconnected(const std::string& id)
 }
 
 grpc::Status VideoAgentService::Init(grpc::ServerContext* /*context*/,
-                                     const owt::InitRequest* request,
-                                     owt::video_agent::InitReply* response)
+                                     const framedag::InitRequest* request,
+                                     framedag::video_agent::InitReply* response)
 {
-    owt::video_agent::RequestOption opt;
+    framedag::video_agent::RequestOption opt;
     if (request->has_option()) {
         request->option().UnpackTo(&opt);
     }
@@ -197,7 +197,7 @@ grpc::Status VideoAgentService::Init(grpc::ServerContext* /*context*/,
     }
 
     [[maybe_unused]] const bool initialized =
-        m_mixer->init(params, [this](const owt::video_agent::VideoLayoutChangeData& data) {
+        m_mixer->init(params, [this](const framedag::video_agent::VideoLayoutChangeData& data) {
             emitLayoutChange(data);
         });
 
@@ -212,8 +212,8 @@ grpc::Status VideoAgentService::Init(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status VideoAgentService::Deinit(grpc::ServerContext* /*context*/,
-                                       const owt::Empty* /*request*/,
-                                       owt::SimpleReply* response)
+                                       const framedag::Empty* /*request*/,
+                                       framedag::SimpleReply* response)
 {
     std::unordered_map<std::string, LinkState> links;
     std::vector<std::string> outputIds;
@@ -240,8 +240,8 @@ grpc::Status VideoAgentService::Deinit(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status VideoAgentService::AddInput(grpc::ServerContext* /*context*/,
-                                         const owt::AddInputRequest* request,
-                                         owt::SimpleReply* response)
+                                         const framedag::AddInputRequest* request,
+                                         framedag::SimpleReply* response)
 {
     std::string streamId = request->has_id() && !request->id().empty()
                                ? request->id()
@@ -276,8 +276,8 @@ void VideoAgentService::removeInputInternal(const std::string& id)
 }
 
 grpc::Status VideoAgentService::RemoveInput(grpc::ServerContext* /*context*/,
-                                            const owt::RemoveInputRequest* request,
-                                            owt::SimpleReply* response)
+                                            const framedag::RemoveInputRequest* request,
+                                            framedag::SimpleReply* response)
 {
     removeInputInternal(request->id());
     response->set_message("ok");
@@ -285,8 +285,8 @@ grpc::Status VideoAgentService::RemoveInput(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status VideoAgentService::Generate(grpc::ServerContext* /*context*/,
-                                         const owt::GenerateRequest* request,
-                                         owt::GenerateReply* response)
+                                         const framedag::GenerateRequest* request,
+                                         framedag::GenerateReply* response)
 {
     GenerateOutputParams params;
     params.codec = "vp8";
@@ -364,8 +364,8 @@ void VideoAgentService::removeOutputInternal(const std::string& id)
 }
 
 grpc::Status VideoAgentService::Degenerate(grpc::ServerContext* /*context*/,
-                                           const owt::DegenerateRequest* request,
-                                           owt::SimpleReply* response)
+                                           const framedag::DegenerateRequest* request,
+                                           framedag::SimpleReply* response)
 {
     removeOutputInternal(request->id());
     response->set_message("ok");
@@ -374,8 +374,8 @@ grpc::Status VideoAgentService::Degenerate(grpc::ServerContext* /*context*/,
 
 grpc::Status VideoAgentService::SetInputActive(
     grpc::ServerContext* /*context*/,
-    const owt::video_agent::InputActiveRequest* request,
-    owt::SimpleReply* response)
+    const framedag::video_agent::InputActiveRequest* request,
+    framedag::SimpleReply* response)
 {
     if (!m_mixer->setInputActive(request->id(), request->active())) {
         return grpc::Status(grpc::StatusCode::NOT_FOUND, "Video input not found");
@@ -385,8 +385,8 @@ grpc::Status VideoAgentService::SetInputActive(
 }
 
 grpc::Status VideoAgentService::GetRegion(grpc::ServerContext* /*context*/,
-                                          const owt::IdRequest* request,
-                                          owt::SimpleReply* response)
+                                          const framedag::IdRequest* request,
+                                          framedag::SimpleReply* response)
 {
     auto region = m_mixer->getRegion(request->id());
     if (!region) {
@@ -397,8 +397,8 @@ grpc::Status VideoAgentService::GetRegion(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status VideoAgentService::SetRegion(grpc::ServerContext* /*context*/,
-                                          const owt::video_agent::RegionRequest* request,
-                                          owt::SimpleReply* response)
+                                          const framedag::video_agent::RegionRequest* request,
+                                          framedag::SimpleReply* response)
 {
     if (!m_mixer->setRegion(request->streamid(), request->regionid())) {
         return grpc::Status(grpc::StatusCode::NOT_FOUND,
@@ -410,16 +410,16 @@ grpc::Status VideoAgentService::SetRegion(grpc::ServerContext* /*context*/,
 
 grpc::Status VideoAgentService::SetLayout(
     grpc::ServerContext* /*context*/,
-    const owt::video_agent::LayoutData* request,
-    owt::video_agent::VideoLayoutChangeData* response)
+    const framedag::video_agent::LayoutData* request,
+    framedag::video_agent::VideoLayoutChangeData* response)
 {
     *response = m_mixer->setLayout(*request);
     return grpc::Status::OK;
 }
 
 grpc::Status VideoAgentService::SetPrimary(grpc::ServerContext* /*context*/,
-                                           const owt::IdRequest* request,
-                                           owt::SimpleReply* response)
+                                           const framedag::IdRequest* request,
+                                           framedag::SimpleReply* response)
 {
     if (!m_mixer->setPrimary(request->id())) {
         return grpc::Status(grpc::StatusCode::NOT_FOUND, "Stream not found");
@@ -429,8 +429,8 @@ grpc::Status VideoAgentService::SetPrimary(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status VideoAgentService::ForceKeyFrame(grpc::ServerContext* /*context*/,
-                                              const owt::IdRequest* request,
-                                              owt::SimpleReply* response)
+                                              const framedag::IdRequest* request,
+                                              framedag::SimpleReply* response)
 {
     m_mixer->forceKeyFrame(request->id());
     response->set_message("ok");
@@ -439,8 +439,8 @@ grpc::Status VideoAgentService::ForceKeyFrame(grpc::ServerContext* /*context*/,
 
 grpc::Status VideoAgentService::ListenToNotifications(
     grpc::ServerContext* context,
-    const owt::ListenRequest* /*request*/,
-    grpc::ServerWriter<owt::ProgressNotification>* writer)
+    const framedag::ListenRequest* /*request*/,
+    grpc::ServerWriter<framedag::ProgressNotification>* writer)
 {
     auto q = std::make_shared<NotificationQueue>();
     {
@@ -452,7 +452,7 @@ grpc::Status VideoAgentService::ListenToNotifications(
     }
 
     while (!context->IsCancelled()) {
-        owt::ProgressNotification notif;
+        framedag::ProgressNotification notif;
         bool hasItem = false;
         {
             std::unique_lock<std::mutex> qlock(q->mutex);
@@ -481,8 +481,8 @@ grpc::Status VideoAgentService::ListenToNotifications(
 }
 
 grpc::Status VideoAgentService::Publish(grpc::ServerContext* /*context*/,
-                                        const owt::PublishRequest* request,
-                                        owt::PublishReply* response)
+                                        const framedag::PublishRequest* request,
+                                        framedag::PublishReply* response)
 {
     std::string streamId = request->has_id() && !request->id().empty()
                                ? request->id()
@@ -502,8 +502,8 @@ grpc::Status VideoAgentService::Publish(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status VideoAgentService::Unpublish(grpc::ServerContext* /*context*/,
-                                          const owt::UnpublishRequest* request,
-                                          owt::SimpleReply* response)
+                                          const framedag::UnpublishRequest* request,
+                                          framedag::SimpleReply* response)
 {
     removeInputInternal(request->id());
     response->set_message("ok");
@@ -511,8 +511,8 @@ grpc::Status VideoAgentService::Unpublish(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status VideoAgentService::Subscribe(grpc::ServerContext* /*context*/,
-                                          const owt::SubscribeRequest* request,
-                                          owt::SubscribeReply* response)
+                                          const framedag::SubscribeRequest* request,
+                                          framedag::SubscribeReply* response)
 {
     std::string subId = request->has_id() && !request->id().empty()
                             ? request->id()
@@ -530,8 +530,8 @@ grpc::Status VideoAgentService::Subscribe(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status VideoAgentService::Unsubscribe(grpc::ServerContext* /*context*/,
-                                            const owt::UnsubscribeRequest* request,
-                                            owt::SimpleReply* response)
+                                            const framedag::UnsubscribeRequest* request,
+                                            framedag::SimpleReply* response)
 {
     {
         std::scoped_lock lock(m_mutex);
@@ -542,8 +542,8 @@ grpc::Status VideoAgentService::Unsubscribe(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status VideoAgentService::Linkup(grpc::ServerContext* /*context*/,
-                                       const owt::LinkupRequest* request,
-                                       owt::SimpleReply* response)
+                                       const framedag::LinkupRequest* request,
+                                       framedag::SimpleReply* response)
 {
     const std::string& inputId = request->id();
     if (!request->has_from() || !request->from().has_video()) {
@@ -563,7 +563,7 @@ grpc::Status VideoAgentService::Linkup(grpc::ServerContext* /*context*/,
     newLink.inputDest = inputNode;
 
     if (!videoSrc.has_ip() || videoSrc.ip().empty()) {
-        owt_base::FrameSource* localSrc = m_mixer->getOutputSource(videoSrc.id());
+        framedag_base::FrameSource* localSrc = m_mixer->getOutputSource(videoSrc.id());
         if (!localSrc) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND,
                                 "Local video source not found: " + videoSrc.id());
@@ -571,7 +571,7 @@ grpc::Status VideoAgentService::Linkup(grpc::ServerContext* /*context*/,
         newLink.localSource = localSrc;
         localSrc->addVideoDestination(inputNode.get());
     } else {
-        auto client = std::make_unique<owt_base::InternalClient>(
+        auto client = std::make_unique<framedag_base::InternalClient>(
             videoSrc.id(), "tcp", videoSrc.ip(),
             static_cast<unsigned int>(videoSrc.port()),
             &noopClientListener());
@@ -596,8 +596,8 @@ grpc::Status VideoAgentService::Linkup(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status VideoAgentService::Cutoff(grpc::ServerContext* /*context*/,
-                                       const owt::CutoffRequest* request,
-                                       owt::SimpleReply* response)
+                                       const framedag::CutoffRequest* request,
+                                       framedag::SimpleReply* response)
 {
     LinkState link;
     {
@@ -614,8 +614,8 @@ grpc::Status VideoAgentService::Cutoff(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status VideoAgentService::GetInternalAddress(grpc::ServerContext* /*context*/,
-                                                   const owt::Empty* /*request*/,
-                                                   owt::AddressReply* response)
+                                                   const framedag::Empty* /*request*/,
+                                                   framedag::AddressReply* response)
 {
     response->set_ip(m_config.internalIp);
     response->set_port(static_cast<int32_t>(
@@ -623,4 +623,4 @@ grpc::Status VideoAgentService::GetInternalAddress(grpc::ServerContext* /*contex
     return grpc::Status::OK;
 }
 
-} // namespace owt_video
+} // namespace framedag_video

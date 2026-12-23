@@ -1,15 +1,15 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_PORTAL_CONFIG_H_
-#define OWT_PORTAL_CONFIG_H_
+#ifndef FRAMEDAG_PORTAL_CONFIG_H_
+#define FRAMEDAG_PORTAL_CONFIG_H_
 
 #include <cstdint>
 #include <string>
 #include <string_view>
 
-namespace owt_portal {
+namespace framedag_portal {
 
 struct PortalConfig {
     std::string wsIp = "127.0.0.1";
@@ -21,12 +21,12 @@ struct PortalConfig {
     std::string managementApiAddress;
     std::string jwksUri;
     std::string staticJwksJson;
-    std::string jwtIssuer = "owt-management-api";
+    std::string jwtIssuer = "framedag-management-api";
     std::string internalToken;
     bool enforceOneTimeToken = true;
     bool managementApiTls = false;
     bool managementApiTlsVerify = false;
-    std::string reconnectionTicketKey = "owt-cpp20-reconnect-key";
+    std::string reconnectionTicketKey = "framedag-cpp20-reconnect-key";
     int reconnectionTicketLifetimeSec = 60;
     std::string tlsCertFile;
     std::string tlsKeyFile;
@@ -34,6 +34,6 @@ struct PortalConfig {
     [[nodiscard]] static PortalConfig loadFromToml(std::string_view path);
 };
 
-} // namespace owt_portal
+} // namespace framedag_portal
 
-#endif // OWT_PORTAL_CONFIG_H_
+#endif // FRAMEDAG_PORTAL_CONFIG_H_

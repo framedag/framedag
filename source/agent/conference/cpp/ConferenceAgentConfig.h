@@ -1,16 +1,16 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_CONFERENCE_AGENT_CONFIG_H_
-#define OWT_CONFERENCE_AGENT_CONFIG_H_
+#ifndef FRAMEDAG_CONFERENCE_AGENT_CONFIG_H_
+#define FRAMEDAG_CONFERENCE_AGENT_CONFIG_H_
 
 #include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
 
-namespace owt_conference {
+namespace framedag_conference {
 
 struct ConferenceAgentConfig {
     std::string grpcIp = "127.0.0.1";
@@ -33,6 +33,6 @@ struct ConferenceAgentConfig {
     [[nodiscard]] static ConferenceAgentConfig loadFromToml(std::string_view path);
 };
 
-} // namespace owt_conference
+} // namespace framedag_conference
 
-#endif // OWT_CONFERENCE_AGENT_CONFIG_H_
+#endif // FRAMEDAG_CONFERENCE_AGENT_CONFIG_H_

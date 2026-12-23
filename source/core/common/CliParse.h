@@ -1,16 +1,16 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_COMMON_CLI_PARSE_H_
-#define OWT_COMMON_CLI_PARSE_H_
+#ifndef FRAMEDAG_COMMON_CLI_PARSE_H_
+#define FRAMEDAG_COMMON_CLI_PARSE_H_
 
 #include <charconv>
 #include <optional>
 #include <string_view>
 #include <system_error>
 
-namespace owt_common {
+namespace framedag_common {
 
 // Parses an entire string_view into an integral value without exceptions or locale dependence.
 template <typename T>
@@ -27,6 +27,6 @@ template <typename T>
     return value;
 }
 
-} // namespace owt_common
+} // namespace framedag_common
 
-#endif // OWT_COMMON_CLI_PARSE_H_
+#endif // FRAMEDAG_COMMON_CLI_PARSE_H_

@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -7,15 +7,15 @@
 #include <algorithm>
 #include <chrono>
 
-namespace owt_audio {
+namespace framedag_audio {
 
-DEFINE_LOGGER(AudioAgentService, "owt.AudioAgentService");
+DEFINE_LOGGER(AudioAgentService, "framedag.AudioAgentService");
 
 using namespace std::chrono_literals;
 
 namespace {
 
-class NoopClientListener final : public owt_base::InternalClient::Listener {
+class NoopClientListener final : public framedag_base::InternalClient::Listener {
 public:
     void onConnected() override {}
     void onDisconnected() override {}
@@ -32,7 +32,7 @@ NoopClientListener& noopClientListener()
 AudioAgentService::AudioAgentService(AudioAgentConfig config)
     : m_config(std::move(config))
     , m_mixer(std::make_unique<AudioMixerEngine>())
-    , m_internalServer(std::make_unique<owt_base::InternalServer>(
+    , m_internalServer(std::make_unique<framedag_base::InternalServer>(
           "tcp", m_config.internalMinPort, m_config.internalMaxPort, this))
 {
     ELOG_INFO("AudioAgentService started (internal port=%u)",
@@ -104,7 +104,7 @@ void AudioAgentService::detachLink(LinkState& link)
     link.inputDest.reset();
 }
 
-void AudioAgentService::broadcastNotification(const owt::ProgressNotification& notification)
+void AudioAgentService::broadcastNotification(const framedag::ProgressNotification& notification)
 {
     std::scoped_lock lock(m_notifyMutex);
     for (auto& q : m_listeners) {
@@ -120,7 +120,7 @@ void AudioAgentService::emitAudioActiveness(const std::string& activeStreamId,
                                             const std::string& owner,
                                             const std::string& codec)
 {
-    owt::audio_agent::AudioActivenessData data;
+    framedag::audio_agent::AudioActivenessData data;
     data.set_activeaudioid(activeStreamId);
     if (!m_domain.empty()) {
         data.set_domain(m_domain);
@@ -133,7 +133,7 @@ void AudioAgentService::emitAudioActiveness(const std::string& activeStreamId,
         target->set_label(m_label);
     }
 
-    owt::ProgressNotification notif;
+    framedag::ProgressNotification notif;
     notif.set_type("audio");
     notif.set_name("onAudioActiveness");
     notif.mutable_data()->PackFrom(data);
@@ -151,10 +151,10 @@ void AudioAgentService::onDisconnected(const std::string& id)
 }
 
 grpc::Status AudioAgentService::Init(grpc::ServerContext* /*context*/,
-                                     const owt::InitRequest* request,
-                                     owt::audio_agent::InitReply* response)
+                                     const framedag::InitRequest* request,
+                                     framedag::audio_agent::InitReply* response)
 {
-    owt::audio_agent::RequestOption opt;
+    framedag::audio_agent::RequestOption opt;
     if (request->has_option()) {
         request->option().UnpackTo(&opt);
     }
@@ -178,8 +178,8 @@ grpc::Status AudioAgentService::Init(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status AudioAgentService::Deinit(grpc::ServerContext* /*context*/,
-                                       const owt::Empty* /*request*/,
-                                       owt::SimpleReply* response)
+                                       const framedag::Empty* /*request*/,
+                                       framedag::SimpleReply* response)
 {
     std::unordered_map<std::string, LinkState> links;
     std::vector<std::string> outputIds;
@@ -206,8 +206,8 @@ grpc::Status AudioAgentService::Deinit(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status AudioAgentService::AddInput(grpc::ServerContext* /*context*/,
-                                         const owt::AddInputRequest* request,
-                                         owt::SimpleReply* response)
+                                         const framedag::AddInputRequest* request,
+                                         framedag::SimpleReply* response)
 {
     std::string streamId = request->has_id() && !request->id().empty()
                                ? request->id()
@@ -218,7 +218,7 @@ grpc::Status AudioAgentService::AddInput(grpc::ServerContext* /*context*/,
         codec = request->media().audio().codec();
     }
 
-    owt::audio_agent::RequestOption opt;
+    framedag::audio_agent::RequestOption opt;
     if (request->has_option()) {
         request->option().UnpackTo(&opt);
     }
@@ -250,8 +250,8 @@ void AudioAgentService::removeInputInternal(const std::string& id)
 }
 
 grpc::Status AudioAgentService::RemoveInput(grpc::ServerContext* /*context*/,
-                                            const owt::RemoveInputRequest* request,
-                                            owt::SimpleReply* response)
+                                            const framedag::RemoveInputRequest* request,
+                                            framedag::SimpleReply* response)
 {
     removeInputInternal(request->id());
     response->set_message("ok");
@@ -259,8 +259,8 @@ grpc::Status AudioAgentService::RemoveInput(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status AudioAgentService::Generate(grpc::ServerContext* /*context*/,
-                                         const owt::GenerateRequest* request,
-                                         owt::GenerateReply* response)
+                                         const framedag::GenerateRequest* request,
+                                         framedag::GenerateReply* response)
 {
     std::string forWhom = request->has_id() ? request->id() : "";
     std::string codec = "opus_48000_2";
@@ -305,8 +305,8 @@ void AudioAgentService::removeOutputInternal(const std::string& id)
 }
 
 grpc::Status AudioAgentService::Degenerate(grpc::ServerContext* /*context*/,
-                                           const owt::DegenerateRequest* request,
-                                           owt::SimpleReply* response)
+                                           const framedag::DegenerateRequest* request,
+                                           framedag::SimpleReply* response)
 {
     removeOutputInternal(request->id());
     response->set_message("ok");
@@ -314,8 +314,8 @@ grpc::Status AudioAgentService::Degenerate(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status AudioAgentService::EnableVAD(grpc::ServerContext* /*context*/,
-                                          const owt::audio_agent::EnableVADRequest* request,
-                                          owt::SimpleReply* response)
+                                          const framedag::audio_agent::EnableVADRequest* request,
+                                          framedag::SimpleReply* response)
 {
     m_mixer->enableVad(request->periodms());
     response->set_message("ok");
@@ -323,8 +323,8 @@ grpc::Status AudioAgentService::EnableVAD(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status AudioAgentService::ResetVAD(grpc::ServerContext* /*context*/,
-                                         const owt::Empty* /*request*/,
-                                         owt::SimpleReply* response)
+                                         const framedag::Empty* /*request*/,
+                                         framedag::SimpleReply* response)
 {
     m_mixer->resetVad();
     response->set_message("ok");
@@ -333,8 +333,8 @@ grpc::Status AudioAgentService::ResetVAD(grpc::ServerContext* /*context*/,
 
 grpc::Status AudioAgentService::SetInputActive(
     grpc::ServerContext* /*context*/,
-    const owt::audio_agent::InputActiveRequest* request,
-    owt::SimpleReply* response)
+    const framedag::audio_agent::InputActiveRequest* request,
+    framedag::SimpleReply* response)
 {
     if (!m_mixer->setInputActive(request->id(), request->active())) {
         return grpc::Status(grpc::StatusCode::NOT_FOUND, "Audio input not found");
@@ -345,8 +345,8 @@ grpc::Status AudioAgentService::SetInputActive(
 
 grpc::Status AudioAgentService::ListenToNotifications(
     grpc::ServerContext* context,
-    const owt::ListenRequest* /*request*/,
-    grpc::ServerWriter<owt::ProgressNotification>* writer)
+    const framedag::ListenRequest* /*request*/,
+    grpc::ServerWriter<framedag::ProgressNotification>* writer)
 {
     auto q = std::make_shared<NotificationQueue>();
     {
@@ -358,7 +358,7 @@ grpc::Status AudioAgentService::ListenToNotifications(
     }
 
     while (!context->IsCancelled()) {
-        owt::ProgressNotification notif;
+        framedag::ProgressNotification notif;
         bool hasItem = false;
         {
             std::unique_lock<std::mutex> qlock(q->mutex);
@@ -387,8 +387,8 @@ grpc::Status AudioAgentService::ListenToNotifications(
 }
 
 grpc::Status AudioAgentService::Publish(grpc::ServerContext* /*context*/,
-                                        const owt::PublishRequest* request,
-                                        owt::PublishReply* response)
+                                        const framedag::PublishRequest* request,
+                                        framedag::PublishReply* response)
 {
     std::string streamId = request->has_id() && !request->id().empty()
                                ? request->id()
@@ -398,7 +398,7 @@ grpc::Status AudioAgentService::Publish(grpc::ServerContext* /*context*/,
         !request->media().audio().codec().empty()) {
         codec = request->media().audio().codec();
     }
-    owt::audio_agent::RequestOption opt;
+    framedag::audio_agent::RequestOption opt;
     if (request->has_option()) {
         request->option().UnpackTo(&opt);
     }
@@ -412,8 +412,8 @@ grpc::Status AudioAgentService::Publish(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status AudioAgentService::Unpublish(grpc::ServerContext* /*context*/,
-                                          const owt::UnpublishRequest* request,
-                                          owt::SimpleReply* response)
+                                          const framedag::UnpublishRequest* request,
+                                          framedag::SimpleReply* response)
 {
     removeInputInternal(request->id());
     response->set_message("ok");
@@ -421,8 +421,8 @@ grpc::Status AudioAgentService::Unpublish(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status AudioAgentService::Subscribe(grpc::ServerContext* /*context*/,
-                                          const owt::SubscribeRequest* request,
-                                          owt::SubscribeReply* response)
+                                          const framedag::SubscribeRequest* request,
+                                          framedag::SubscribeReply* response)
 {
     std::string subId = request->has_id() && !request->id().empty()
                             ? request->id()
@@ -440,8 +440,8 @@ grpc::Status AudioAgentService::Subscribe(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status AudioAgentService::Unsubscribe(grpc::ServerContext* /*context*/,
-                                            const owt::UnsubscribeRequest* request,
-                                            owt::SimpleReply* response)
+                                            const framedag::UnsubscribeRequest* request,
+                                            framedag::SimpleReply* response)
 {
     {
         std::scoped_lock lock(m_mutex);
@@ -452,8 +452,8 @@ grpc::Status AudioAgentService::Unsubscribe(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status AudioAgentService::Linkup(grpc::ServerContext* /*context*/,
-                                       const owt::LinkupRequest* request,
-                                       owt::SimpleReply* response)
+                                       const framedag::LinkupRequest* request,
+                                       framedag::SimpleReply* response)
 {
     const std::string& inputId = request->id();
     if (!request->has_from() || !request->from().has_audio()) {
@@ -473,7 +473,7 @@ grpc::Status AudioAgentService::Linkup(grpc::ServerContext* /*context*/,
     newLink.inputDest = inputNode;
 
     if (!audioSrc.has_ip() || audioSrc.ip().empty()) {
-        owt_base::FrameSource* localSrc = m_mixer->getOutputSource(audioSrc.id());
+        framedag_base::FrameSource* localSrc = m_mixer->getOutputSource(audioSrc.id());
         if (!localSrc) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND,
                                 "Local audio source not found: " + audioSrc.id());
@@ -481,7 +481,7 @@ grpc::Status AudioAgentService::Linkup(grpc::ServerContext* /*context*/,
         newLink.localSource = localSrc;
         localSrc->addAudioDestination(inputNode.get());
     } else {
-        auto client = std::make_unique<owt_base::InternalClient>(
+        auto client = std::make_unique<framedag_base::InternalClient>(
             audioSrc.id(), "tcp", audioSrc.ip(),
             static_cast<unsigned int>(audioSrc.port()),
             &noopClientListener());
@@ -506,8 +506,8 @@ grpc::Status AudioAgentService::Linkup(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status AudioAgentService::Cutoff(grpc::ServerContext* /*context*/,
-                                       const owt::CutoffRequest* request,
-                                       owt::SimpleReply* response)
+                                       const framedag::CutoffRequest* request,
+                                       framedag::SimpleReply* response)
 {
     LinkState link;
     {
@@ -524,8 +524,8 @@ grpc::Status AudioAgentService::Cutoff(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status AudioAgentService::GetInternalAddress(grpc::ServerContext* /*context*/,
-                                                   const owt::Empty* /*request*/,
-                                                   owt::AddressReply* response)
+                                                   const framedag::Empty* /*request*/,
+                                                   framedag::AddressReply* response)
 {
     response->set_ip(m_config.internalIp);
     response->set_port(static_cast<int32_t>(
@@ -533,4 +533,4 @@ grpc::Status AudioAgentService::GetInternalAddress(grpc::ServerContext* /*contex
     return grpc::Status::OK;
 }
 
-} // namespace owt_audio
+} // namespace framedag_audio

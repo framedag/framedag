@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_STREAMING_MUXER_H_
-#define OWT_STREAMING_MUXER_H_
+#ifndef FRAMEDAG_STREAMING_MUXER_H_
+#define FRAMEDAG_STREAMING_MUXER_H_
 
 #include <atomic>
 #include <cstdint>
@@ -18,9 +18,9 @@ extern "C" {
 #include <libavformat/avformat.h>
 }
 
-namespace owt_streaming {
+namespace framedag_streaming {
 
-class StreamingMuxer final : public owt_base::FrameDestination {
+class StreamingMuxer final : public framedag_base::FrameDestination {
     DECLARE_LOGGER();
 
 public:
@@ -44,7 +44,7 @@ public:
     bool start();
     void stop();
 
-    void onFrame(const owt_base::Frame& frame) override;
+    void onFrame(const framedag_base::Frame& frame) override;
 
     [[nodiscard]] bool isRunning() const noexcept { return m_running.load(std::memory_order_acquire); }
     [[nodiscard]] uint64_t packetsWritten() const noexcept { return m_packetsWritten.load(std::memory_order_acquire); }
@@ -53,7 +53,7 @@ public:
 private:
     struct PendingFrame {
         bool isVideo = false;
-        owt_base::FrameFormat format = owt_base::FRAME_FORMAT_UNKNOWN;
+        framedag_base::FrameFormat format = framedag_base::FRAME_FORMAT_UNKNOWN;
         std::vector<uint8_t> data;
         uint32_t timestamp = 0;
         uint16_t width = 0;
@@ -80,12 +80,12 @@ private:
 
     bool m_hasVideoSpec = false;
     bool m_seenVideoKeyframe = false;
-    owt_base::FrameFormat m_videoFormat = owt_base::FRAME_FORMAT_UNKNOWN;
+    framedag_base::FrameFormat m_videoFormat = framedag_base::FRAME_FORMAT_UNKNOWN;
     uint16_t m_videoWidth = 0;
     uint16_t m_videoHeight = 0;
 
     bool m_hasAudioSpec = false;
-    owt_base::FrameFormat m_audioFormat = owt_base::FRAME_FORMAT_UNKNOWN;
+    framedag_base::FrameFormat m_audioFormat = framedag_base::FRAME_FORMAT_UNKNOWN;
     uint32_t m_audioSampleRate = 48000;
     uint16_t m_audioChannels = 2;
 
@@ -100,6 +100,6 @@ private:
     std::vector<PendingFrame> m_pending;
 };
 
-} // namespace owt_streaming
+} // namespace framedag_streaming
 
-#endif // OWT_STREAMING_MUXER_H_
+#endif // FRAMEDAG_STREAMING_MUXER_H_

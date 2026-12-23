@@ -1,23 +1,23 @@
 # Finds unpacked Shiguredo WebRTC M161 prebuilt package and its ABI toolchain.
-# Expected layout under OWT_WEBRTC_DIR (populated by scripts/fetch_webrtc.sh):
+# Expected layout under FRAMEDAG_WEBRTC_DIR (populated by scripts/fetch_webrtc.sh):
 #   include/
 #   lib/libwebrtc.a
 #   libcxx/include/__config_site
 #   toolchain.cmake
 
-if(DEFINED OWT_WEBRTC_DIR AND EXISTS "${OWT_WEBRTC_DIR}/toolchain.cmake")
-  include("${OWT_WEBRTC_DIR}/toolchain.cmake")
+if(DEFINED FRAMEDAG_WEBRTC_DIR AND EXISTS "${FRAMEDAG_WEBRTC_DIR}/toolchain.cmake")
+  include("${FRAMEDAG_WEBRTC_DIR}/toolchain.cmake")
 endif()
 
 find_path(WebRTC_INCLUDE_DIR
   NAMES api/peer_connection_interface.h
-  PATHS "${OWT_WEBRTC_DIR}/include"
+  PATHS "${FRAMEDAG_WEBRTC_DIR}/include"
   NO_DEFAULT_PATH
 )
 
 find_library(WebRTC_LIBRARY
   NAMES webrtc
-  PATHS "${OWT_WEBRTC_DIR}/lib"
+  PATHS "${FRAMEDAG_WEBRTC_DIR}/lib"
   NO_DEFAULT_PATH
 )
 

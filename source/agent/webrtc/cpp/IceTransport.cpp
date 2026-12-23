@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -8,9 +8,9 @@
 #include <cstring>
 #include <thread>
 
-namespace owt_webrtc {
+namespace framedag_webrtc {
 
-DEFINE_LOGGER(IceTransport, "owt.IceTransport");
+DEFINE_LOGGER(IceTransport, "framedag.IceTransport");
 
 namespace {
 
@@ -557,4 +557,4 @@ void IceTransport::handleRecv(std::span<const uint8_t> data)
     }
 }
 
-} // namespace owt_webrtc
+} // namespace framedag_webrtc

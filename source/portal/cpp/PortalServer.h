@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_PORTAL_SERVER_H_
-#define OWT_PORTAL_SERVER_H_
+#ifndef FRAMEDAG_PORTAL_SERVER_H_
+#define FRAMEDAG_PORTAL_SERVER_H_
 
 #include <atomic>
 #include <cstdint>
@@ -24,7 +24,7 @@
 #include "cluster_manager.grpc.pb.h"
 #include "conference_agent.grpc.pb.h"
 
-namespace owt_portal {
+namespace framedag_portal {
 
 class WhipWhepHandler;
 
@@ -69,8 +69,8 @@ private:
     std::string nextSessionId(const std::string& prefix);
 
     std::shared_ptr<grpc::Channel> getOrCreateChannel(const std::string& endpoint);
-    owt::cluster_manager::ClusterManager::Stub* clusterStub();
-    std::unique_ptr<owt::conference_agent::ConferenceAgent::Stub> conferenceStub(
+    framedag::cluster_manager::ClusterManager::Stub* clusterStub();
+    std::unique_ptr<framedag::conference_agent::ConferenceAgent::Stub> conferenceStub(
         const std::string& endpoint);
     std::string resolveConferenceEndpoint(const std::string& roomId, std::string& errorOut);
 
@@ -102,8 +102,8 @@ private:
 
     std::mutex m_grpcMutex;
     std::unordered_map<std::string, std::shared_ptr<grpc::Channel>> m_channels;
-    std::unique_ptr<owt::cluster_manager::ClusterManager::Stub> m_clusterStub;
-    std::unique_ptr<owt_cluster::ClusterWorkerClient> m_workerClient;
+    std::unique_ptr<framedag::cluster_manager::ClusterManager::Stub> m_clusterStub;
+    std::unique_ptr<framedag_cluster::ClusterWorkerClient> m_workerClient;
 
     std::mutex m_ticketMutex;
     std::unordered_map<std::string, TicketSessionRecord> m_ticketSessions;
@@ -111,9 +111,9 @@ private:
     std::mutex m_sessionMutex;
     std::vector<std::weak_ptr<WsSession>> m_sessions;
     std::unique_ptr<WhipWhepHandler> m_whipWhep;
-    std::unique_ptr<owt_auth::JwksClient> m_jwksClient;
+    std::unique_ptr<framedag_auth::JwksClient> m_jwksClient;
 };
 
-} // namespace owt_portal
+} // namespace framedag_portal
 
-#endif // OWT_PORTAL_SERVER_H_
+#endif // FRAMEDAG_PORTAL_SERVER_H_

@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_COMMON_METRICS_H_
-#define OWT_COMMON_METRICS_H_
+#ifndef FRAMEDAG_COMMON_METRICS_H_
+#define FRAMEDAG_COMMON_METRICS_H_
 
 #include <atomic>
 #include <cstdint>
@@ -15,7 +15,7 @@
 #include <thread>
 
 
-namespace owt_base {
+namespace framedag_base {
 
 class MetricsRegistry {
 public:
@@ -69,6 +69,6 @@ private:
     std::atomic<uint16_t> m_listeningPort{0};
 };
 
-} // namespace owt_base
+} // namespace framedag_base
 
-#endif // OWT_COMMON_METRICS_H_
+#endif // FRAMEDAG_COMMON_METRICS_H_

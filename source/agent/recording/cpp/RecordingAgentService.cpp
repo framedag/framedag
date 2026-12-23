@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -11,13 +11,13 @@
 
 #include <Metrics.h>
 
-namespace owt_recording {
+namespace framedag_recording {
 
-DEFINE_LOGGER(RecordingAgentService, "owt.RecordingAgentService");
+DEFINE_LOGGER(RecordingAgentService, "framedag.RecordingAgentService");
 
 namespace {
 
-class NoopClientListener final : public owt_base::InternalClient::Listener {
+class NoopClientListener final : public framedag_base::InternalClient::Listener {
 public:
     void onConnected() override {}
     void onDisconnected() override {}
@@ -45,8 +45,8 @@ std::string normalizeContainer(const std::string& raw, const std::string& path)
     return "mkv";
 }
 
-bool sameSource(const owt::recording_agent::InternalSource& a,
-                const owt::recording_agent::InternalSource& b)
+bool sameSource(const framedag::recording_agent::InternalSource& a,
+                const framedag::recording_agent::InternalSource& b)
 {
     return a.id() == b.id() && a.ip() == b.ip() && a.port() == b.port() &&
            a.usetls() == b.usetls();
@@ -95,8 +95,8 @@ void RecordingAgentService::shutdown()
             sess->finalVideoFrames = sess->recorder->videoFramesWritten();
             sess->finalAudioFrames = sess->recorder->audioFramesWritten();
         }
-        owt_base::MetricsRegistry::instance().addGauge(
-            "owt_recording_sessions_active", -1.0, "Active server-side recording sessions");
+        framedag_base::MetricsRegistry::instance().addGauge(
+            "framedag_recording_sessions_active", -1.0, "Active server-side recording sessions");
     }
 }
 
@@ -118,9 +118,9 @@ std::string RecordingAgentService::resolveOutputPath(const std::string& id,
     return (std::filesystem::path(m_config.defaultOutputDir) / (id + ext)).string();
 }
 
-owt::recording_agent::RecordingInfo RecordingAgentService::toProto(const RecordingSession& session)
+framedag::recording_agent::RecordingInfo RecordingAgentService::toProto(const RecordingSession& session)
 {
-    owt::recording_agent::RecordingInfo info;
+    framedag::recording_agent::RecordingInfo info;
     info.set_id(session.id);
     info.set_status(session.status);
     info.set_container(session.container);
@@ -137,8 +137,8 @@ owt::recording_agent::RecordingInfo RecordingAgentService::toProto(const Recordi
 
 grpc::Status RecordingAgentService::StartRecording(
     grpc::ServerContext* /*context*/,
-    const owt::recording_agent::StartRecordingRequest* request,
-    owt::recording_agent::RecordingInfo* response)
+    const framedag::recording_agent::StartRecordingRequest* request,
+    framedag::recording_agent::RecordingInfo* response)
 {
     const bool hasAudio = request->has_audiosource() && !request->audiosource().id().empty() &&
                           request->audiosource().port() > 0;
@@ -164,7 +164,7 @@ grpc::Status RecordingAgentService::StartRecording(
     const std::string container = normalizeContainer(request->container(), request->outputpath());
     const std::string outputPath = resolveOutputPath(id, container, request->outputpath());
 
-    owt_base::MediaRecorder::Config recCfg;
+    framedag_base::MediaRecorder::Config recCfg;
     recCfg.outputPath = outputPath;
     recCfg.container = (container == "mkv") ? "matroska" : container;
     recCfg.recordAudio = hasAudio;
@@ -176,7 +176,7 @@ grpc::Status RecordingAgentService::StartRecording(
     session->outputPath = outputPath;
     session->hasAudio = hasAudio;
     session->hasVideo = hasVideo;
-    session->recorder = std::make_unique<owt_base::MediaRecorder>(recCfg);
+    session->recorder = std::make_unique<framedag_base::MediaRecorder>(recCfg);
     if (!session->recorder->start()) {
         return grpc::Status(grpc::StatusCode::INTERNAL, "Failed to start MediaRecorder");
     }
@@ -184,9 +184,9 @@ grpc::Status RecordingAgentService::StartRecording(
     const bool shared = hasAudio && hasVideo && sameSource(request->audiosource(), request->videosource());
     session->sharedClient = shared;
 
-    auto makeClient = [&](const owt::recording_agent::InternalSource& src) {
+    auto makeClient = [&](const framedag::recording_agent::InternalSource& src) {
         const std::string ca = src.tlscafile().empty() ? m_config.defaultTlsCaFile : src.tlscafile();
-        return std::make_unique<owt_base::InternalClient>(
+        return std::make_unique<framedag_base::InternalClient>(
             src.id(), "tcp", src.ip(), static_cast<unsigned int>(src.port()),
             &g_noopListener, src.usetls(), ca);
     };
@@ -211,10 +211,10 @@ grpc::Status RecordingAgentService::StartRecording(
         m_sessions[id] = session;
     }
 
-    owt_base::MetricsRegistry::instance().incrementCounter(
-        "owt_recording_sessions_total", 1.0, "Total server-side recording sessions started");
-    owt_base::MetricsRegistry::instance().addGauge(
-        "owt_recording_sessions_active", 1.0, "Active server-side recording sessions");
+    framedag_base::MetricsRegistry::instance().incrementCounter(
+        "framedag_recording_sessions_total", 1.0, "Total server-side recording sessions started");
+    framedag_base::MetricsRegistry::instance().addGauge(
+        "framedag_recording_sessions_active", 1.0, "Active server-side recording sessions");
 
     *response = toProto(*session);
     ELOG_INFO("Started recording id=%s container=%s path=%s",
@@ -224,8 +224,8 @@ grpc::Status RecordingAgentService::StartRecording(
 
 grpc::Status RecordingAgentService::StopRecording(
     grpc::ServerContext* /*context*/,
-    const owt::IdRequest* request,
-    owt::recording_agent::RecordingInfo* response)
+    const framedag::IdRequest* request,
+    framedag::recording_agent::RecordingInfo* response)
 {
     std::shared_ptr<RecordingSession> session;
     bool alreadyStopped = false;
@@ -260,8 +260,8 @@ grpc::Status RecordingAgentService::StopRecording(
             session->finalVideoFrames = session->recorder->videoFramesWritten();
             session->finalAudioFrames = session->recorder->audioFramesWritten();
         }
-        owt_base::MetricsRegistry::instance().addGauge(
-            "owt_recording_sessions_active", -1.0, "Active server-side recording sessions");
+        framedag_base::MetricsRegistry::instance().addGauge(
+            "framedag_recording_sessions_active", -1.0, "Active server-side recording sessions");
         ELOG_INFO("Stopped recording id=%s (video=%llu audio=%llu)",
                   session->id.c_str(),
                   static_cast<unsigned long long>(session->finalVideoFrames),
@@ -274,8 +274,8 @@ grpc::Status RecordingAgentService::StopRecording(
 
 grpc::Status RecordingAgentService::GetRecording(
     grpc::ServerContext* /*context*/,
-    const owt::IdRequest* request,
-    owt::recording_agent::RecordingInfo* response)
+    const framedag::IdRequest* request,
+    framedag::recording_agent::RecordingInfo* response)
 {
     std::scoped_lock lock(m_mutex);
     auto it = m_sessions.find(request->id());
@@ -288,8 +288,8 @@ grpc::Status RecordingAgentService::GetRecording(
 
 grpc::Status RecordingAgentService::ListRecordings(
     grpc::ServerContext* /*context*/,
-    const owt::Empty* /*request*/,
-    owt::recording_agent::RecordingList* response)
+    const framedag::Empty* /*request*/,
+    framedag::recording_agent::RecordingList* response)
 {
     std::scoped_lock lock(m_mutex);
     for (const auto& [id, sess] : m_sessions) {
@@ -299,4 +299,4 @@ grpc::Status RecordingAgentService::ListRecordings(
     return grpc::Status::OK;
 }
 
-} // namespace owt_recording
+} // namespace framedag_recording

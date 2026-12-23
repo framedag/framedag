@@ -1,7 +1,9 @@
 {
-  "name": "owt-management-console",
+  "name": "framedag-management-console",
   "private": true,
   "version": "0.0.0",
+  "description": "FrameDAG Management Console — C++20 WebRTC & Media Server control plane",
+  "homepage": "https://framedag.com",
   "type": "module",
   "scripts": {
     "dev": "vite",

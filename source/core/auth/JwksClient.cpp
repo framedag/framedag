@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -14,7 +14,7 @@
 #include <ixwebsocket/IXHttpClient.h>
 #include <ixwebsocket/IXSocketTLSOptions.h>
 
-namespace owt_auth {
+namespace framedag_auth {
 
 namespace {
 
@@ -75,7 +75,7 @@ HttpJsonResult performHttpRequest(const std::string& url,
         args->transferTimeout = std::max(1, (timeoutMs + 999) / 1000);
         args->compress = false;
         args->extraHeaders["Accept"] = "application/json";
-        args->extraHeaders["User-Agent"] = "owt-cpp20-auth/1.0";
+        args->extraHeaders["User-Agent"] = "framedag-cpp20-auth/1.0";
         if (!contentType.empty()) {
             args->extraHeaders["Content-Type"] = contentType;
         }
@@ -299,4 +299,4 @@ bool JwksClient::verifyJwt(std::string_view token,
     return false;
 }
 
-} // namespace owt_auth
+} // namespace framedag_auth

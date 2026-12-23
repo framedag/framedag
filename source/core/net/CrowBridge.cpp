@@ -1,10 +1,10 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
 #include "CrowBridge.h"
 
-namespace owt_net::crow_bridge {
+namespace framedag_net::crow_bridge {
 
 namespace {
 
@@ -52,4 +52,4 @@ void toCrow(const http::HttpResponse& response, crow::response& out)
     }
 }
 
-} // namespace owt_net::crow_bridge
+} // namespace framedag_net::crow_bridge

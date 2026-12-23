@@ -5,7 +5,7 @@ import type {
   AuthUser,
   CascadeInfo,
   EndpointConfig,
-  IOwtManagementClient,
+  IFrameDAGManagementClient,
   LoginResponse,
   Participant,
   RoomConfig,
@@ -32,7 +32,7 @@ export interface ClientAuthHooks {
   tryRefresh?: () => Promise<string | null>
 }
 
-export class OwtManagementClient implements IOwtManagementClient {
+export class FrameDAGManagementClient implements IFrameDAGManagementClient {
   private readonly apiBase: string
   private readonly portalBase: string
   private readonly hooks: ClientAuthHooks

@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -26,9 +26,9 @@
 using namespace std::chrono_literals;
 namespace {
 
-std::shared_ptr<owt_base::I420Buffer> makeSolidI420(int w, int h, uint8_t yVal)
+std::shared_ptr<framedag_base::I420Buffer> makeSolidI420(int w, int h, uint8_t yVal)
 {
-    auto buf = owt_base::I420Buffer::Create(w, h);
+    auto buf = framedag_base::I420Buffer::Create(w, h);
     for (int y = 0; y < h; ++y) {
         std::memset(buf->MutableDataY() + y * buf->StrideY(), yVal, static_cast<size_t>(w));
     }
@@ -41,29 +41,29 @@ std::shared_ptr<owt_base::I420Buffer> makeSolidI420(int w, int h, uint8_t yVal)
     return buf;
 }
 
-std::vector<uint8_t> encodeOneVp8(std::shared_ptr<owt_base::I420Buffer> buf, uint32_t ts)
+std::vector<uint8_t> encodeOneVp8(std::shared_ptr<framedag_base::I420Buffer> buf, uint32_t ts)
 {
-    class Cap final : public owt_base::FrameDestination {
+    class Cap final : public framedag_base::FrameDestination {
     public:
         std::vector<uint8_t> data;
-        void onFrame(const owt_base::Frame& f) override
+        void onFrame(const framedag_base::Frame& f) override
         {
-            if (f.format == owt_base::FRAME_FORMAT_VP8 && f.payload && f.length > 0) {
+            if (f.format == framedag_base::FRAME_FORMAT_VP8 && f.payload && f.length > 0) {
                 data.assign(f.payload, f.payload + f.length);
             }
         }
     } cap;
 
-    owt_base::FFmpegFrameEncoder enc(owt_base::FRAME_FORMAT_VP8);
+    framedag_base::FFmpegFrameEncoder enc(framedag_base::FRAME_FORMAT_VP8);
     int32_t sid = enc.generateStream(static_cast<uint32_t>(buf->width()),
                                      static_cast<uint32_t>(buf->height()),
                                      15, 400, 1, &cap);
     if (sid < 0) {
         return {};
     }
-    owt_base::RawVideoFrame raw{buf, ts};
-    owt_base::Frame f{};
-    f.format = owt_base::FRAME_FORMAT_I420;
+    framedag_base::RawVideoFrame raw{buf, ts};
+    framedag_base::Frame f{};
+    f.format = framedag_base::FRAME_FORMAT_I420;
     f.payload = reinterpret_cast<uint8_t*>(&raw);
     f.timeStamp = ts;
     enc.onFrame(f);
@@ -71,12 +71,12 @@ std::vector<uint8_t> encodeOneVp8(std::shared_ptr<owt_base::I420Buffer> buf, uin
     return cap.data;
 }
 
-class SimpleVideoSource final : public owt_base::FrameSource {
+class SimpleVideoSource final : public framedag_base::FrameSource {
 public:
     void push(std::vector<uint8_t>& vp8, uint32_t ts, uint16_t w, uint16_t h)
     {
-        owt_base::Frame f{};
-        f.format = owt_base::FRAME_FORMAT_VP8;
+        framedag_base::Frame f{};
+        f.format = framedag_base::FRAME_FORMAT_VP8;
         f.payload = vp8.data();
         f.length = static_cast<uint32_t>(vp8.size());
         f.timeStamp = ts;
@@ -87,13 +87,13 @@ public:
     }
 };
 
-class NoopServerListener final : public owt_base::InternalServer::Listener {
+class NoopServerListener final : public framedag_base::InternalServer::Listener {
 public:
     void onConnected(const std::string& /*id*/) override {}
     void onDisconnected(const std::string& /*id*/) override {}
 };
 
-class NoopClientListener final : public owt_base::InternalClient::Listener {
+class NoopClientListener final : public framedag_base::InternalClient::Listener {
 public:
     void onConnected() override {}
     void onDisconnected() override {}
@@ -103,14 +103,14 @@ public:
 
 TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
 {
-    owt_video::VideoAgentConfig cfg;
+    framedag_video::VideoAgentConfig cfg;
     cfg.internalIp = "127.0.0.1";
     cfg.internalMinPort = 0;
     cfg.internalMaxPort = 0;
     cfg.defaultWidth = 320;
     cfg.defaultHeight = 160;
     cfg.defaultFramerate = 15;
-    owt_video::VideoAgentService service(cfg);
+    framedag_video::VideoAgentService service(cfg);
 
     int selectedPort = 0;
     grpc::ServerBuilder builder;
@@ -122,24 +122,24 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
 
     auto channel = grpc::CreateChannel(
         "127.0.0.1:" + std::to_string(selectedPort), grpc::InsecureChannelCredentials());
-    auto stub = owt::video_agent::VideoAgent::NewStub(channel);
+    auto stub = framedag::video_agent::VideoAgent::NewStub(channel);
 
     // 1. GetInternalAddress
-    owt::AddressReply addrReply;
+    framedag::AddressReply addrReply;
     {
         grpc::ClientContext ctx;
-        ASSERT_TRUE(stub->GetInternalAddress(&ctx, owt::Empty{}, &addrReply).ok());
+        ASSERT_TRUE(stub->GetInternalAddress(&ctx, framedag::Empty{}, &addrReply).ok());
         EXPECT_GT(addrReply.port(), 0);
     }
 
     // 2. Init
     {
         grpc::ClientContext ctx;
-        owt::InitRequest req;
+        framedag::InitRequest req;
         req.set_id("vmix-1");
         req.set_type("mixing");
         req.set_domain("room-v");
-        owt::video_agent::InitReply reply;
+        framedag::video_agent::InitReply reply;
         ASSERT_TRUE(stub->Init(&ctx, req, &reply).ok());
         EXPECT_GT(reply.codecs().encode_size(), 0);
         EXPECT_GT(reply.codecs().decode_size(), 0);
@@ -151,10 +151,10 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
     std::condition_variable layoutCv;
     grpc::ClientContext listenCtx;
     std::jthread listenThread([&] {
-        owt::ListenRequest lreq;
+        framedag::ListenRequest lreq;
         lreq.set_id("ctrl-v");
         auto reader = stub->ListenToNotifications(&listenCtx, lreq);
-        owt::ProgressNotification notif;
+        framedag::ProgressNotification notif;
         while (reader->Read(&notif)) {
             if (notif.name() == "onVideoLayoutChange") {
                 layoutEvents.fetch_add(1, std::memory_order_release);
@@ -167,18 +167,18 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
 
     // 4. Add two VP8 inputs via InternalServer
     NoopServerListener srvListener;
-    owt_base::InternalServer upstream("tcp", 0, 0, &srvListener);
+    framedag_base::InternalServer upstream("tcp", 0, 0, &srvListener);
     SimpleVideoSource src1, src2;
     upstream.addSource("vpub1", &src1);
     upstream.addSource("vpub2", &src2);
 
     for (const char* id : {"vin1", "vin2"}) {
         grpc::ClientContext ctx;
-        owt::AddInputRequest req;
+        framedag::AddInputRequest req;
         req.set_id(id);
         req.set_type("internal");
         req.mutable_media()->mutable_video()->set_codec("vp8");
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->AddInput(&ctx, req, &reply).ok());
     }
 
@@ -193,33 +193,33 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
     // 6. Test GetRegion / SetPrimary / SetRegion
     {
         grpc::ClientContext ctx;
-        owt::IdRequest req;
+        framedag::IdRequest req;
         req.set_id("vin1");
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->GetRegion(&ctx, req, &reply).ok());
         EXPECT_EQ(reply.message(), "1");
     }
     {
         grpc::ClientContext ctx;
-        owt::IdRequest req;
+        framedag::IdRequest req;
         req.set_id("vin2");
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->SetPrimary(&ctx, req, &reply).ok());
     }
     {
         grpc::ClientContext ctx;
-        owt::IdRequest req;
+        framedag::IdRequest req;
         req.set_id("vin2");
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->GetRegion(&ctx, req, &reply).ok());
         EXPECT_EQ(reply.message(), "1");
     }
     {
         grpc::ClientContext ctx;
-        owt::video_agent::RegionRequest req;
+        framedag::video_agent::RegionRequest req;
         req.set_streamid("vin1");
         req.set_regionid("1");
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->SetRegion(&ctx, req, &reply).ok());
     }
 
@@ -227,13 +227,13 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
     for (const auto& [inId, pubId] : std::vector<std::pair<std::string, std::string>>{
              {"vin1", "vpub1"}, {"vin2", "vpub2"}}) {
         grpc::ClientContext ctx;
-        owt::LinkupRequest req;
+        framedag::LinkupRequest req;
         req.set_id(inId);
         auto* v = req.mutable_from()->mutable_video();
         v->set_id(pubId);
         v->set_ip("127.0.0.1");
         v->set_port(static_cast<int32_t>(upstream.getListeningPort()));
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->Linkup(&ctx, req, &reply).ok());
     }
 
@@ -241,14 +241,14 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
     std::string outId;
     {
         grpc::ClientContext ctx;
-        owt::GenerateRequest req;
+        framedag::GenerateRequest req;
         auto* v = req.mutable_media()->mutable_video();
         v->mutable_format()->set_codec("vp8");
         v->mutable_parameters()->mutable_resolution()->set_width(320);
         v->mutable_parameters()->mutable_resolution()->set_height(160);
         v->mutable_parameters()->set_framerate(15);
         v->mutable_parameters()->set_keyframeinterval(1);
-        owt::GenerateReply reply;
+        framedag::GenerateReply reply;
         ASSERT_TRUE(stub->Generate(&ctx, req, &reply).ok());
         outId = reply.id();
         ASSERT_FALSE(outId.empty());
@@ -257,19 +257,19 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
     // 9. Connect downstream InternalClient and decode received VP8 mixed frame
     std::mutex decMutex;
     std::condition_variable decCv;
-    std::shared_ptr<owt_base::I420Buffer> decodedBuf;
+    std::shared_ptr<framedag_base::I420Buffer> decodedBuf;
 
-    class DecSink final : public owt_base::FrameDestination {
+    class DecSink final : public framedag_base::FrameDestination {
     public:
         DecSink(std::mutex& m, std::condition_variable& cv,
-                std::shared_ptr<owt_base::I420Buffer>& outBuf)
+                std::shared_ptr<framedag_base::I420Buffer>& outBuf)
             : m_mutex(m), m_cv(cv), m_outBuf(outBuf) {}
-        void onFrame(const owt_base::Frame& frame) override
+        void onFrame(const framedag_base::Frame& frame) override
         {
-            if (frame.format != owt_base::FRAME_FORMAT_I420 || !frame.payload) {
+            if (frame.format != framedag_base::FRAME_FORMAT_I420 || !frame.payload) {
                 return;
             }
-            const auto* raw = reinterpret_cast<const owt_base::RawVideoFrame*>(frame.payload);
+            const auto* raw = reinterpret_cast<const framedag_base::RawVideoFrame*>(frame.payload);
             if (!raw || !raw->buffer) {
                 return;
             }
@@ -282,28 +282,28 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
     private:
         std::mutex& m_mutex;
         std::condition_variable& m_cv;
-        std::shared_ptr<owt_base::I420Buffer>& m_outBuf;
+        std::shared_ptr<framedag_base::I420Buffer>& m_outBuf;
     } decSink(decMutex, decCv, decodedBuf);
 
-    owt_base::FFmpegFrameDecoder decoder;
-    ASSERT_TRUE(decoder.init(owt_base::FRAME_FORMAT_VP8));
+    framedag_base::FFmpegFrameDecoder decoder;
+    ASSERT_TRUE(decoder.init(framedag_base::FRAME_FORMAT_VP8));
     decoder.addVideoDestination(&decSink);
 
-    class Vp8Forwarder final : public owt_base::FrameDestination {
+    class Vp8Forwarder final : public framedag_base::FrameDestination {
     public:
-        explicit Vp8Forwarder(owt_base::FFmpegFrameDecoder& dec) : m_dec(dec) {}
-        void onFrame(const owt_base::Frame& f) override
+        explicit Vp8Forwarder(framedag_base::FFmpegFrameDecoder& dec) : m_dec(dec) {}
+        void onFrame(const framedag_base::Frame& f) override
         {
-            if (f.format == owt_base::FRAME_FORMAT_VP8) {
+            if (f.format == framedag_base::FRAME_FORMAT_VP8) {
                 m_dec.onFrame(f);
             }
         }
     private:
-        owt_base::FFmpegFrameDecoder& m_dec;
+        framedag_base::FFmpegFrameDecoder& m_dec;
     } fwd(decoder);
 
     NoopClientListener cliListener;
-    owt_base::InternalClient downstream(
+    framedag_base::InternalClient downstream(
         outId, "tcp", "127.0.0.1", static_cast<unsigned int>(addrReply.port()), &cliListener);
     downstream.addVideoDestination(&fwd);
 
@@ -317,9 +317,9 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
 
     {
         grpc::ClientContext ctx;
-        owt::IdRequest req;
+        framedag::IdRequest req;
         req.set_id(outId);
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         ASSERT_TRUE(stub->ForceKeyFrame(&ctx, req, &reply).ok());
     }
 
@@ -335,29 +335,29 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
     // 10. Teardown RPCs
     for (const char* id : {"vin1", "vin2"}) {
         grpc::ClientContext ctx;
-        owt::CutoffRequest creq;
+        framedag::CutoffRequest creq;
         creq.set_id(id);
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         EXPECT_TRUE(stub->Cutoff(&ctx, creq, &reply).ok());
     }
     {
         grpc::ClientContext ctx;
-        owt::DegenerateRequest req;
+        framedag::DegenerateRequest req;
         req.set_id(outId);
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         EXPECT_TRUE(stub->Degenerate(&ctx, req, &reply).ok());
     }
     for (const char* id : {"vin1", "vin2"}) {
         grpc::ClientContext ctx;
-        owt::RemoveInputRequest req;
+        framedag::RemoveInputRequest req;
         req.set_id(id);
-        owt::SimpleReply reply;
+        framedag::SimpleReply reply;
         EXPECT_TRUE(stub->RemoveInput(&ctx, req, &reply).ok());
     }
     {
         grpc::ClientContext ctx;
-        owt::SimpleReply reply;
-        EXPECT_TRUE(stub->Deinit(&ctx, owt::Empty{}, &reply).ok());
+        framedag::SimpleReply reply;
+        EXPECT_TRUE(stub->Deinit(&ctx, framedag::Empty{}, &reply).ok());
     }
 
     downstream.removeVideoDestination(&fwd);

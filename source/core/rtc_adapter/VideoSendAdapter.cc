@@ -18,7 +18,7 @@
 #include <rtc_base/logging.h>
 #include <rtputils.h>
 
-using namespace owt_base;
+using namespace framedag_base;
 
 namespace rtc_adapter {
 

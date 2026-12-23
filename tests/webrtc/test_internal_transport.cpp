@@ -17,7 +17,7 @@
 
 
 using namespace std::chrono_literals;
-using namespace owt_base;
+using namespace framedag_base;
 
 namespace {
 
@@ -121,8 +121,8 @@ TEST(InternalTransportTest, LoopbackFrameAndFeedback) {
 }
 
 TEST(InternalTransportTest, TlsLoopbackFrameAndFeedback) {
-    const std::string certPath = "/tmp/owt_test_internal_tls_cert.pem";
-    const std::string keyPath = "/tmp/owt_test_internal_tls_key.pem";
+    const std::string certPath = "/tmp/framedag_test_internal_tls_cert.pem";
+    const std::string keyPath = "/tmp/framedag_test_internal_tls_key.pem";
     const std::string cmd =
         "openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj \"/CN=localhost\" "
         "-keyout \"" + keyPath + "\" -out \"" + certPath + "\" >/dev/null 2>&1";

@@ -15,7 +15,7 @@
 
 #include <logger.h>
 
-namespace owt_base {
+namespace framedag_base {
 
 // Wrapped io_context executor thread for transport and serialized async tasks.
 class IOService final {
@@ -60,6 +60,6 @@ private:
 // Get an IOService from the global service pool.
 [[nodiscard]] std::shared_ptr<IOService> getIOService();
 
-} // namespace owt_base
+} // namespace framedag_base
 
 #endif /* IOService_h */

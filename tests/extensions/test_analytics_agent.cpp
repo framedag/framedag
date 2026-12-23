@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -23,7 +23,7 @@
 
 
 using namespace std::chrono_literals;
-using namespace owt_base;
+using namespace framedag_base;
 using json = nlohmann::json;
 
 namespace {
@@ -39,13 +39,13 @@ public:
     void onFrame(const Frame& f) override { deliverFrame(f); }
 };
 
-class CustomCounterAnalyzer final : public owt_analytics::IVideoAnalyzer {
+class CustomCounterAnalyzer final : public framedag_analytics::IVideoAnalyzer {
 public:
     std::string name() const override { return "custom-test"; }
-    std::optional<owt_analytics::AnalysisResult> analyze(const I420Buffer& frame,
+    std::optional<framedag_analytics::AnalysisResult> analyze(const I420Buffer& frame,
                                                          uint32_t) override
     {
-        owt_analytics::AnalysisResult r;
+        framedag_analytics::AnalysisResult r;
         r.kind = "custom_event";
         r.timestampMs = 12345;
         r.payloadJson = json{{"w", frame.width()}, {"h", frame.height()}}.dump();
@@ -85,23 +85,23 @@ TEST(AnalyticsAgentTest, MotionAudioEnergyAndCustomPluginEvents)
     RelaySource mediaSrc;
     mediaServer.addSource("ana_stream", &mediaSrc);
 
-    owt_analytics::AnalyticsPluginRegistry::instance().registerVideoAnalyzer(
+    framedag_analytics::AnalyticsPluginRegistry::instance().registerVideoAnalyzer(
         "custom-test", [] { return std::make_unique<CustomCounterAnalyzer>(); });
 
-    owt_analytics::AnalyticsAgentService svc;
+    framedag_analytics::AnalyticsAgentService svc;
     std::unique_ptr<grpc::Server> server;
     const std::string addr = startGrpcServer(&svc, server);
-    auto stub = owt::analytics_agent::AnalyticsAgent::NewStub(
+    auto stub = framedag::analytics_agent::AnalyticsAgent::NewStub(
         grpc::CreateChannel(addr, grpc::InsecureChannelCredentials()));
 
     std::mutex evMutex;
-    std::vector<owt::analytics_agent::AnalyticsEvent> events;
+    std::vector<framedag::analytics_agent::AnalyticsEvent> events;
     grpc::ClientContext evCtx;
     std::jthread evThread([&] {
-        owt::IdRequest req;
+        framedag::IdRequest req;
         req.set_id("*");
         auto reader = stub->ListenToEvents(&evCtx, req);
-        owt::analytics_agent::AnalyticsEvent ev;
+        framedag::analytics_agent::AnalyticsEvent ev;
         while (reader->Read(&ev)) {
             std::scoped_lock lock(evMutex);
             events.push_back(std::move(ev));
@@ -113,7 +113,7 @@ TEST(AnalyticsAgentTest, MotionAudioEnergyAndCustomPluginEvents)
     // Start built-in motion + audio-energy session
     {
         grpc::ClientContext ctx;
-        owt::analytics_agent::StartAnalysisRequest req;
+        framedag::analytics_agent::StartAnalysisRequest req;
         req.set_id("ana_1");
         req.set_algorithm("both");
         req.mutable_audiosource()->set_id("ana_stream");
@@ -122,19 +122,19 @@ TEST(AnalyticsAgentTest, MotionAudioEnergyAndCustomPluginEvents)
         req.mutable_videosource()->set_id("ana_stream");
         req.mutable_videosource()->set_ip("127.0.0.1");
         req.mutable_videosource()->set_port(static_cast<int32_t>(mediaServer.getListeningPort()));
-        owt::analytics_agent::AnalysisSessionInfo rep;
+        framedag::analytics_agent::AnalysisSessionInfo rep;
         ASSERT_TRUE(stub->StartAnalysis(&ctx, req, &rep).ok());
     }
     // Start custom plugin session
     {
         grpc::ClientContext ctx;
-        owt::analytics_agent::StartAnalysisRequest req;
+        framedag::analytics_agent::StartAnalysisRequest req;
         req.set_id("ana_custom");
         req.set_algorithm("custom-test");
         req.mutable_videosource()->set_id("ana_stream");
         req.mutable_videosource()->set_ip("127.0.0.1");
         req.mutable_videosource()->set_port(static_cast<int32_t>(mediaServer.getListeningPort()));
-        owt::analytics_agent::AnalysisSessionInfo rep;
+        framedag::analytics_agent::AnalysisSessionInfo rep;
         ASSERT_TRUE(stub->StartAnalysis(&ctx, req, &rep).ok());
     }
     std::this_thread::sleep_for(150ms);
@@ -158,16 +158,16 @@ TEST(AnalyticsAgentTest, MotionAudioEnergyAndCustomPluginEvents)
     enc.degenerateStream(sid);
 
     // Send real Opus sine-wave audio frames
-    owt_audio::AudioEncoder opusEnc;
+    framedag_audio::AudioEncoder opusEnc;
     ASSERT_TRUE(opusEnc.init(FRAME_FORMAT_OPUS));
-    std::vector<int16_t> pcm(owt_audio::kMixInterleavedSamples);
-    for (int i = 0; i < owt_audio::kMixSamplesPerChannel; ++i) {
+    std::vector<int16_t> pcm(framedag_audio::kMixInterleavedSamples);
+    for (int i = 0; i < framedag_audio::kMixSamplesPerChannel; ++i) {
         const int16_t s = static_cast<int16_t>(10000.0 * std::sin(2.0 * 3.14159265 * 440.0 * i / 48000.0));
         pcm[i * 2] = s;
         pcm[i * 2 + 1] = s;
     }
     std::vector<uint8_t> opusOut;
-    ASSERT_TRUE(opusEnc.encode(pcm.data(), owt_audio::kMixSamplesPerChannel, opusOut));
+    ASSERT_TRUE(opusEnc.encode(pcm.data(), framedag_audio::kMixSamplesPerChannel, opusOut));
     for (int i = 0; i < 3; ++i) {
         Frame af{};
         af.format = FRAME_FORMAT_OPUS;

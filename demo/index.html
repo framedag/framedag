@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>OWT C++20 / WebRTC M161 Browser Demo</title>
+<title>FrameDAG C++20 / WebRTC M161 Browser Demo</title>
 <style>
   :root {
     --bg: #0f172a;
@@ -185,7 +185,7 @@
 </head>
 <body>
 <header>
-  <h1>OWT C++20 / WebRTC M161 测试控制台</h1>
+  <h1>FrameDAG C++20 / WebRTC M161 测试控制台</h1>
   <span id="connStatus" class="badge">未连接</span>
 </header>
 
@@ -195,8 +195,8 @@
       <h2>连接与鉴权 (Bearer API Key / WSS)</h2>
       <label for="mgmtUrl">Management API 地址</label>
       <input id="mgmtUrl" type="text">
-      <label for="apiKey">API Key (owt_sk_...)</label>
-      <input id="apiKey" type="password" placeholder="粘贴 owt_sk_... API Key">
+      <label for="apiKey">API Key (framedag_sk_...)</label>
+      <input id="apiKey" type="password" placeholder="粘贴 framedag_sk_... API Key">
       <label for="roomId">Room ID</label>
       <input id="roomId" type="text" placeholder="点击创建房间或输入已有 Room ID">
       <label for="userName">用户名</label>
@@ -358,8 +358,8 @@
     while (payload.length % 4) payload += '=';
     const obj = JSON.parse(atob(payload));
     return {
-      host: obj.owt ? obj.owt.host : obj.host,
-      secure: obj.owt ? Boolean(obj.owt.secure) : Boolean(obj.secure),
+      host: obj.framedag ? obj.framedag.host : obj.host,
+      secure: obj.framedag ? Boolean(obj.framedag.secure) : Boolean(obj.secure),
       payload: obj,
     };
   }
@@ -429,7 +429,7 @@
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 28px monospace';
-      ctx.fillText('OWT C++20 / M161', 32, 80);
+      ctx.fillText('FrameDAG C++20 / M161', 32, 80);
       ctx.font = '20px monospace';
       ctx.fillText(`User: ${$('userName').value || 'demo'}`, 32, 130);
       ctx.fillText(new Date().toISOString(), 32, 170);

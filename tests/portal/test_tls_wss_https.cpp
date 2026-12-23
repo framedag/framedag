@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -27,7 +27,7 @@ namespace {
 
 using json = nlohmann::json;
 
-owt_test::HttpResponseData doHttps(
+framedag_test::HttpResponseData doHttps(
     uint16_t port,
     std::string_view method,
     const std::string& target,
@@ -39,15 +39,15 @@ owt_test::HttpResponseData doHttps(
     if (!auth.empty()) {
         headers.emplace_back("Authorization", auth);
     }
-    return owt_test::httpRequest(port, method, target, body, headers, true, false);
+    return framedag_test::httpRequest(port, method, target, body, headers, true, false);
 }
 
 } // namespace
 
 TEST(TlsWssHttpsTest, HttpsCorsDemoAndWssLoginChatLogout)
 {
-    const std::string certPath = "/tmp/owt_test_portal_tls_cert.pem";
-    const std::string keyPath = "/tmp/owt_test_portal_tls_key.pem";
+    const std::string certPath = "/tmp/framedag_test_portal_tls_cert.pem";
+    const std::string keyPath = "/tmp/framedag_test_portal_tls_key.pem";
     const std::string cmd =
         "openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj \"/CN=localhost\" "
         "-addext \"subjectAltName=DNS:localhost,IP:127.0.0.1\" "
@@ -56,8 +56,8 @@ TEST(TlsWssHttpsTest, HttpsCorsDemoAndWssLoginChatLogout)
 
     {
         // 1. ClusterManager
-        owt_cluster::ClusterManagerConfig cmCfg;
-        owt_cluster::ClusterManagerService cmSvc(cmCfg);
+        framedag_cluster::ClusterManagerConfig cmCfg;
+        framedag_cluster::ClusterManagerService cmSvc(cmCfg);
         int cmPort = 0;
         grpc::ServerBuilder cmB;
         cmB.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &cmPort);
@@ -67,9 +67,9 @@ TEST(TlsWssHttpsTest, HttpsCorsDemoAndWssLoginChatLogout)
         const std::string cmAddr = "127.0.0.1:" + std::to_string(cmPort);
 
         // 2. ConferenceAgent
-        owt_conference::ConferenceAgentConfig confCfg;
+        framedag_conference::ConferenceAgentConfig confCfg;
         confCfg.clusterManagerAddress = cmAddr;
-        owt_conference::ConferenceAgentService confSvc(confCfg);
+        framedag_conference::ConferenceAgentService confSvc(confCfg);
         int confPort = 0;
         grpc::ServerBuilder cB;
         cB.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &confPort);
@@ -77,24 +77,24 @@ TEST(TlsWssHttpsTest, HttpsCorsDemoAndWssLoginChatLogout)
         auto confServer = cB.BuildAndStart();
         ASSERT_NE(confServer, nullptr);
 
-        auto cmStub = owt::cluster_manager::ClusterManager::NewStub(
+        auto cmStub = framedag::cluster_manager::ClusterManager::NewStub(
             grpc::CreateChannel(cmAddr, grpc::InsecureChannelCredentials()));
         {
             grpc::ClientContext ctx;
-            owt::cluster_manager::JoinInfo req;
+            framedag::cluster_manager::JoinInfo req;
             req.set_id("conf-tls-1");
             req.set_purpose("conference");
             req.mutable_info()->set_ip("127.0.0.1");
             req.mutable_info()->set_grpcport(confPort);
             req.mutable_info()->set_maxload(1.0);
             req.mutable_info()->set_state(2);
-            owt::cluster_manager::JoinReply rep;
+            framedag::cluster_manager::JoinReply rep;
             ASSERT_TRUE(cmStub->Join(&ctx, req, &rep).ok());
         }
 
         // 3. ManagementApiServer (HTTPS + CORS + demo/index.html)
-        const auto apiKey = owt_auth::generateApiKey("testtls");
-        owt_mgmt::ManagementApiConfig apiCfg;
+        const auto apiKey = framedag_auth::generateApiKey("testtls");
+        framedag_mgmt::ManagementApiConfig apiCfg;
         apiCfg.httpIp = "127.0.0.1";
         apiCfg.httpPort = 0;
         apiCfg.dbPath = ":memory:";
@@ -104,14 +104,14 @@ TEST(TlsWssHttpsTest, HttpsCorsDemoAndWssLoginChatLogout)
         apiCfg.internalToken = "tls-internal-token";
         apiCfg.tlsCertFile = certPath;
         apiCfg.tlsKeyFile = keyPath;
-        apiCfg.demoDir = OWT_DEMO_DIR;
-        owt_mgmt::ManagementApiServer apiServer(apiCfg);
+        apiCfg.demoDir = FRAMEDAG_DEMO_DIR;
+        framedag_mgmt::ManagementApiServer apiServer(apiCfg);
         ASSERT_TRUE(apiServer.start());
         ASSERT_TRUE(apiServer.isTlsEnabled());
         const uint16_t apiPort = apiServer.listeningPort();
 
         // 4. PortalServer (WSS + HTTPS token verification)
-        owt_portal::PortalConfig portalCfg;
+        framedag_portal::PortalConfig portalCfg;
         portalCfg.wsIp = "127.0.0.1";
         portalCfg.wsPort = 0;
         portalCfg.workerId = "portal-tls-1";
@@ -122,7 +122,7 @@ TEST(TlsWssHttpsTest, HttpsCorsDemoAndWssLoginChatLogout)
         portalCfg.internalToken = "tls-internal-token";
         portalCfg.tlsCertFile = certPath;
         portalCfg.tlsKeyFile = keyPath;
-        owt_portal::PortalServer portalServer(portalCfg);
+        framedag_portal::PortalServer portalServer(portalCfg);
         ASSERT_TRUE(portalServer.start());
         ASSERT_TRUE(portalServer.isTlsEnabled());
         std::string regErr;
@@ -151,20 +151,20 @@ TEST(TlsWssHttpsTest, HttpsCorsDemoAndWssLoginChatLogout)
         const std::string roomId = roomJson.value("_id", "");
         ASSERT_FALSE(roomId.empty());
 
-        // Issue Room JWT over HTTPS and confirm owt.secure=true from cluster portal registration
+        // Issue Room JWT over HTTPS and confirm framedag.secure=true from cluster portal registration
         auto tokRes = doHttps(
             apiPort, "POST", "/v1/rooms/" + roomId + "/tokens",
             R"({"user":"tls-alice","role":"presenter"})", auth);
         ASSERT_EQ(tokRes.status, 200) << tokRes.body;
         const std::string tokenStr = tokRes.body;
-        owt_auth::JwtVerifyOptions vopts;
+        framedag_auth::JwtVerifyOptions vopts;
         vopts.expectedIssuer = apiCfg.issuer;
         json decodedPayload;
         std::string verr;
-        ASSERT_TRUE(owt_auth::verifyJwtWithJwk(
+        ASSERT_TRUE(framedag_auth::verifyJwtWithJwk(
             tokenStr, apiServer.signingKey().toPublicJwk(), vopts, decodedPayload, verr))
             << verr;
-        EXPECT_TRUE(decodedPayload["owt"].value("secure", false));
+        EXPECT_TRUE(decodedPayload["framedag"].value("secure", false));
 
         auto tokBobRes = doHttps(
             apiPort, "POST", "/v1/rooms/" + roomId + "/tokens",
@@ -173,8 +173,8 @@ TEST(TlsWssHttpsTest, HttpsCorsDemoAndWssLoginChatLogout)
         const std::string tokenBob = tokBobRes.body;
 
         // Connect two clients over WSS, login (verified over HTTPS), broadcast chat text, and logout
-        owt_test::TestWsClient alice(portalPort, true);
-        owt_test::TestWsClient bob(portalPort, true);
+        framedag_test::TestWsClient alice(portalPort, true);
+        framedag_test::TestWsClient bob(portalPort, true);
         alice.send({{"id", 1}, {"event", "login"}, {"data", {{"token", tokenStr}}}});
         auto loginRep = alice.waitForReply(1);
         ASSERT_EQ(loginRep.value("status", ""), "ok") << loginRep.dump();

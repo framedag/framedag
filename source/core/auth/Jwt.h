@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_AUTH_JWT_H_
-#define OWT_AUTH_JWT_H_
+#ifndef FRAMEDAG_AUTH_JWT_H_
+#define FRAMEDAG_AUTH_JWT_H_
 
 #include <cstdint>
 #include <optional>
@@ -12,7 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace owt_auth {
+namespace framedag_auth {
 
 struct Ed25519KeyPair {
     std::string kid;
@@ -78,6 +78,6 @@ struct JwtVerifyOptions {
                                                const std::string& kid = "",
                                                const std::string& alg = "");
 
-} // namespace owt_auth
+} // namespace framedag_auth
 
-#endif // OWT_AUTH_JWT_H_
+#endif // FRAMEDAG_AUTH_JWT_H_

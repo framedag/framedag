@@ -1,12 +1,12 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
 #include "MediaAgentBridge.h"
 
-namespace owt_conference {
+namespace framedag_conference {
 
-DEFINE_LOGGER(MediaAgentBridge, "owt.MediaAgentBridge");
+DEFINE_LOGGER(MediaAgentBridge, "framedag.MediaAgentBridge");
 
 MediaAgentBridge::MediaAgentBridge(ConferenceAgentConfig config)
     : m_config(std::move(config))
@@ -52,7 +52,7 @@ std::shared_ptr<grpc::Channel> MediaAgentBridge::getOrCreateChannel(const std::s
     return ch;
 }
 
-owt::cluster_manager::ClusterManager::Stub* MediaAgentBridge::clusterStub()
+framedag::cluster_manager::ClusterManager::Stub* MediaAgentBridge::clusterStub()
 {
     if (m_config.clusterManagerAddress.empty()) {
         return nullptr;
@@ -62,27 +62,27 @@ owt::cluster_manager::ClusterManager::Stub* MediaAgentBridge::clusterStub()
         auto ch = grpc::CreateChannel(
             m_config.clusterManagerAddress, grpc::InsecureChannelCredentials());
         m_channels[m_config.clusterManagerAddress] = ch;
-        m_clusterStub = owt::cluster_manager::ClusterManager::NewStub(ch);
+        m_clusterStub = framedag::cluster_manager::ClusterManager::NewStub(ch);
     }
     return m_clusterStub.get();
 }
 
-std::unique_ptr<owt::webrtc_agent::WebRTCAgent::Stub> MediaAgentBridge::webrtcStub(
+std::unique_ptr<framedag::webrtc_agent::WebRTCAgent::Stub> MediaAgentBridge::webrtcStub(
     const std::string& endpoint)
 {
-    return owt::webrtc_agent::WebRTCAgent::NewStub(getOrCreateChannel(endpoint));
+    return framedag::webrtc_agent::WebRTCAgent::NewStub(getOrCreateChannel(endpoint));
 }
 
-std::unique_ptr<owt::audio_agent::AudioAgent::Stub> MediaAgentBridge::audioStub(
+std::unique_ptr<framedag::audio_agent::AudioAgent::Stub> MediaAgentBridge::audioStub(
     const std::string& endpoint)
 {
-    return owt::audio_agent::AudioAgent::NewStub(getOrCreateChannel(endpoint));
+    return framedag::audio_agent::AudioAgent::NewStub(getOrCreateChannel(endpoint));
 }
 
-std::unique_ptr<owt::video_agent::VideoAgent::Stub> MediaAgentBridge::videoStub(
+std::unique_ptr<framedag::video_agent::VideoAgent::Stub> MediaAgentBridge::videoStub(
     const std::string& endpoint)
 {
-    return owt::video_agent::VideoAgent::NewStub(getOrCreateChannel(endpoint));
+    return framedag::video_agent::VideoAgent::NewStub(getOrCreateChannel(endpoint));
 }
 
 bool MediaAgentBridge::scheduleAgent(const std::string& purpose,
@@ -96,11 +96,11 @@ bool MediaAgentBridge::scheduleAgent(const std::string& purpose,
         return false;
     }
     grpc::ClientContext ctx;
-    owt::cluster_manager::ScheduleRequest req;
+    framedag::cluster_manager::ScheduleRequest req;
     req.set_purpose(purpose);
     req.set_task(task);
     req.set_reservetime(60000);
-    owt::cluster_manager::JoinInfo reply;
+    framedag::cluster_manager::JoinInfo reply;
     auto st = stub->Schedule(&ctx, req, &reply);
     if (!st.ok()) {
         errorOut = st.error_message();
@@ -122,7 +122,7 @@ bool MediaAgentBridge::registerConferenceWorker(const std::string& roomId, std::
         return false;
     }
     grpc::ClientContext ctx;
-    owt::cluster_manager::JoinInfo req;
+    framedag::cluster_manager::JoinInfo req;
     req.set_id(m_config.workerId);
     req.set_purpose("conference");
     auto* info = req.mutable_info();
@@ -131,7 +131,7 @@ bool MediaAgentBridge::registerConferenceWorker(const std::string& roomId, std::
     info->set_maxload(1.0);
     info->set_load(0.1);
     info->set_state(2);
-    owt::cluster_manager::JoinReply reply;
+    framedag::cluster_manager::JoinReply reply;
     auto st = stub->Join(&ctx, req, &reply);
     if (!st.ok()) {
         errorOut = st.error_message();
@@ -140,11 +140,11 @@ bool MediaAgentBridge::registerConferenceWorker(const std::string& roomId, std::
     m_registeredInCluster = true;
     if (!roomId.empty()) {
         grpc::ClientContext pctx;
-        owt::cluster_manager::TaskRequest treq;
+        framedag::cluster_manager::TaskRequest treq;
         treq.set_id(m_config.workerId);
         treq.set_purpose("conference");
         treq.add_tasks(roomId);
-        owt::SimpleReply srep;
+        framedag::SimpleReply srep;
         stub->PickUpTasks(&pctx, treq, &srep);
     }
     return true;
@@ -157,9 +157,9 @@ void MediaAgentBridge::sendClusterKeepAlive()
         return;
     }
     grpc::ClientContext ctx;
-    owt::cluster_manager::TaskRequest req;
+    framedag::cluster_manager::TaskRequest req;
     req.set_id(m_config.workerId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     stub->KeepAlive(&ctx, req, &rep);
 }
 
@@ -170,9 +170,9 @@ void MediaAgentBridge::unregisterConferenceWorker()
         return;
     }
     grpc::ClientContext ctx;
-    owt::cluster_manager::TaskRequest req;
+    framedag::cluster_manager::TaskRequest req;
     req.set_id(m_config.workerId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     stub->Quit(&ctx, req, &rep);
     m_registeredInCluster = false;
 }
@@ -205,10 +205,10 @@ bool MediaAgentBridge::createTransport(const std::string& endpoint,
 {
     auto stub = webrtcStub(endpoint);
     grpc::ClientContext ctx;
-    owt::webrtc_agent::TransportRequest req;
+    framedag::webrtc_agent::TransportRequest req;
     req.set_id(transportId);
     req.set_controller(controller);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     auto st = stub->CreateTransport(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -222,23 +222,23 @@ bool MediaAgentBridge::destroyTransport(const std::string& endpoint,
 {
     auto stub = webrtcStub(endpoint);
     grpc::ClientContext ctx;
-    owt::IdRequest req;
+    framedag::IdRequest req;
     req.set_id(transportId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     return stub->DestroyTransport(&ctx, req, &rep).ok();
 }
 
 bool MediaAgentBridge::processSignaling(const std::string& endpoint,
                                         const std::string& transportId,
-                                        const owt::webrtc_agent::SignalingMessage& sig,
+                                        const framedag::webrtc_agent::SignalingMessage& sig,
                                         std::string& err)
 {
     auto stub = webrtcStub(endpoint);
     grpc::ClientContext ctx;
-    owt::webrtc_agent::SignalingRequest req;
+    framedag::webrtc_agent::SignalingRequest req;
     req.set_id(transportId);
     *req.mutable_signaling() = sig;
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     auto st = stub->ProcessSignaling(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -256,10 +256,10 @@ bool MediaAgentBridge::webrtcPublish(const std::string& endpoint,
 {
     auto stub = webrtcStub(endpoint);
     grpc::ClientContext ctx;
-    owt::PublishRequest req;
+    framedag::PublishRequest req;
     req.set_id(pubId);
     req.set_type("webrtc");
-    owt::webrtc_agent::RequestOption opt;
+    framedag::webrtc_agent::RequestOption opt;
     opt.set_transportid(transportId);
     opt.set_owner(owner);
     for (const auto& t : tracks) {
@@ -268,7 +268,7 @@ bool MediaAgentBridge::webrtcPublish(const std::string& endpoint,
         tr->set_type(t.type);
     }
     req.mutable_option()->PackFrom(opt);
-    owt::PublishReply rep;
+    framedag::PublishReply rep;
     auto st = stub->Publish(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -281,9 +281,9 @@ bool MediaAgentBridge::webrtcUnpublish(const std::string& endpoint, const std::s
 {
     auto stub = webrtcStub(endpoint);
     grpc::ClientContext ctx;
-    owt::UnpublishRequest req;
+    framedag::UnpublishRequest req;
     req.set_id(pubId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     return stub->Unpublish(&ctx, req, &rep).ok();
 }
 
@@ -295,10 +295,10 @@ bool MediaAgentBridge::webrtcSubscribe(const std::string& endpoint,
 {
     auto stub = webrtcStub(endpoint);
     grpc::ClientContext ctx;
-    owt::SubscribeRequest req;
+    framedag::SubscribeRequest req;
     req.set_id(subId);
     req.set_type("webrtc");
-    owt::webrtc_agent::RequestOption opt;
+    framedag::webrtc_agent::RequestOption opt;
     opt.set_transportid(transportId);
     for (const auto& t : tracks) {
         auto* tr = opt.add_tracks();
@@ -309,7 +309,7 @@ bool MediaAgentBridge::webrtcSubscribe(const std::string& endpoint,
         }
     }
     req.mutable_option()->PackFrom(opt);
-    owt::SubscribeReply rep;
+    framedag::SubscribeReply rep;
     auto st = stub->Subscribe(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -322,9 +322,9 @@ bool MediaAgentBridge::webrtcUnsubscribe(const std::string& endpoint, const std:
 {
     auto stub = webrtcStub(endpoint);
     grpc::ClientContext ctx;
-    owt::UnsubscribeRequest req;
+    framedag::UnsubscribeRequest req;
     req.set_id(subId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     return stub->Unsubscribe(&ctx, req, &rep).ok();
 }
 
@@ -336,7 +336,7 @@ bool MediaAgentBridge::webrtcLinkup(const std::string& endpoint,
 {
     auto stub = webrtcStub(endpoint);
     grpc::ClientContext ctx;
-    owt::LinkupRequest req;
+    framedag::LinkupRequest req;
     req.set_id(subId);
     if (audioSrc && !audioSrc->id.empty()) {
         auto* a = req.mutable_from()->mutable_audio();
@@ -354,7 +354,7 @@ bool MediaAgentBridge::webrtcLinkup(const std::string& endpoint,
             v->set_port(videoSrc->port);
         }
     }
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     auto st = stub->Linkup(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -367,9 +367,9 @@ bool MediaAgentBridge::webrtcCutoff(const std::string& endpoint, const std::stri
 {
     auto stub = webrtcStub(endpoint);
     grpc::ClientContext ctx;
-    owt::CutoffRequest req;
+    framedag::CutoffRequest req;
     req.set_id(subId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     return stub->Cutoff(&ctx, req, &rep).ok();
 }
 
@@ -382,14 +382,14 @@ bool MediaAgentBridge::webrtcSessionControl(const std::string& endpoint,
 {
     auto stub = webrtcStub(endpoint);
     grpc::ClientContext ctx;
-    owt::webrtc_agent::ControlRequest req;
+    framedag::webrtc_agent::ControlRequest req;
     req.set_id(sessionId);
     req.set_direction(direction);
     req.set_action(action);
     for (const auto& t : tracks) {
         req.add_tracks(t);
     }
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     auto st = stub->SessionControl(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -405,8 +405,8 @@ bool MediaAgentBridge::webrtcGetInternalAddress(const std::string& endpoint,
 {
     auto stub = webrtcStub(endpoint);
     grpc::ClientContext ctx;
-    owt::AddressReply rep;
-    auto st = stub->GetInternalAddress(&ctx, owt::Empty{}, &rep);
+    framedag::AddressReply rep;
+    auto st = stub->GetInternalAddress(&ctx, framedag::Empty{}, &rep);
     if (!st.ok()) {
         err = st.error_message();
         return false;
@@ -444,14 +444,14 @@ bool MediaAgentBridge::initAudioMixer(const std::string& endpoint,
 {
     auto stub = audioStub(endpoint);
     grpc::ClientContext ctx;
-    owt::InitRequest req;
+    framedag::InitRequest req;
     req.set_id(roomId + "-" + label);
     req.set_type("mixing");
     req.set_domain(roomId);
-    owt::audio_agent::RequestOption opt;
+    framedag::audio_agent::RequestOption opt;
     opt.set_label(label);
     req.mutable_option()->PackFrom(opt);
-    owt::audio_agent::InitReply rep;
+    framedag::audio_agent::InitReply rep;
     auto st = stub->Init(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -464,8 +464,8 @@ bool MediaAgentBridge::deinitAudioMixer(const std::string& endpoint)
 {
     auto stub = audioStub(endpoint);
     grpc::ClientContext ctx;
-    owt::SimpleReply rep;
-    return stub->Deinit(&ctx, owt::Empty{}, &rep).ok();
+    framedag::SimpleReply rep;
+    return stub->Deinit(&ctx, framedag::Empty{}, &rep).ok();
 }
 
 bool MediaAgentBridge::audioAddInput(const std::string& endpoint,
@@ -476,14 +476,14 @@ bool MediaAgentBridge::audioAddInput(const std::string& endpoint,
 {
     auto stub = audioStub(endpoint);
     grpc::ClientContext ctx;
-    owt::AddInputRequest req;
+    framedag::AddInputRequest req;
     req.set_id(streamId);
     req.set_type("internal");
     req.mutable_media()->mutable_audio()->set_codec(codec.empty() ? "opus_48000_2" : codec);
-    owt::audio_agent::RequestOption opt;
+    framedag::audio_agent::RequestOption opt;
     opt.set_label(owner);
     req.mutable_option()->PackFrom(opt);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     auto st = stub->AddInput(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -496,9 +496,9 @@ bool MediaAgentBridge::audioRemoveInput(const std::string& endpoint, const std::
 {
     auto stub = audioStub(endpoint);
     grpc::ClientContext ctx;
-    owt::RemoveInputRequest req;
+    framedag::RemoveInputRequest req;
     req.set_id(streamId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     return stub->RemoveInput(&ctx, req, &rep).ok();
 }
 
@@ -509,7 +509,7 @@ bool MediaAgentBridge::audioLinkup(const std::string& endpoint,
 {
     auto stub = audioStub(endpoint);
     grpc::ClientContext ctx;
-    owt::LinkupRequest req;
+    framedag::LinkupRequest req;
     req.set_id(streamId);
     auto* a = req.mutable_from()->mutable_audio();
     a->set_id(audioSrc.id);
@@ -517,7 +517,7 @@ bool MediaAgentBridge::audioLinkup(const std::string& endpoint,
         a->set_ip(audioSrc.ip);
         a->set_port(audioSrc.port);
     }
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     auto st = stub->Linkup(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -530,9 +530,9 @@ bool MediaAgentBridge::audioCutoff(const std::string& endpoint, const std::strin
 {
     auto stub = audioStub(endpoint);
     grpc::ClientContext ctx;
-    owt::CutoffRequest req;
+    framedag::CutoffRequest req;
     req.set_id(streamId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     return stub->Cutoff(&ctx, req, &rep).ok();
 }
 
@@ -544,11 +544,11 @@ bool MediaAgentBridge::audioGenerate(const std::string& endpoint,
 {
     auto stub = audioStub(endpoint);
     grpc::ClientContext ctx;
-    owt::GenerateRequest req;
+    framedag::GenerateRequest req;
     req.set_id(forWhom);
     req.mutable_media()->mutable_audio()->mutable_format()->set_codec(
         codec.empty() ? "opus_48000_2" : codec);
-    owt::GenerateReply rep;
+    framedag::GenerateReply rep;
     auto st = stub->Generate(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -562,9 +562,9 @@ bool MediaAgentBridge::audioDegenerate(const std::string& endpoint, const std::s
 {
     auto stub = audioStub(endpoint);
     grpc::ClientContext ctx;
-    owt::DegenerateRequest req;
+    framedag::DegenerateRequest req;
     req.set_id(outStreamId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     return stub->Degenerate(&ctx, req, &rep).ok();
 }
 
@@ -575,8 +575,8 @@ bool MediaAgentBridge::audioGetInternalAddress(const std::string& endpoint,
 {
     auto stub = audioStub(endpoint);
     grpc::ClientContext ctx;
-    owt::AddressReply rep;
-    auto st = stub->GetInternalAddress(&ctx, owt::Empty{}, &rep);
+    framedag::AddressReply rep;
+    auto st = stub->GetInternalAddress(&ctx, framedag::Empty{}, &rep);
     if (!st.ok()) {
         err = st.error_message();
         return false;
@@ -617,11 +617,11 @@ bool MediaAgentBridge::initVideoMixer(const std::string& endpoint,
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
-    owt::InitRequest req;
+    framedag::InitRequest req;
     req.set_id(roomId + "-" + label);
     req.set_type("mixing");
     req.set_domain(roomId);
-    owt::video_agent::RequestOption opt;
+    framedag::video_agent::RequestOption opt;
     opt.set_label(label);
     auto* params = opt.mutable_init()->mutable_parameters();
     params->mutable_resolution()->set_width(width);
@@ -629,7 +629,7 @@ bool MediaAgentBridge::initVideoMixer(const std::string& endpoint,
     params->set_framerate(fps);
     params->set_keyframeinterval(2);
     req.mutable_option()->PackFrom(opt);
-    owt::video_agent::InitReply rep;
+    framedag::video_agent::InitReply rep;
     auto st = stub->Init(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -642,8 +642,8 @@ bool MediaAgentBridge::deinitVideoMixer(const std::string& endpoint)
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
-    owt::SimpleReply rep;
-    return stub->Deinit(&ctx, owt::Empty{}, &rep).ok();
+    framedag::SimpleReply rep;
+    return stub->Deinit(&ctx, framedag::Empty{}, &rep).ok();
 }
 
 bool MediaAgentBridge::videoAddInput(const std::string& endpoint,
@@ -653,11 +653,11 @@ bool MediaAgentBridge::videoAddInput(const std::string& endpoint,
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
-    owt::AddInputRequest req;
+    framedag::AddInputRequest req;
     req.set_id(streamId);
     req.set_type("internal");
     req.mutable_media()->mutable_video()->set_codec(codec.empty() ? "vp8" : codec);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     auto st = stub->AddInput(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -670,9 +670,9 @@ bool MediaAgentBridge::videoRemoveInput(const std::string& endpoint, const std::
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
-    owt::RemoveInputRequest req;
+    framedag::RemoveInputRequest req;
     req.set_id(streamId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     return stub->RemoveInput(&ctx, req, &rep).ok();
 }
 
@@ -683,7 +683,7 @@ bool MediaAgentBridge::videoLinkup(const std::string& endpoint,
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
-    owt::LinkupRequest req;
+    framedag::LinkupRequest req;
     req.set_id(streamId);
     auto* v = req.mutable_from()->mutable_video();
     v->set_id(videoSrc.id);
@@ -691,7 +691,7 @@ bool MediaAgentBridge::videoLinkup(const std::string& endpoint,
         v->set_ip(videoSrc.ip);
         v->set_port(videoSrc.port);
     }
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     auto st = stub->Linkup(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -704,9 +704,9 @@ bool MediaAgentBridge::videoCutoff(const std::string& endpoint, const std::strin
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
-    owt::CutoffRequest req;
+    framedag::CutoffRequest req;
     req.set_id(streamId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     return stub->Cutoff(&ctx, req, &rep).ok();
 }
 
@@ -720,7 +720,7 @@ bool MediaAgentBridge::videoGenerate(const std::string& endpoint,
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
-    owt::GenerateRequest req;
+    framedag::GenerateRequest req;
     auto* v = req.mutable_media()->mutable_video();
     v->mutable_format()->set_codec(codec.empty() ? "vp8" : codec);
     auto* p = v->mutable_parameters();
@@ -728,7 +728,7 @@ bool MediaAgentBridge::videoGenerate(const std::string& endpoint,
     p->mutable_resolution()->set_height(height);
     p->set_framerate(fps);
     p->set_keyframeinterval(2);
-    owt::GenerateReply rep;
+    framedag::GenerateReply rep;
     auto st = stub->Generate(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -742,9 +742,9 @@ bool MediaAgentBridge::videoDegenerate(const std::string& endpoint, const std::s
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
-    owt::DegenerateRequest req;
+    framedag::DegenerateRequest req;
     req.set_id(outStreamId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     return stub->Degenerate(&ctx, req, &rep).ok();
 }
 
@@ -755,10 +755,10 @@ bool MediaAgentBridge::videoSetRegion(const std::string& endpoint,
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
-    owt::video_agent::RegionRequest req;
+    framedag::video_agent::RegionRequest req;
     req.set_streamid(streamId);
     req.set_regionid(regionId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     auto st = stub->SetRegion(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -773,9 +773,9 @@ bool MediaAgentBridge::videoSetPrimary(const std::string& endpoint,
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
-    owt::IdRequest req;
+    framedag::IdRequest req;
     req.set_id(streamId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     auto st = stub->SetPrimary(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -791,8 +791,8 @@ bool MediaAgentBridge::videoGetInternalAddress(const std::string& endpoint,
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
-    owt::AddressReply rep;
-    auto st = stub->GetInternalAddress(&ctx, owt::Empty{}, &rep);
+    framedag::AddressReply rep;
+    auto st = stub->GetInternalAddress(&ctx, framedag::Empty{}, &rep);
     if (!st.ok()) {
         err = st.error_message();
         return false;
@@ -818,11 +818,11 @@ void MediaAgentBridge::startWebRtcListener(const std::string& endpoint,
     grpc::ClientContext* rawCtx = listener->ctx.get();
     auto ch = getOrCreateChannel(endpoint);
     listener->thread = std::jthread([ch, endpoint, listenerId, rawCtx, cb = std::move(cb)] {
-        auto stub = owt::webrtc_agent::WebRTCAgent::NewStub(ch);
-        owt::ListenRequest req;
+        auto stub = framedag::webrtc_agent::WebRTCAgent::NewStub(ch);
+        framedag::ListenRequest req;
         req.set_id(listenerId);
         auto reader = stub->ListenToNotifications(rawCtx, req);
-        owt::ProgressNotification notif;
+        framedag::ProgressNotification notif;
         while (reader->Read(&notif)) {
             if (cb) {
                 cb(endpoint, notif);
@@ -847,11 +847,11 @@ void MediaAgentBridge::startAudioListener(const std::string& endpoint,
     grpc::ClientContext* rawCtx = listener->ctx.get();
     auto ch = getOrCreateChannel(endpoint);
     listener->thread = std::jthread([ch, endpoint, listenerId, rawCtx, cb = std::move(cb)] {
-        auto stub = owt::audio_agent::AudioAgent::NewStub(ch);
-        owt::ListenRequest req;
+        auto stub = framedag::audio_agent::AudioAgent::NewStub(ch);
+        framedag::ListenRequest req;
         req.set_id(listenerId);
         auto reader = stub->ListenToNotifications(rawCtx, req);
-        owt::ProgressNotification notif;
+        framedag::ProgressNotification notif;
         while (reader->Read(&notif)) {
             if (cb) {
                 cb(endpoint, notif);
@@ -876,11 +876,11 @@ void MediaAgentBridge::startVideoListener(const std::string& endpoint,
     grpc::ClientContext* rawCtx = listener->ctx.get();
     auto ch = getOrCreateChannel(endpoint);
     listener->thread = std::jthread([ch, endpoint, listenerId, rawCtx, cb = std::move(cb)] {
-        auto stub = owt::video_agent::VideoAgent::NewStub(ch);
-        owt::ListenRequest req;
+        auto stub = framedag::video_agent::VideoAgent::NewStub(ch);
+        framedag::ListenRequest req;
         req.set_id(listenerId);
         auto reader = stub->ListenToNotifications(rawCtx, req);
-        owt::ProgressNotification notif;
+        framedag::ProgressNotification notif;
         while (reader->Read(&notif)) {
             if (cb) {
                 cb(endpoint, notif);
@@ -911,11 +911,11 @@ bool MediaAgentBridge::resolveRecordingAgent(const std::string& task,
 }
 
 bool MediaAgentBridge::startRecording(const std::string& endpoint,
-                                      const owt::recording_agent::StartRecordingRequest& req,
-                                      owt::recording_agent::RecordingInfo& repOut,
+                                      const framedag::recording_agent::StartRecordingRequest& req,
+                                      framedag::recording_agent::RecordingInfo& repOut,
                                       std::string& err)
 {
-    auto stub = owt::recording_agent::RecordingAgent::NewStub(getOrCreateChannel(endpoint));
+    auto stub = framedag::recording_agent::RecordingAgent::NewStub(getOrCreateChannel(endpoint));
     grpc::ClientContext ctx;
     auto st = stub->StartRecording(&ctx, req, &repOut);
     if (!st.ok()) {
@@ -929,11 +929,11 @@ bool MediaAgentBridge::stopRecording(const std::string& endpoint,
                                      const std::string& recId,
                                      std::string& err)
 {
-    auto stub = owt::recording_agent::RecordingAgent::NewStub(getOrCreateChannel(endpoint));
+    auto stub = framedag::recording_agent::RecordingAgent::NewStub(getOrCreateChannel(endpoint));
     grpc::ClientContext ctx;
-    owt::IdRequest req;
+    framedag::IdRequest req;
     req.set_id(recId);
-    owt::recording_agent::RecordingInfo rep;
+    framedag::recording_agent::RecordingInfo rep;
     auto st = stub->StopRecording(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -960,11 +960,11 @@ bool MediaAgentBridge::resolveStreamingAgent(const std::string& task,
 }
 
 bool MediaAgentBridge::startStreamingOut(const std::string& endpoint,
-                                         const owt::streaming_agent::StreamingOutRequest& req,
-                                         owt::streaming_agent::StreamingSessionInfo& repOut,
+                                         const framedag::streaming_agent::StreamingOutRequest& req,
+                                         framedag::streaming_agent::StreamingSessionInfo& repOut,
                                          std::string& err)
 {
-    auto stub = owt::streaming_agent::StreamingAgent::NewStub(getOrCreateChannel(endpoint));
+    auto stub = framedag::streaming_agent::StreamingAgent::NewStub(getOrCreateChannel(endpoint));
     grpc::ClientContext ctx;
     auto st = stub->StartStreamingOut(&ctx, req, &repOut);
     if (!st.ok()) {
@@ -978,11 +978,11 @@ bool MediaAgentBridge::stopStreamingOut(const std::string& endpoint,
                                         const std::string& id,
                                         std::string& err)
 {
-    auto stub = owt::streaming_agent::StreamingAgent::NewStub(getOrCreateChannel(endpoint));
+    auto stub = framedag::streaming_agent::StreamingAgent::NewStub(getOrCreateChannel(endpoint));
     grpc::ClientContext ctx;
-    owt::IdRequest req;
+    framedag::IdRequest req;
     req.set_id(id);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     auto st = stub->StopStreamingOut(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -992,11 +992,11 @@ bool MediaAgentBridge::stopStreamingOut(const std::string& endpoint,
 }
 
 bool MediaAgentBridge::startStreamingIn(const std::string& endpoint,
-                                        const owt::streaming_agent::StreamingInAgentRequest& req,
-                                        owt::streaming_agent::StreamingSessionInfo& repOut,
+                                        const framedag::streaming_agent::StreamingInAgentRequest& req,
+                                        framedag::streaming_agent::StreamingSessionInfo& repOut,
                                         std::string& err)
 {
-    auto stub = owt::streaming_agent::StreamingAgent::NewStub(getOrCreateChannel(endpoint));
+    auto stub = framedag::streaming_agent::StreamingAgent::NewStub(getOrCreateChannel(endpoint));
     grpc::ClientContext ctx;
     auto st = stub->StartStreamingIn(&ctx, req, &repOut);
     if (!st.ok()) {
@@ -1010,11 +1010,11 @@ bool MediaAgentBridge::stopStreamingIn(const std::string& endpoint,
                                        const std::string& id,
                                        std::string& err)
 {
-    auto stub = owt::streaming_agent::StreamingAgent::NewStub(getOrCreateChannel(endpoint));
+    auto stub = framedag::streaming_agent::StreamingAgent::NewStub(getOrCreateChannel(endpoint));
     grpc::ClientContext ctx;
-    owt::IdRequest req;
+    framedag::IdRequest req;
     req.set_id(id);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     auto st = stub->StopStreamingIn(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -1041,11 +1041,11 @@ bool MediaAgentBridge::resolveAnalyticsAgent(const std::string& task,
 }
 
 bool MediaAgentBridge::startAnalysis(const std::string& endpoint,
-                                     const owt::analytics_agent::StartAnalysisRequest& req,
-                                     owt::analytics_agent::AnalysisSessionInfo& repOut,
+                                     const framedag::analytics_agent::StartAnalysisRequest& req,
+                                     framedag::analytics_agent::AnalysisSessionInfo& repOut,
                                      std::string& err)
 {
-    auto stub = owt::analytics_agent::AnalyticsAgent::NewStub(getOrCreateChannel(endpoint));
+    auto stub = framedag::analytics_agent::AnalyticsAgent::NewStub(getOrCreateChannel(endpoint));
     grpc::ClientContext ctx;
     auto st = stub->StartAnalysis(&ctx, req, &repOut);
     if (!st.ok()) {
@@ -1059,11 +1059,11 @@ bool MediaAgentBridge::stopAnalysis(const std::string& endpoint,
                                     const std::string& id,
                                     std::string& err)
 {
-    auto stub = owt::analytics_agent::AnalyticsAgent::NewStub(getOrCreateChannel(endpoint));
+    auto stub = framedag::analytics_agent::AnalyticsAgent::NewStub(getOrCreateChannel(endpoint));
     grpc::ClientContext ctx;
-    owt::IdRequest req;
+    framedag::IdRequest req;
     req.set_id(id);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     auto st = stub->StopAnalysis(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -1090,11 +1090,11 @@ bool MediaAgentBridge::resolveSipGateway(const std::string& task,
 }
 
 bool MediaAgentBridge::sipMakeCall(const std::string& endpoint,
-                                   const owt::sip_gateway::SipMakeCallRequest& req,
-                                   owt::sip_gateway::SipCallInfo& repOut,
+                                   const framedag::sip_gateway::SipMakeCallRequest& req,
+                                   framedag::sip_gateway::SipCallInfo& repOut,
                                    std::string& err)
 {
-    auto stub = owt::sip_gateway::SipGateway::NewStub(getOrCreateChannel(endpoint));
+    auto stub = framedag::sip_gateway::SipGateway::NewStub(getOrCreateChannel(endpoint));
     grpc::ClientContext ctx;
     auto st = stub->MakeCall(&ctx, req, &repOut);
     if (!st.ok()) {
@@ -1108,11 +1108,11 @@ bool MediaAgentBridge::sipEndCall(const std::string& endpoint,
                                   const std::string& callId,
                                   std::string& err)
 {
-    auto stub = owt::sip_gateway::SipGateway::NewStub(getOrCreateChannel(endpoint));
+    auto stub = framedag::sip_gateway::SipGateway::NewStub(getOrCreateChannel(endpoint));
     grpc::ClientContext ctx;
-    owt::IdRequest req;
+    framedag::IdRequest req;
     req.set_id(callId);
-    owt::SimpleReply rep;
+    framedag::SimpleReply rep;
     auto st = stub->EndCall(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -1122,12 +1122,12 @@ bool MediaAgentBridge::sipEndCall(const std::string& endpoint,
 }
 
 bool MediaAgentBridge::sipListCalls(const std::string& endpoint,
-                                    owt::sip_gateway::SipCallList& repOut,
+                                    framedag::sip_gateway::SipCallList& repOut,
                                     std::string& err)
 {
-    auto stub = owt::sip_gateway::SipGateway::NewStub(getOrCreateChannel(endpoint));
+    auto stub = framedag::sip_gateway::SipGateway::NewStub(getOrCreateChannel(endpoint));
     grpc::ClientContext ctx;
-    auto st = stub->ListCalls(&ctx, owt::Empty{}, &repOut);
+    auto st = stub->ListCalls(&ctx, framedag::Empty{}, &repOut);
     if (!st.ok()) {
         err = st.error_message();
         return false;
@@ -1139,20 +1139,20 @@ bool MediaAgentBridge::getRemoteStreamAddress(const std::string& remoteConfEndpo
                                               const std::string& streamId,
                                               std::string& ipOut,
                                               int32_t& portOut,
-                                              owt::conference_agent::Stream* infoOut,
+                                              framedag::conference_agent::Stream* infoOut,
                                               std::string& err)
 {
-    auto stub = owt::conference_agent::ConferenceAgent::NewStub(getOrCreateChannel(remoteConfEndpoint));
+    auto stub = framedag::conference_agent::ConferenceAgent::NewStub(getOrCreateChannel(remoteConfEndpoint));
     if (infoOut) {
         grpc::ClientContext ictx;
-        owt::IdRequest ireq;
+        framedag::IdRequest ireq;
         ireq.set_id(streamId);
         (void)stub->GetStreamInfo(&ictx, ireq, infoOut);
     }
     grpc::ClientContext ctx;
-    owt::IdRequest req;
+    framedag::IdRequest req;
     req.set_id(streamId);
-    owt::AddressReply rep;
+    framedag::AddressReply rep;
     auto st = stub->GetStreamInternalAddress(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
@@ -1163,4 +1163,4 @@ bool MediaAgentBridge::getRemoteStreamAddress(const std::string& remoteConfEndpo
     return !ipOut.empty() && portOut > 0;
 }
 
-} // namespace owt_conference
+} // namespace framedag_conference

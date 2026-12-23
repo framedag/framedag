@@ -2,23 +2,23 @@ find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 pkg_check_modules(GRPC REQUIRED IMPORTED_TARGET grpc++)
 
-add_library(owt_recording_agent_lib STATIC
+add_library(framedag_recording_agent_lib STATIC
   RecordingAgentService.cpp
 )
 
-target_include_directories(owt_recording_agent_lib
+target_include_directories(framedag_recording_agent_lib
   PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-target_link_libraries(owt_recording_agent_lib
+target_link_libraries(framedag_recording_agent_lib
   PUBLIC
-    owt_base
-    owt_common
-    owt_protos
+    framedag_base
+    framedag_common
+    framedag_protos
     PkgConfig::GRPC
     Threads::Threads
 )
 
-add_executable(owt_recording_agent main.cpp)
-target_link_libraries(owt_recording_agent PRIVATE owt_recording_agent_lib owt_cluster_client)
+add_executable(framedag_recording_agent main.cpp)
+target_link_libraries(framedag_recording_agent PRIVATE framedag_recording_agent_lib framedag_cluster_client)

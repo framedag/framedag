@@ -1,6 +1,6 @@
-if(OWT_RTC_ADAPTER_STANDALONE)
+if(FRAMEDAG_RTC_ADAPTER_STANDALONE)
   cmake_minimum_required(VERSION 3.25)
-  project(owt_rtc_adapter_sub LANGUAGES C CXX)
+  project(framedag_rtc_adapter_sub LANGUAGES C CXX)
 
   set(CMAKE_CXX_STANDARD 20)
   set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,21 +11,21 @@ if(OWT_RTC_ADAPTER_STANDALONE)
   find_package(WebRTC REQUIRED)
   find_package(Threads REQUIRED)
 
-  add_library(owt_rtc_adapter SHARED
+  add_library(framedag_rtc_adapter SHARED
     RtcAdapter.cc
     VideoReceiveAdapter.cc
     VideoSendAdapter.cc
     AudioSendAdapter.cc
   )
 
-  target_include_directories(owt_rtc_adapter
+  target_include_directories(framedag_rtc_adapter
     PRIVATE
       "${CMAKE_CURRENT_SOURCE_DIR}"
       "${CMAKE_CURRENT_SOURCE_DIR}/../common"
-      "${CMAKE_CURRENT_SOURCE_DIR}/../owt_base"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../framedag_base"
   )
 
-  target_compile_definitions(owt_rtc_adapter
+  target_compile_definitions(framedag_rtc_adapter
     PRIVATE
       WEBRTC_POSIX
       WEBRTC_LINUX
@@ -34,19 +34,19 @@ if(OWT_RTC_ADAPTER_STANDALONE)
       _LIBCPP_ABI_VERSION=2
       _LIBCPP_DISABLE_AVAILABILITY
       _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE
-      OWT_RTC_ADAPTER_EXPORTS
+      FRAMEDAG_RTC_ADAPTER_EXPORTS
   )
 
-  target_compile_options(owt_rtc_adapter
+  target_compile_options(framedag_rtc_adapter
     PRIVATE
       -fvisibility=hidden
       -fvisibility-inlines-hidden
       -nostdinc++
-      "-isystem${OWT_WEBRTC_LIBCXX_INCLUDE_DIR}"
+      "-isystem${FRAMEDAG_WEBRTC_LIBCXX_INCLUDE_DIR}"
       -Wno-nullability-completeness
   )
 
-  target_link_libraries(owt_rtc_adapter
+  target_link_libraries(framedag_rtc_adapter
     PRIVATE
       WebRTC::webrtc
       Threads::Threads
@@ -55,9 +55,9 @@ if(OWT_RTC_ADAPTER_STANDALONE)
       m
   )
 
-  target_link_options(owt_rtc_adapter
+  target_link_options(framedag_rtc_adapter
     PRIVATE
-      "-fuse-ld=${OWT_WEBRTC_LLD}"
+      "-fuse-ld=${FRAMEDAG_WEBRTC_LLD}"
       -nostdlib++
       -Wl,-Bsymbolic
       -Wl,--exclude-libs,ALL
@@ -68,36 +68,36 @@ if(OWT_RTC_ADAPTER_STANDALONE)
 else()
   include(ExternalProject)
 
-  set(RTC_ADAPTER_TOOLCHAIN_FILE "${OWT_WEBRTC_DIR}/toolchain.cmake")
+  set(RTC_ADAPTER_TOOLCHAIN_FILE "${FRAMEDAG_WEBRTC_DIR}/toolchain.cmake")
   if(NOT EXISTS "${RTC_ADAPTER_TOOLCHAIN_FILE}")
     message(FATAL_ERROR "WebRTC M161 toolchain not found at ${RTC_ADAPTER_TOOLCHAIN_FILE}. Run scripts/fetch_webrtc.sh first.")
   endif()
   include("${RTC_ADAPTER_TOOLCHAIN_FILE}")
 
   set(RTC_ADAPTER_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/subbuild")
-  set(RTC_ADAPTER_SO "${CMAKE_CURRENT_BINARY_DIR}/libowt_rtc_adapter.so")
+  set(RTC_ADAPTER_SO "${CMAKE_CURRENT_BINARY_DIR}/libframedag_rtc_adapter.so")
 
-  ExternalProject_Add(owt_rtc_adapter_build
+  ExternalProject_Add(framedag_rtc_adapter_build
     SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}"
     BINARY_DIR "${RTC_ADAPTER_BUILD_DIR}"
     CMAKE_ARGS
       -G Ninja
       -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
-      -DCMAKE_C_COMPILER=${OWT_WEBRTC_C_COMPILER}
-      -DCMAKE_CXX_COMPILER=${OWT_WEBRTC_CXX_COMPILER}
-      -DOWT_RTC_ADAPTER_STANDALONE=ON
-      -DOWT_WEBRTC_DIR=${OWT_WEBRTC_DIR}
+      -DCMAKE_C_COMPILER=${FRAMEDAG_WEBRTC_C_COMPILER}
+      -DCMAKE_CXX_COMPILER=${FRAMEDAG_WEBRTC_CXX_COMPILER}
+      -DFRAMEDAG_RTC_ADAPTER_STANDALONE=ON
+      -DFRAMEDAG_WEBRTC_DIR=${FRAMEDAG_WEBRTC_DIR}
     BUILD_ALWAYS TRUE
     BUILD_BYPRODUCTS "${RTC_ADAPTER_SO}"
     INSTALL_COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      "${RTC_ADAPTER_BUILD_DIR}/libowt_rtc_adapter.so"
+      "${RTC_ADAPTER_BUILD_DIR}/libframedag_rtc_adapter.so"
       "${RTC_ADAPTER_SO}"
   )
 
-  add_library(owt_rtc_adapter SHARED IMPORTED GLOBAL)
-  set_target_properties(owt_rtc_adapter PROPERTIES
+  add_library(framedag_rtc_adapter SHARED IMPORTED GLOBAL)
+  set_target_properties(framedag_rtc_adapter PROPERTIES
     IMPORTED_LOCATION "${RTC_ADAPTER_SO}"
-    INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR};${CMAKE_CURRENT_SOURCE_DIR}/../owt_base"
+    INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR};${CMAKE_CURRENT_SOURCE_DIR}/../framedag_base"
   )
-  add_dependencies(owt_rtc_adapter owt_rtc_adapter_build)
+  add_dependencies(framedag_rtc_adapter framedag_rtc_adapter_build)
 endif()

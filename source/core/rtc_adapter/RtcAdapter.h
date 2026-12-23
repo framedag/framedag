@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// ABI-stable boundary header between libc++ (libowt_rtc_adapter.so) and
-// libstdc++ (owt_base / agents / tests). Do NOT put STL containers or smart
+// ABI-stable boundary header between libc++ (libframedag_rtc_adapter.so) and
+// libstdc++ (framedag_base / agents / tests). Do NOT put STL containers or smart
 // pointers in virtual method signatures or exported symbols.
 
 #ifndef RTC_ADAPTER_RTC_ADAPTER_H_
@@ -14,10 +14,10 @@
 
 #include <MediaFrameDefs.h>
 
-#if defined(OWT_RTC_ADAPTER_EXPORTS)
-#define OWT_RTC_ADAPTER_API __attribute__((visibility("default")))
+#if defined(FRAMEDAG_RTC_ADAPTER_EXPORTS)
+#define FRAMEDAG_RTC_ADAPTER_API __attribute__((visibility("default")))
 #else
-#define OWT_RTC_ADAPTER_API
+#define FRAMEDAG_RTC_ADAPTER_API
 #endif
 
 namespace rtc_adapter {
@@ -31,19 +31,19 @@ public:
 class AdapterFrameListener {
 public:
     virtual ~AdapterFrameListener() = default;
-    virtual void onAdapterFrame(const owt_base::Frame& frame) = 0;
+    virtual void onAdapterFrame(const framedag_base::Frame& frame) = 0;
 };
 
 class AdapterFeedbackListener {
 public:
     virtual ~AdapterFeedbackListener() = default;
-    virtual void onFeedback(const owt_base::FeedbackMsg& msg) = 0;
+    virtual void onFeedback(const framedag_base::FeedbackMsg& msg) = 0;
 };
 
 struct AdapterStats {
     int width = 0;
     int height = 0;
-    owt_base::FrameFormat format = owt_base::FRAME_FORMAT_UNKNOWN;
+    framedag_base::FrameFormat format = framedag_base::FRAME_FORMAT_UNKNOWN;
 };
 
 class AdapterStatsListener {
@@ -68,7 +68,7 @@ public:
         uint32_t estimated_bandwidth = 0;
     };
     virtual ~VideoSendAdapter() = default;
-    virtual void onFrame(const owt_base::Frame&) = 0;
+    virtual void onFrame(const framedag_base::Frame&) = 0;
     virtual int onRtcpData(const char* data, int len) = 0;
     virtual uint32_t ssrc() = 0;
     virtual void reset() = 0;
@@ -84,7 +84,7 @@ public:
 class AudioSendAdapter {
 public:
     virtual ~AudioSendAdapter() = default;
-    virtual void onFrame(const owt_base::Frame&) = 0;
+    virtual void onFrame(const framedag_base::Frame&) = 0;
     virtual int onRtcpData(const char* data, int len) = 0;
     virtual uint32_t ssrc() = 0;
 };
@@ -188,7 +188,7 @@ using UniqueAudioReceiveAdapter =
 using UniqueAudioSendAdapter =
     std::unique_ptr<AudioSendAdapter, RtcAdapter::AudioSendDeleter>;
 
-class OWT_RTC_ADAPTER_API RtcAdapterFactory {
+class FRAMEDAG_RTC_ADAPTER_API RtcAdapterFactory {
 public:
     static RtcAdapter* CreateRtcAdapter();
     static void DestroyRtcAdapter(RtcAdapter*);

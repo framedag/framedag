@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -15,12 +15,12 @@ using namespace std::chrono_literals;
 
 TEST(ClusterManagerTest, JoinScheduleStrategiesAndTaskLifecycle)
 {
-    owt_cluster::ClusterManagerConfig cfg;
+    framedag_cluster::ClusterManagerConfig cfg;
     cfg.checkAlivePeriodMs = 500;
     cfg.checkAliveCount = 3;
     cfg.strategies["webrtc"] = "least-used";
     cfg.strategies["video"] = "round-robin";
-    owt_cluster::ClusterManagerService service(cfg);
+    framedag_cluster::ClusterManagerService service(cfg);
 
     int port = 0;
     grpc::ServerBuilder builder;
@@ -29,7 +29,7 @@ TEST(ClusterManagerTest, JoinScheduleStrategiesAndTaskLifecycle)
     auto server = builder.BuildAndStart();
     ASSERT_NE(server, nullptr);
 
-    auto stub = owt::cluster_manager::ClusterManager::NewStub(
+    auto stub = framedag::cluster_manager::ClusterManager::NewStub(
         grpc::CreateChannel("127.0.0.1:" + std::to_string(port),
                             grpc::InsecureChannelCredentials()));
 
@@ -37,7 +37,7 @@ TEST(ClusterManagerTest, JoinScheduleStrategiesAndTaskLifecycle)
                           int grpcPort, double load, const std::string& region,
                           const std::vector<std::string>& decCodecs = {}) {
         grpc::ClientContext ctx;
-        owt::cluster_manager::JoinInfo req;
+        framedag::cluster_manager::JoinInfo req;
         req.set_id(id);
         req.set_purpose(purpose);
         auto* info = req.mutable_info();
@@ -52,7 +52,7 @@ TEST(ClusterManagerTest, JoinScheduleStrategiesAndTaskLifecycle)
         for (const auto& c : decCodecs) {
             info->mutable_capacity()->mutable_video()->add_decode(c);
         }
-        owt::cluster_manager::JoinReply rep;
+        framedag::cluster_manager::JoinReply rep;
         ASSERT_TRUE(stub->Join(&ctx, req, &rep).ok());
         EXPECT_EQ(rep.state(), 2);
     };
@@ -65,9 +65,9 @@ TEST(ClusterManagerTest, JoinScheduleStrategiesAndTaskLifecycle)
     // GetWorkers
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::TaskRequest req;
+        framedag::cluster_manager::TaskRequest req;
         req.set_purpose("webrtc");
-        owt::cluster_manager::ListReply rep;
+        framedag::cluster_manager::ListReply rep;
         ASSERT_TRUE(stub->GetWorkers(&ctx, req, &rep).ok());
         ASSERT_EQ(rep.list_size(), 2);
     }
@@ -75,10 +75,10 @@ TEST(ClusterManagerTest, JoinScheduleStrategiesAndTaskLifecycle)
     // least-used picks w2
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::ScheduleRequest req;
+        framedag::cluster_manager::ScheduleRequest req;
         req.set_purpose("webrtc");
         req.set_task("task-least");
-        owt::cluster_manager::JoinInfo rep;
+        framedag::cluster_manager::JoinInfo rep;
         ASSERT_TRUE(stub->Schedule(&ctx, req, &rep).ok());
         EXPECT_EQ(rep.id(), "w2");
     }
@@ -86,17 +86,17 @@ TEST(ClusterManagerTest, JoinScheduleStrategiesAndTaskLifecycle)
     // Idempotent reschedule for same task returns w2 even after w2 load increases
     {
         grpc::ClientContext lctx;
-        owt::cluster_manager::ReportRequest lreq;
+        framedag::cluster_manager::ReportRequest lreq;
         lreq.set_id("w2");
         lreq.set_load(0.95);
-        owt::SimpleReply lrep;
+        framedag::SimpleReply lrep;
         ASSERT_TRUE(stub->ReportLoad(&lctx, lreq, &lrep).ok());
 
         grpc::ClientContext sctx;
-        owt::cluster_manager::ScheduleRequest sreq;
+        framedag::cluster_manager::ScheduleRequest sreq;
         sreq.set_purpose("webrtc");
         sreq.set_task("task-least");
-        owt::cluster_manager::JoinInfo srep;
+        framedag::cluster_manager::JoinInfo srep;
         ASSERT_TRUE(stub->Schedule(&sctx, sreq, &srep).ok());
         EXPECT_EQ(srep.id(), "w2");
     }
@@ -104,11 +104,11 @@ TEST(ClusterManagerTest, JoinScheduleStrategiesAndTaskLifecycle)
     // Preference region="us" picks w1
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::ScheduleRequest req;
+        framedag::cluster_manager::ScheduleRequest req;
         req.set_purpose("webrtc");
         req.set_task("task-us");
         req.mutable_preference()->set_region("us");
-        owt::cluster_manager::JoinInfo rep;
+        framedag::cluster_manager::JoinInfo rep;
         ASSERT_TRUE(stub->Schedule(&ctx, req, &rep).ok());
         EXPECT_EQ(rep.id(), "w1");
     }
@@ -116,11 +116,11 @@ TEST(ClusterManagerTest, JoinScheduleStrategiesAndTaskLifecycle)
     // Video decode preference ["h265"] picks v2
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::ScheduleRequest req;
+        framedag::cluster_manager::ScheduleRequest req;
         req.set_purpose("video");
         req.set_task("task-hevc");
         req.mutable_preference()->mutable_video()->add_decode("h265");
-        owt::cluster_manager::JoinInfo rep;
+        framedag::cluster_manager::JoinInfo rep;
         ASSERT_TRUE(stub->Schedule(&ctx, req, &rep).ok());
         EXPECT_EQ(rep.id(), "v2");
     }
@@ -128,75 +128,75 @@ TEST(ClusterManagerTest, JoinScheduleStrategiesAndTaskLifecycle)
     // PickUpTasks / GetTasks / GetScheduled / LayDownTask / Unschedule / Quit
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::TaskRequest req;
+        framedag::cluster_manager::TaskRequest req;
         req.set_id("w1");
         req.add_tasks("room-42");
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         ASSERT_TRUE(stub->PickUpTasks(&ctx, req, &rep).ok());
     }
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::TaskRequest req;
+        framedag::cluster_manager::TaskRequest req;
         req.set_id("w1");
-        owt::cluster_manager::ListReply rep;
+        framedag::cluster_manager::ListReply rep;
         ASSERT_TRUE(stub->GetTasks(&ctx, req, &rep).ok());
         ASSERT_EQ(rep.list_size(), 1);
         EXPECT_EQ(rep.list(0), "room-42");
     }
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::TaskRequest req;
+        framedag::cluster_manager::TaskRequest req;
         req.set_purpose("webrtc");
         req.set_task("room-42");
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         ASSERT_TRUE(stub->GetScheduled(&ctx, req, &rep).ok());
         EXPECT_EQ(rep.message(), "w1");
     }
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::TaskRequest req;
+        framedag::cluster_manager::TaskRequest req;
         req.set_id("w1");
         req.set_task("room-42");
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         ASSERT_TRUE(stub->LayDownTask(&ctx, req, &rep).ok());
     }
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::TaskRequest req;
+        framedag::cluster_manager::TaskRequest req;
         req.set_id("w2");
         req.set_task("task-least");
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         ASSERT_TRUE(stub->Unschedule(&ctx, req, &rep).ok());
     }
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::TaskRequest req;
+        framedag::cluster_manager::TaskRequest req;
         req.set_id("w1");
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         ASSERT_TRUE(stub->Quit(&ctx, req, &rep).ok());
     }
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::TaskRequest req;
+        framedag::cluster_manager::TaskRequest req;
         req.set_id("w1");
-        owt::cluster_manager::JoinInfo rep;
+        framedag::cluster_manager::JoinInfo rep;
         EXPECT_EQ(stub->GetWorkerAttr(&ctx, req, &rep).error_code(), grpc::StatusCode::NOT_FOUND);
     }
 
     // ReportState=1 (initializing) excludes w2 from new schedule
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::ReportRequest req;
+        framedag::cluster_manager::ReportRequest req;
         req.set_id("w2");
         req.set_state(1);
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         ASSERT_TRUE(stub->ReportState(&ctx, req, &rep).ok());
 
         grpc::ClientContext sctx;
-        owt::cluster_manager::ScheduleRequest sreq;
+        framedag::cluster_manager::ScheduleRequest sreq;
         sreq.set_purpose("webrtc");
         sreq.set_task("new-task");
-        owt::cluster_manager::JoinInfo srep;
+        framedag::cluster_manager::JoinInfo srep;
         EXPECT_EQ(stub->Schedule(&sctx, sreq, &srep).error_code(), grpc::StatusCode::NOT_FOUND);
     }
 
@@ -206,10 +206,10 @@ TEST(ClusterManagerTest, JoinScheduleStrategiesAndTaskLifecycle)
 
 TEST(ClusterManagerTest, HeartbeatTimeoutEvictsDeadWorker)
 {
-    owt_cluster::ClusterManagerConfig cfg;
+    framedag_cluster::ClusterManagerConfig cfg;
     cfg.checkAlivePeriodMs = 40;
     cfg.checkAliveCount = 2;
-    owt_cluster::ClusterManagerService service(cfg);
+    framedag_cluster::ClusterManagerService service(cfg);
 
     int port = 0;
     grpc::ServerBuilder builder;
@@ -218,26 +218,26 @@ TEST(ClusterManagerTest, HeartbeatTimeoutEvictsDeadWorker)
     auto server = builder.BuildAndStart();
     ASSERT_NE(server, nullptr);
 
-    auto stub = owt::cluster_manager::ClusterManager::NewStub(
+    auto stub = framedag::cluster_manager::ClusterManager::NewStub(
         grpc::CreateChannel("127.0.0.1:" + std::to_string(port),
                             grpc::InsecureChannelCredentials()));
 
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::JoinInfo req;
+        framedag::cluster_manager::JoinInfo req;
         req.set_id("ephemeral-1");
         req.set_purpose("audio");
         req.mutable_info()->set_ip("127.0.0.1");
         req.mutable_info()->set_grpcport(7001);
         req.mutable_info()->set_maxload(1.0);
-        owt::cluster_manager::JoinReply rep;
+        framedag::cluster_manager::JoinReply rep;
         ASSERT_TRUE(stub->Join(&ctx, req, &rep).ok());
     }
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::TaskRequest req;
+        framedag::cluster_manager::TaskRequest req;
         req.set_id("ephemeral-1");
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         ASSERT_TRUE(stub->KeepAlive(&ctx, req, &rep).ok());
     }
 
@@ -246,9 +246,9 @@ TEST(ClusterManagerTest, HeartbeatTimeoutEvictsDeadWorker)
 
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::TaskRequest req;
+        framedag::cluster_manager::TaskRequest req;
         req.set_id("ephemeral-1");
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         EXPECT_EQ(stub->KeepAlive(&ctx, req, &rep).error_code(), grpc::StatusCode::NOT_FOUND);
     }
 

@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -29,7 +29,7 @@ namespace {
 
 using json = nlohmann::json;
 
-owt_test::HttpResponseData doHttpRequest(
+framedag_test::HttpResponseData doHttpRequest(
     uint16_t port,
     std::string_view method,
     const std::string& target,
@@ -41,7 +41,7 @@ owt_test::HttpResponseData doHttpRequest(
     if (!authHeader.empty()) {
         headers.emplace_back("Authorization", authHeader);
     }
-    return owt_test::httpRequest(port, method, target, body, headers);
+    return framedag_test::httpRequest(port, method, target, body, headers);
 }
 
 } // namespace
@@ -140,15 +140,15 @@ RawHttpResponse readRawHttpResponse(asio::ip::tcp::socket& socket)
 
 TEST(HttpProtocolTest, ChunkedRequestAndKeepAlive)
 {
-    const auto apiKey = owt_auth::generateApiKey("chunk");
-    owt_mgmt::ManagementApiConfig cfg;
+    const auto apiKey = framedag_auth::generateApiKey("chunk");
+    framedag_mgmt::ManagementApiConfig cfg;
     cfg.httpIp = "127.0.0.1";
     cfg.httpPort = 0;
     cfg.dbPath = ":memory:";
     cfg.bootstrapAdminPassword = "TestPassword!23";
     cfg.bootstrapApiKey = apiKey.fullKey;
     cfg.internalToken = "chunk-internal-token";
-    owt_mgmt::ManagementApiServer server(cfg);
+    framedag_mgmt::ManagementApiServer server(cfg);
     ASSERT_TRUE(server.start());
     const uint16_t port = server.listeningPort();
     ASSERT_GT(port, 0u);
@@ -193,10 +193,10 @@ TEST(HttpProtocolTest, ChunkedRequestAndKeepAlive)
 
 TEST(ManagementStoreAndAuthTest, ApiKeyScryptAndOneTimeJwtJti)
 {
-    auto gen = owt_auth::generateApiKey();
-    ASSERT_TRUE(owt_auth::isApiKeyFormat(gen.fullKey));
+    auto gen = framedag_auth::generateApiKey();
+    ASSERT_TRUE(framedag_auth::isApiKeyFormat(gen.fullKey));
 
-    owt_mgmt::ManagementStore store;
+    framedag_mgmt::ManagementStore store;
     ASSERT_TRUE(store.open(":memory:"));
     ASSERT_TRUE(store.ensureAdminUser("admin", "TestPass123!").has_value());
 
@@ -204,7 +204,7 @@ TEST(ManagementStoreAndAuthTest, ApiKeyScryptAndOneTimeJwtJti)
     ASSERT_TRUE(room.has_value());
     const std::string roomId = (*room)["_id"].get<std::string>();
 
-    owt_mgmt::ConsumedTokenRecord rec;
+    framedag_mgmt::ConsumedTokenRecord rec;
     rec.jti = "tok_test_1";
     rec.roomId = roomId;
     rec.user = "alice";
@@ -222,8 +222,8 @@ TEST(ManagementStoreAndAuthTest, ApiKeyScryptAndOneTimeJwtJti)
 TEST(ManagementApiTest, HttpRestAndOamProxyToConferenceAgent)
 {
     // 1. ClusterManager
-    owt_cluster::ClusterManagerConfig cmCfg;
-    owt_cluster::ClusterManagerService cmSvc(cmCfg);
+    framedag_cluster::ClusterManagerConfig cmCfg;
+    framedag_cluster::ClusterManagerService cmSvc(cmCfg);
     int cmPort = 0;
     grpc::ServerBuilder cmB;
     cmB.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &cmPort);
@@ -232,9 +232,9 @@ TEST(ManagementApiTest, HttpRestAndOamProxyToConferenceAgent)
     ASSERT_NE(cmServer, nullptr);
 
     // 2. ConferenceAgent
-    owt_conference::ConferenceAgentConfig confCfg;
+    framedag_conference::ConferenceAgentConfig confCfg;
     confCfg.clusterManagerAddress = "127.0.0.1:" + std::to_string(cmPort);
-    owt_conference::ConferenceAgentService confSvc(confCfg);
+    framedag_conference::ConferenceAgentService confSvc(confCfg);
     int confPort = 0;
     grpc::ServerBuilder cB;
     cB.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &confPort);
@@ -243,8 +243,8 @@ TEST(ManagementApiTest, HttpRestAndOamProxyToConferenceAgent)
     ASSERT_NE(confServer, nullptr);
 
     // 3. ManagementApiServer on ephemeral port + in-memory SQLite
-    const auto bootstrapKey = owt_auth::generateApiKey("testmgmt");
-    owt_mgmt::ManagementApiConfig apiCfg;
+    const auto bootstrapKey = framedag_auth::generateApiKey("testmgmt");
+    framedag_mgmt::ManagementApiConfig apiCfg;
     apiCfg.httpIp = "127.0.0.1";
     apiCfg.httpPort = 0;
     apiCfg.dbPath = ":memory:";
@@ -252,7 +252,7 @@ TEST(ManagementApiTest, HttpRestAndOamProxyToConferenceAgent)
     apiCfg.bootstrapAdminPassword = "TestPassword!23";
     apiCfg.bootstrapApiKey = bootstrapKey.fullKey;
     apiCfg.internalToken = "test-internal-token";
-    owt_mgmt::ManagementApiServer apiServer(apiCfg);
+    framedag_mgmt::ManagementApiServer apiServer(apiCfg);
     ASSERT_TRUE(apiServer.start());
     const uint16_t port = apiServer.listeningPort();
     ASSERT_GT(port, 0);
@@ -315,51 +315,51 @@ TEST(ManagementApiTest, HttpRestAndOamProxyToConferenceAgent)
     EXPECT_EQ(verify2.status, 401);
 
     // Register ConferenceAgent in ClusterManager for roomId
-    auto cmStub = owt::cluster_manager::ClusterManager::NewStub(
+    auto cmStub = framedag::cluster_manager::ClusterManager::NewStub(
         grpc::CreateChannel("127.0.0.1:" + std::to_string(cmPort),
                             grpc::InsecureChannelCredentials()));
     {
         grpc::ClientContext ctx;
-        owt::cluster_manager::JoinInfo req;
+        framedag::cluster_manager::JoinInfo req;
         req.set_id("conf-1");
         req.set_purpose("conference");
         req.mutable_info()->set_ip("127.0.0.1");
         req.mutable_info()->set_grpcport(confPort);
         req.mutable_info()->set_maxload(1.0);
         req.mutable_info()->set_state(2);
-        owt::cluster_manager::JoinReply rep;
+        framedag::cluster_manager::JoinReply rep;
         ASSERT_TRUE(cmStub->Join(&ctx, req, &rep).ok());
 
         grpc::ClientContext pctx;
-        owt::cluster_manager::TaskRequest preq;
+        framedag::cluster_manager::TaskRequest preq;
         preq.set_id("conf-1");
         preq.add_tasks(roomId);
-        owt::SimpleReply prep;
+        framedag::SimpleReply prep;
         ASSERT_TRUE(cmStub->PickUpTasks(&pctx, preq, &prep).ok());
     }
 
     // Join 2 participants and publish 1 stream on ConferenceAgent
-    auto confStub = owt::conference_agent::ConferenceAgent::NewStub(
+    auto confStub = framedag::conference_agent::ConferenceAgent::NewStub(
         grpc::CreateChannel("127.0.0.1:" + std::to_string(confPort),
                             grpc::InsecureChannelCredentials()));
     for (const char* pid : {"p1", "p2"}) {
         grpc::ClientContext ctx;
-        owt::conference_agent::JoinRequest req;
+        framedag::conference_agent::JoinRequest req;
         req.set_roomid(roomId);
         req.mutable_participant()->set_id(pid);
         req.mutable_participant()->set_user(pid);
         req.mutable_participant()->set_role("presenter");
-        owt::conference_agent::JoinReply rep;
+        framedag::conference_agent::JoinReply rep;
         ASSERT_TRUE(confStub->Join(&ctx, req, &rep).ok());
     }
     {
         grpc::ClientContext ctx;
-        owt::conference_agent::RoomPublish req;
+        framedag::conference_agent::RoomPublish req;
         req.set_participantid("p1");
         req.set_streamid("s1");
         req.mutable_pubinfo()->set_type("webrtc");
         req.mutable_pubinfo()->mutable_media()->mutable_video()->set_codec("vp8");
-        owt::SimpleReply rep;
+        framedag::SimpleReply rep;
         ASSERT_TRUE(confStub->Publish(&ctx, req, &rep).ok());
     }
 
@@ -462,15 +462,15 @@ TEST(ManagementApiTest, HttpRestAndOamProxyToConferenceAgent)
 }
 
 TEST(ManagementApiTest, AuthLifecycleApiKeysAuditAndRoomErrors) {
-    const auto bootstrapKey = owt_auth::generateApiKey("authflow");
-    owt_mgmt::ManagementApiConfig cfg;
+    const auto bootstrapKey = framedag_auth::generateApiKey("authflow");
+    framedag_mgmt::ManagementApiConfig cfg;
     cfg.httpIp = "127.0.0.1";
     cfg.httpPort = 0;
     cfg.dbPath = ":memory:";
     cfg.bootstrapAdminPassword = "TestPassword!23";
     cfg.bootstrapApiKey = bootstrapKey.fullKey;
     cfg.internalToken = "internal-test-token";
-    owt_mgmt::ManagementApiServer server(cfg);
+    framedag_mgmt::ManagementApiServer server(cfg);
     ASSERT_TRUE(server.start());
     const uint16_t port = server.listeningPort();
     ASSERT_GT(port, 0u);
@@ -482,15 +482,15 @@ TEST(ManagementApiTest, AuthLifecycleApiKeysAuditAndRoomErrors) {
         std::vector<std::pair<std::string, std::string>> all;
         all.emplace_back("Content-Type", "application/json");
         all.insert(all.end(), headers.begin(), headers.end());
-        return owt_test::httpRequest(port, method, target, body, all);
+        return framedag_test::httpRequest(port, method, target, body, all);
     };
     auto bearer = [](const std::string& token) {
         return std::vector<std::pair<std::string, std::string>>{{"Authorization", "Bearer " + token}};
     };
     auto refreshCookieValue = [](const std::string& setCookie) {
-        const size_t start = setCookie.find("owt_refresh=");
+        const size_t start = setCookie.find("framedag_refresh=");
         if (start == std::string::npos) return std::string{};
-        const size_t valueStart = start + std::string("owt_refresh=").size();
+        const size_t valueStart = start + std::string("framedag_refresh=").size();
         const size_t end = setCookie.find(';', valueStart);
         return setCookie.substr(valueStart, end == std::string::npos ? end : end - valueStart);
     };
@@ -523,20 +523,20 @@ TEST(ManagementApiTest, AuthLifecycleApiKeysAuditAndRoomErrors) {
     EXPECT_EQ(http("POST", "/v1/auth/refresh", "{}").status, 401);
     EXPECT_EQ(http("POST", "/v1/auth/refresh", R"({"refreshToken":"dead-token"})").status, 401);
     auto refresh1 = http("POST", "/v1/auth/refresh", "{}",
-                         {{"Cookie", "owt_refresh=" + raw1}});
+                         {{"Cookie", "framedag_refresh=" + raw1}});
     ASSERT_EQ(refresh1.status, 200) << refresh1.body;
     const std::string raw2 = refreshCookieValue(refresh1.header("Set-Cookie"));
     ASSERT_FALSE(raw2.empty());
-    EXPECT_EQ(http("POST", "/v1/auth/refresh", "{}", {{"Cookie", "owt_refresh=" + raw1}}).status,
+    EXPECT_EQ(http("POST", "/v1/auth/refresh", "{}", {{"Cookie", "framedag_refresh=" + raw1}}).status,
               401);
     auto refresh2 = http("POST", "/v1/auth/refresh",
                          json{{"refreshToken", raw2}}.dump());
     ASSERT_EQ(refresh2.status, 200) << refresh2.body;
     const std::string raw3 = refreshCookieValue(refresh2.header("Set-Cookie"));
     ASSERT_FALSE(raw3.empty());
-    auto logout = http("POST", "/v1/auth/logout", "{}", {{"Cookie", "owt_refresh=" + raw3}});
+    auto logout = http("POST", "/v1/auth/logout", "{}", {{"Cookie", "framedag_refresh=" + raw3}});
     EXPECT_EQ(logout.status, 200);
-    EXPECT_EQ(http("POST", "/v1/auth/refresh", "{}", {{"Cookie", "owt_refresh=" + raw3}}).status,
+    EXPECT_EQ(http("POST", "/v1/auth/refresh", "{}", {{"Cookie", "framedag_refresh=" + raw3}}).status,
               401);
     EXPECT_EQ(http("POST", "/v1/auth/logout", "{}").status, 200);
     EXPECT_EQ(http("POST", "/v1/auth/oidc/exchange", "{}").status, 404);

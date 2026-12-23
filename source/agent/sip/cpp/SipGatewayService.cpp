@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -10,21 +10,21 @@
 
 #include <Metrics.h>
 
-namespace owt_sip {
+namespace framedag_sip {
 
-DEFINE_LOGGER(SipGatewayService, "owt.SipGatewayService");
+DEFINE_LOGGER(SipGatewayService, "framedag.SipGatewayService");
 
 using namespace std::chrono_literals;
 
 namespace {
 
-class NoopServerListener final : public owt_base::InternalServer::Listener {
+class NoopServerListener final : public framedag_base::InternalServer::Listener {
 public:
     void onConnected(const std::string&) override {}
     void onDisconnected(const std::string&) override {}
 };
 
-class NoopClientListener final : public owt_base::InternalClient::Listener {
+class NoopClientListener final : public framedag_base::InternalClient::Listener {
 public:
     void onConnected() override {}
     void onDisconnected() override {}
@@ -33,8 +33,8 @@ public:
 NoopServerListener g_noopServerListener;
 NoopClientListener g_noopClientListener;
 
-bool sameSource(const owt::sip_gateway::InternalSource& a,
-                const owt::sip_gateway::InternalSource& b)
+bool sameSource(const framedag::sip_gateway::InternalSource& a,
+                const framedag::sip_gateway::InternalSource& b)
 {
     return a.id() == b.id() && a.ip() == b.ip() && a.port() == b.port() &&
            a.usetls() == b.usetls();
@@ -60,10 +60,10 @@ bool SipGatewayService::start()
     }
 
     if (!m_config.tlsCertFile.empty() && !m_config.tlsKeyFile.empty()) {
-        m_internalServer = std::make_unique<owt_base::InternalServer>(
+        m_internalServer = std::make_unique<framedag_base::InternalServer>(
             "tcp", 0, 0, &g_noopServerListener, m_config.tlsCertFile, m_config.tlsKeyFile);
     } else {
-        m_internalServer = std::make_unique<owt_base::InternalServer>(
+        m_internalServer = std::make_unique<framedag_base::InternalServer>(
             "tcp", 0, 0, &g_noopServerListener);
     }
 
@@ -142,7 +142,7 @@ void SipGatewayService::sendSip(const SipMessage& msg, const asio::ip::udp::endp
 
 void SipGatewayService::emitCallEvent(const CallEntry& call, const std::string& state)
 {
-    owt::sip_gateway::SipCallEvent ev;
+    framedag::sip_gateway::SipCallEvent ev;
     ev.set_callid(call.callId);
     ev.set_roomid(call.roomId);
     ev.set_peeruri(call.peerUri);
@@ -181,15 +181,15 @@ void SipGatewayService::teardownCallResources(const std::shared_ptr<CallEntry>& 
         call->rtpBridge.reset();
     }
     if (call->status == "established" || call->status == "dialing") {
-        owt_base::MetricsRegistry::instance().addGauge(
-            "owt_sip_calls_active", -1.0, "Active SIP calls");
+        framedag_base::MetricsRegistry::instance().addGauge(
+            "framedag_sip_calls_active", -1.0, "Active SIP calls");
     }
     call->status = "ended";
 }
 
-owt::sip_gateway::SipCallInfo SipGatewayService::toProto(const CallEntry& call) const
+framedag::sip_gateway::SipCallInfo SipGatewayService::toProto(const CallEntry& call) const
 {
-    owt::sip_gateway::SipCallInfo info;
+    framedag::sip_gateway::SipCallInfo info;
     info.set_callid(call.callId);
     info.set_roomid(call.roomId);
     info.set_peeruri(call.peerUri);
@@ -340,7 +340,7 @@ void SipGatewayService::handleIncomingInvite(const SipMessage& msg,
 
     std::string toHdr = msg.getHeader("To");
     if (toHdr.find("tag=") == std::string::npos) {
-        toHdr += ";tag=owt" + std::to_string(m_idCounter.fetch_add(1));
+        toHdr += ";tag=framedag" + std::to_string(m_idCounter.fetch_add(1));
     }
     call->fromHeader = toHdr;
 
@@ -348,10 +348,10 @@ void SipGatewayService::handleIncomingInvite(const SipMessage& msg,
         std::scoped_lock lock(m_mutex);
         m_calls[callId] = call;
     }
-    owt_base::MetricsRegistry::instance().incrementCounter(
-        "owt_sip_calls_total", 1.0, "Total SIP calls handled");
-    owt_base::MetricsRegistry::instance().addGauge(
-        "owt_sip_calls_active", 1.0, "Active SIP calls");
+    framedag_base::MetricsRegistry::instance().incrementCounter(
+        "framedag_sip_calls_total", 1.0, "Total SIP calls handled");
+    framedag_base::MetricsRegistry::instance().addGauge(
+        "framedag_sip_calls_active", 1.0, "Active SIP calls");
 
     SipMessage ok;
     ok.isRequest = false;
@@ -362,7 +362,7 @@ void SipGatewayService::handleIncomingInvite(const SipMessage& msg,
     ok.setHeader("To", toHdr);
     ok.setHeader("Call-ID", callId);
     ok.setHeader("CSeq", msg.getHeader("CSeq"));
-    ok.setHeader("Contact", "<sip:owt@" + m_config.sipIp + ":" + std::to_string(m_sipListeningPort) + ">");
+    ok.setHeader("Contact", "<sip:framedag@" + m_config.sipIp + ":" + std::to_string(m_sipListeningPort) + ">");
     ok.setHeader("Content-Type", "application/sdp");
     ok.body = answerSdp;
     sendSip(ok, sender);
@@ -429,8 +429,8 @@ void SipGatewayService::handleIncomingResponse(const SipMessage& msg,
 
 grpc::Status SipGatewayService::RegisterAccount(
     grpc::ServerContext* /*context*/,
-    const owt::sip_gateway::SipRegisterRequest* request,
-    owt::sip_gateway::SipAccountStatus* response)
+    const framedag::sip_gateway::SipRegisterRequest* request,
+    framedag::sip_gateway::SipAccountStatus* response)
 {
     if (request->sipserver().empty() || request->username().empty()) {
         return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
@@ -489,8 +489,8 @@ grpc::Status SipGatewayService::RegisterAccount(
 
 grpc::Status SipGatewayService::UnregisterAccount(
     grpc::ServerContext* /*context*/,
-    const owt::IdRequest* request,
-    owt::SimpleReply* response)
+    const framedag::IdRequest* request,
+    framedag::SimpleReply* response)
 {
     std::scoped_lock lock(m_mutex);
     if (m_accounts.erase(request->id()) == 0) {
@@ -502,8 +502,8 @@ grpc::Status SipGatewayService::UnregisterAccount(
 
 grpc::Status SipGatewayService::MakeCall(
     grpc::ServerContext* /*context*/,
-    const owt::sip_gateway::SipMakeCallRequest* request,
-    owt::sip_gateway::SipCallInfo* response)
+    const framedag::sip_gateway::SipMakeCallRequest* request,
+    framedag::sip_gateway::SipCallInfo* response)
 {
     auto uri = parseSipUri(request->peeruri());
     if (!uri) {
@@ -520,8 +520,8 @@ grpc::Status SipGatewayService::MakeCall(
     call->direction = "outbound";
     call->status = "dialing";
     call->inboundStreamId = "sip_in_" + callId;
-    call->fromHeader = "<sip:owt@" + m_config.sipIp + ":" + std::to_string(m_sipListeningPort) +
-                       ">;tag=owt" + callId;
+    call->fromHeader = "<sip:framedag@" + m_config.sipIp + ":" + std::to_string(m_sipListeningPort) +
+                       ">;tag=framedag" + callId;
     call->toHeader = "<" + request->peeruri() + ">";
 
     try {
@@ -549,10 +549,10 @@ grpc::Status SipGatewayService::MakeCall(
         std::scoped_lock lock(m_mutex);
         m_calls[callId] = call;
     }
-    owt_base::MetricsRegistry::instance().incrementCounter(
-        "owt_sip_calls_total", 1.0, "Total SIP calls handled");
-    owt_base::MetricsRegistry::instance().addGauge(
-        "owt_sip_calls_active", 1.0, "Active SIP calls");
+    framedag_base::MetricsRegistry::instance().incrementCounter(
+        "framedag_sip_calls_total", 1.0, "Total SIP calls handled");
+    framedag_base::MetricsRegistry::instance().addGauge(
+        "framedag_sip_calls_active", 1.0, "Active SIP calls");
 
     SipMessage invite;
     invite.isRequest = true;
@@ -564,7 +564,7 @@ grpc::Status SipGatewayService::MakeCall(
     invite.setHeader("To", call->toHeader);
     invite.setHeader("Call-ID", callId);
     invite.setHeader("CSeq", "1 INVITE");
-    invite.setHeader("Contact", "<sip:owt@" + m_config.sipIp + ":" +
+    invite.setHeader("Contact", "<sip:framedag@" + m_config.sipIp + ":" +
                                     std::to_string(m_sipListeningPort) + ">");
     invite.setHeader("Content-Type", "application/sdp");
     invite.body = offerSdp;
@@ -609,9 +609,9 @@ grpc::Status SipGatewayService::MakeCall(
     const bool shared =
         hasAudioSrc && hasVideoSrc && sameSource(request->audiosource(), request->videosource());
     call->sharedClient = shared;
-    auto makeClient = [&](const owt::sip_gateway::InternalSource& src) {
+    auto makeClient = [&](const framedag::sip_gateway::InternalSource& src) {
         const std::string ca = src.tlscafile().empty() ? m_config.tlsCaFile : src.tlscafile();
-        return std::make_unique<owt_base::InternalClient>(
+        return std::make_unique<framedag_base::InternalClient>(
             src.id(), "tcp", src.ip(), static_cast<unsigned int>(src.port()),
             &g_noopClientListener, src.usetls(), ca);
     };
@@ -651,8 +651,8 @@ grpc::Status SipGatewayService::MakeCall(
 
 grpc::Status SipGatewayService::EndCall(
     grpc::ServerContext* /*context*/,
-    const owt::IdRequest* request,
-    owt::SimpleReply* response)
+    const framedag::IdRequest* request,
+    framedag::SimpleReply* response)
 {
     std::shared_ptr<CallEntry> call;
     {
@@ -685,8 +685,8 @@ grpc::Status SipGatewayService::EndCall(
 
 grpc::Status SipGatewayService::ListCalls(
     grpc::ServerContext* /*context*/,
-    const owt::Empty* /*request*/,
-    owt::sip_gateway::SipCallList* response)
+    const framedag::Empty* /*request*/,
+    framedag::sip_gateway::SipCallList* response)
 {
     std::scoped_lock lock(m_mutex);
     for (const auto& [id, call] : m_calls) {
@@ -698,8 +698,8 @@ grpc::Status SipGatewayService::ListCalls(
 
 grpc::Status SipGatewayService::GetInternalAddress(
     grpc::ServerContext* /*context*/,
-    const owt::Empty* /*request*/,
-    owt::AddressReply* response)
+    const framedag::Empty* /*request*/,
+    framedag::AddressReply* response)
 {
     response->set_ip(m_config.internalIp);
     response->set_port(internalListeningPort());
@@ -708,8 +708,8 @@ grpc::Status SipGatewayService::GetInternalAddress(
 
 grpc::Status SipGatewayService::ListenToCallEvents(
     grpc::ServerContext* context,
-    const owt::IdRequest* request,
-    grpc::ServerWriter<owt::sip_gateway::SipCallEvent>* writer)
+    const framedag::IdRequest* request,
+    grpc::ServerWriter<framedag::sip_gateway::SipCallEvent>* writer)
 {
     auto q = std::make_shared<EventQueue>();
     q->filterId = request->id().empty() ? "*" : request->id();
@@ -722,7 +722,7 @@ grpc::Status SipGatewayService::ListenToCallEvents(
     }
 
     while (!context->IsCancelled()) {
-        owt::sip_gateway::SipCallEvent ev;
+        framedag::sip_gateway::SipCallEvent ev;
         bool hasItem = false;
         {
             std::unique_lock<std::mutex> qlock(q->mutex);
@@ -746,4 +746,4 @@ grpc::Status SipGatewayService::ListenToCallEvents(
     return grpc::Status::OK;
 }
 
-} // namespace owt_sip
+} // namespace framedag_sip

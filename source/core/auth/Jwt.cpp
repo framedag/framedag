@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -22,7 +22,7 @@
 
 #include "Crypto.h"
 
-namespace owt_auth {
+namespace framedag_auth {
 
 namespace {
 
@@ -96,7 +96,7 @@ std::string exportPublicPem(EVP_PKEY* pkey)
 
 std::string computeKidFromRaw(std::string_view rawPub)
 {
-    return "owt-" + sha256Hex(rawPub).substr(0, 12);
+    return "framedag-" + sha256Hex(rawPub).substr(0, 12);
 }
 
 int64_t currentEpochSec()
@@ -727,4 +727,4 @@ std::optional<nlohmann::json> publicJwkFromPem(const std::string& pem,
     return std::nullopt;
 }
 
-} // namespace owt_auth
+} // namespace framedag_auth

@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -12,7 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace owt_analytics {
+namespace framedag_analytics {
 
 using json = nlohmann::json;
 
@@ -39,7 +39,7 @@ bool MotionDetectorAnalyzer::configure(const std::string& configJson)
     return true;
 }
 
-std::optional<AnalysisResult> MotionDetectorAnalyzer::analyze(const owt_base::I420Buffer& frame,
+std::optional<AnalysisResult> MotionDetectorAnalyzer::analyze(const framedag_base::I420Buffer& frame,
                                                               uint32_t /*rtpTimestamp*/)
 {
     const int w = frame.width();
@@ -147,4 +147,4 @@ void registerBuiltinAnalyzers()
     });
 }
 
-} // namespace owt_analytics
+} // namespace framedag_analytics

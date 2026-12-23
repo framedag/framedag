@@ -2,7 +2,7 @@ syntax = "proto3";
 
 import "access_agent.proto";
 
-package owt.sip_gateway;
+package framedag.sip_gateway;
 
 message InternalSource {
   string id = 1;
@@ -68,10 +68,10 @@ message SipCallEvent {
 
 service SipGateway {
   rpc RegisterAccount(SipRegisterRequest) returns (SipAccountStatus) {}
-  rpc UnregisterAccount(owt.IdRequest) returns (owt.SimpleReply) {}
+  rpc UnregisterAccount(framedag.IdRequest) returns (framedag.SimpleReply) {}
   rpc MakeCall(SipMakeCallRequest) returns (SipCallInfo) {}
-  rpc EndCall(owt.IdRequest) returns (owt.SimpleReply) {}
-  rpc ListCalls(owt.Empty) returns (SipCallList) {}
-  rpc GetInternalAddress(owt.Empty) returns (owt.AddressReply) {}
-  rpc ListenToCallEvents(owt.IdRequest) returns (stream SipCallEvent) {}
+  rpc EndCall(framedag.IdRequest) returns (framedag.SimpleReply) {}
+  rpc ListCalls(framedag.Empty) returns (SipCallList) {}
+  rpc GetInternalAddress(framedag.Empty) returns (framedag.AddressReply) {}
+  rpc ListenToCallEvents(framedag.IdRequest) returns (stream SipCallEvent) {}
 }

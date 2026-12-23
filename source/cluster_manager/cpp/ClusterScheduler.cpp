@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -8,7 +8,7 @@
 #include <ranges>
 #include <limits>
 
-namespace owt_cluster {
+namespace framedag_cluster {
 
 namespace {
 
@@ -67,9 +67,9 @@ std::string ClusterScheduler::strategyForPurpose(const std::string& purpose) con
     return "least-used";
 }
 
-owt::cluster_manager::JoinInfo ClusterScheduler::toJoinInfo(const WorkerEntry& w)
+framedag::cluster_manager::JoinInfo ClusterScheduler::toJoinInfo(const WorkerEntry& w)
 {
-    owt::cluster_manager::JoinInfo out;
+    framedag::cluster_manager::JoinInfo out;
     out.set_id(w.id);
     out.set_purpose(w.purpose);
     *out.mutable_info() = w.info;
@@ -80,7 +80,7 @@ owt::cluster_manager::JoinInfo ClusterScheduler::toJoinInfo(const WorkerEntry& w
 }
 
 bool ClusterScheduler::matchesPreference(const WorkerEntry& w,
-                                         const owt::cluster_manager::Preference& pref)
+                                         const framedag::cluster_manager::Preference& pref)
 {
     if (w.state != 2) {
         return false;
@@ -148,7 +148,7 @@ void ClusterScheduler::removeWorkerLocked(const std::string& id)
 
 int ClusterScheduler::join(const std::string& id,
                            const std::string& purpose,
-                           const owt::cluster_manager::WorkerInfo& info)
+                           const framedag::cluster_manager::WorkerInfo& info)
 {
     std::scoped_lock lock(m_mutex);
     WorkerEntry entry;
@@ -318,10 +318,10 @@ std::string ClusterScheduler::selectWorker(const std::string& purpose,
     return best->id;
 }
 
-std::optional<owt::cluster_manager::JoinInfo> ClusterScheduler::schedule(
+std::optional<framedag::cluster_manager::JoinInfo> ClusterScheduler::schedule(
     const std::string& purpose,
     const std::string& task,
-    const owt::cluster_manager::Preference& pref,
+    const framedag::cluster_manager::Preference& pref,
     int reserveTimeMs)
 {
     std::scoped_lock lock(m_mutex);
@@ -387,7 +387,7 @@ bool ClusterScheduler::unschedule(const std::string& workerId, const std::string
     return true;
 }
 
-std::optional<owt::cluster_manager::JoinInfo> ClusterScheduler::getWorkerAttr(
+std::optional<framedag::cluster_manager::JoinInfo> ClusterScheduler::getWorkerAttr(
     const std::string& id) const
 {
     std::scoped_lock lock(m_mutex);
@@ -463,4 +463,4 @@ std::vector<std::string> ClusterScheduler::checkAliveTick()
     return evicted;
 }
 
-} // namespace owt_cluster
+} // namespace framedag_cluster

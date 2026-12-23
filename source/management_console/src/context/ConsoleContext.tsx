@@ -1,24 +1,24 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 
-import { OwtManagementClient } from '@/lib/api'
+import { FrameDAGManagementClient } from '@/lib/api'
 import { randomBase64Url, sha256Base64Url } from '@/lib/jwt'
-import { MockOwtManagementClient } from '@/lib/mockApi'
+import { MockFrameDAGManagementClient } from '@/lib/mockApi'
 import type {
   AuthConfigResponse,
   AuthMode,
   AuthUser,
   ConnectionStatus,
   EndpointConfig,
-  IOwtManagementClient,
+  IFrameDAGManagementClient,
 } from '@/lib/types'
 
-const STORAGE_ENDPOINT_KEY = 'owt_console_endpoint_v2'
-const STORAGE_THEME_KEY = 'owt_console_theme_v1'
-const SESSION_PKCE_VERIFIER_KEY = 'owt_oidc_pkce_verifier'
-const SESSION_PKCE_STATE_KEY = 'owt_oidc_pkce_state'
+const STORAGE_ENDPOINT_KEY = 'framedag_console_endpoint_v2'
+const STORAGE_THEME_KEY = 'framedag_console_theme_v1'
+const SESSION_PKCE_VERIFIER_KEY = 'framedag_oidc_pkce_verifier'
+const SESSION_PKCE_STATE_KEY = 'framedag_oidc_pkce_state'
 
 const DEFAULT_ENDPOINT: EndpointConfig = {
-  apiBaseUrl: import.meta.env.DEV ? '/owt-api' : 'http://127.0.0.1:3000',
+  apiBaseUrl: import.meta.env.DEV ? '/framedag-api' : 'http://127.0.0.1:3000',
   portalBaseUrl: 'http://127.0.0.1:8080',
   demoMode: false,
 }
@@ -28,7 +28,7 @@ type Theme = 'light' | 'dark'
 interface ConsoleContextValue {
   config: EndpointConfig
   updateConfig: (next: EndpointConfig) => void
-  client: IOwtManagementClient
+  client: IFrameDAGManagementClient
   authConfig: AuthConfigResponse | null
   authMode: AuthMode
   user: AuthUser | null
@@ -58,7 +58,7 @@ const ConsoleContext = createContext<ConsoleContextValue | null>(null)
 function loadInitialEndpoint(): EndpointConfig {
   try {
     // Drop any legacy MAuth localStorage entry containing secrets
-    localStorage.removeItem('owt_console_config_v1')
+    localStorage.removeItem('framedag_console_config_v1')
     const raw = localStorage.getItem(STORAGE_ENDPOINT_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<EndpointConfig>
@@ -109,18 +109,18 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
     setUser(nextUser)
   }, [])
 
-  const mockClient = useMemo(() => new MockOwtManagementClient(), [])
+  const mockClient = useMemo(() => new MockFrameDAGManagementClient(), [])
 
-  const client = useMemo<IOwtManagementClient>(() => {
+  const client = useMemo<IFrameDAGManagementClient>(() => {
     if (config.demoMode) return mockClient
-    return new OwtManagementClient(config, {
+    return new FrameDAGManagementClient(config, {
       getBearerToken: () => tokenRef.current,
       tryRefresh: async () => {
         if (authModeRef.current !== 'session') return null
         if (refreshPromiseRef.current) return refreshPromiseRef.current
         const p = (async () => {
           try {
-            const raw = new OwtManagementClient(config, { getBearerToken: () => null })
+            const raw = new FrameDAGManagementClient(config, { getBearerToken: () => null })
             const res = await raw.refresh()
             setSessionAuth('session', res.accessToken, res.user)
             return res.accessToken
@@ -284,10 +284,10 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
   const loginWithApiKey = useCallback(
     async (apiKey: string) => {
       const trimmed = apiKey.trim()
-      if (!trimmed.startsWith('owt_sk_')) {
-        throw new Error('API Key 格式无效，应以 owt_sk_ 开头')
+      if (!trimmed.startsWith('framedag_sk_')) {
+        throw new Error('API Key 格式无效，应以 framedag_sk_ 开头')
       }
-      const probe = new OwtManagementClient(config, { getBearerToken: () => trimmed })
+      const probe = new FrameDAGManagementClient(config, { getBearerToken: () => trimmed })
       const me = await probe.me()
       setSessionAuth('api_key', trimmed, me)
       setStatus('connected')

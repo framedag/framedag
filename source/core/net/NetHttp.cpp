@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -8,7 +8,7 @@
 #include <cctype>
 #include <ranges>
 
-namespace owt_net::http {
+namespace framedag_net::http {
 
 namespace {
 
@@ -139,4 +139,4 @@ std::string_view reasonPhrase(Status status) noexcept
     return "Unknown";
 }
 
-} // namespace owt_net::http
+} // namespace framedag_net::http

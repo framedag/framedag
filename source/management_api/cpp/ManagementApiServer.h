@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_MANAGEMENT_API_SERVER_H_
-#define OWT_MANAGEMENT_API_SERVER_H_
+#ifndef FRAMEDAG_MANAGEMENT_API_SERVER_H_
+#define FRAMEDAG_MANAGEMENT_API_SERVER_H_
 
 #include <atomic>
 #include <cstdint>
@@ -28,7 +28,7 @@
 #include "cluster_manager.grpc.pb.h"
 #include "conference_agent.grpc.pb.h"
 
-namespace owt_mgmt {
+namespace framedag_mgmt {
 
 struct AuthPrincipal {
     enum class Kind { AdminUser, OidcUser, ApiKey };
@@ -63,8 +63,8 @@ class ManagementApiServer {
     DECLARE_LOGGER();
 
 public:
-    using HttpRequest = owt_net::http::HttpRequest;
-    using HttpResponse = owt_net::http::HttpResponse;
+    using HttpRequest = framedag_net::http::HttpRequest;
+    using HttpResponse = framedag_net::http::HttpResponse;
 
     explicit ManagementApiServer(ManagementApiConfig config);
     ~ManagementApiServer();
@@ -81,7 +81,7 @@ public:
         return m_tlsEnabled.load(std::memory_order_acquire);
     }
     [[nodiscard]] ManagementStore* store() noexcept { return &m_store; }
-    [[nodiscard]] const owt_auth::Ed25519KeyPair& signingKey() const noexcept { return m_signingKey; }
+    [[nodiscard]] const framedag_auth::Ed25519KeyPair& signingKey() const noexcept { return m_signingKey; }
     [[nodiscard]] const std::string& internalToken() const noexcept { return m_effectiveInternalToken; }
 
 private:
@@ -90,11 +90,11 @@ private:
     HttpResponse handleRequest(const HttpRequest& req);
     void applyCorsHeaders(const HttpRequest& req, HttpResponse& res) const;
     HttpResponse jsonResponse(const HttpRequest& req,
-                              owt_net::http::Status status,
+                              framedag_net::http::Status status,
                               const nlohmann::json& body,
                               unsigned version);
     HttpResponse textResponse(const HttpRequest& req,
-                              owt_net::http::Status status,
+                              framedag_net::http::Status status,
                               const std::string& body,
                               unsigned version,
                               const std::string& contentType = "text/plain");
@@ -120,20 +120,20 @@ private:
                                   bool& secureOut);
 
     std::shared_ptr<grpc::Channel> getOrCreateChannel(const std::string& endpoint);
-    owt::cluster_manager::ClusterManager::Stub* clusterStub();
-    std::unique_ptr<owt::conference_agent::ConferenceAgent::Stub> conferenceStub(
+    framedag::cluster_manager::ClusterManager::Stub* clusterStub();
+    std::unique_ptr<framedag::conference_agent::ConferenceAgent::Stub> conferenceStub(
         const std::string& endpoint);
 
-    static nlohmann::json participantToJson(const owt::conference_agent::Participant& p);
-    static nlohmann::json streamToJson(const owt::conference_agent::Stream& s);
+    static nlohmann::json participantToJson(const framedag::conference_agent::Participant& p);
+    static nlohmann::json streamToJson(const framedag::conference_agent::Stream& s);
     static nlohmann::json apiKeyToJson(const ApiKeyRecord& k);
     static const std::vector<std::string>& allAdminScopes();
 
     ManagementApiConfig m_config;
     ManagementStore m_store;
-    owt_auth::Ed25519KeyPair m_signingKey;
+    framedag_auth::Ed25519KeyPair m_signingKey;
     std::string m_effectiveInternalToken;
-    std::unique_ptr<owt_auth::JwksClient> m_oidcJwks;
+    std::unique_ptr<framedag_auth::JwksClient> m_oidcJwks;
 
     std::unique_ptr<Impl> m_impl;
     std::atomic<bool> m_running{false};
@@ -142,9 +142,9 @@ private:
 
     std::mutex m_grpcMutex;
     std::unordered_map<std::string, std::shared_ptr<grpc::Channel>> m_channels;
-    std::unique_ptr<owt::cluster_manager::ClusterManager::Stub> m_clusterStub;
+    std::unique_ptr<framedag::cluster_manager::ClusterManager::Stub> m_clusterStub;
 };
 
-} // namespace owt_mgmt
+} // namespace framedag_mgmt
 
-#endif // OWT_MANAGEMENT_API_SERVER_H_
+#endif // FRAMEDAG_MANAGEMENT_API_SERVER_H_

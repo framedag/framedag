@@ -4,7 +4,7 @@ syntax = "proto3";
 
 import "process_agent.proto";
 
-package owt.audio_agent;
+package framedag.audio_agent;
 
 // The audio service definition.
 service AudioAgent {

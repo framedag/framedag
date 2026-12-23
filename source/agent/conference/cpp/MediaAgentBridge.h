@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_CONFERENCE_MEDIA_AGENT_BRIDGE_H_
-#define OWT_CONFERENCE_MEDIA_AGENT_BRIDGE_H_
+#ifndef FRAMEDAG_CONFERENCE_MEDIA_AGENT_BRIDGE_H_
+#define FRAMEDAG_CONFERENCE_MEDIA_AGENT_BRIDGE_H_
 
 #include <atomic>
 #include <functional>
@@ -29,7 +29,7 @@
 #include "video_agent.grpc.pb.h"
 #include "webrtc_agent.grpc.pb.h"
 
-namespace owt_conference {
+namespace framedag_conference {
 
 struct InternalTrackEndpoint {
     std::string id;
@@ -48,7 +48,7 @@ class MediaAgentBridge {
 
 public:
     using ProgressCallback =
-        std::function<void(const std::string& endpoint, const owt::ProgressNotification& notif)>;
+        std::function<void(const std::string& endpoint, const framedag::ProgressNotification& notif)>;
 
     explicit MediaAgentBridge(ConferenceAgentConfig config);
     ~MediaAgentBridge();
@@ -78,7 +78,7 @@ public:
     bool destroyTransport(const std::string& endpoint, const std::string& transportId);
     bool processSignaling(const std::string& endpoint,
                           const std::string& transportId,
-                          const owt::webrtc_agent::SignalingMessage& sig,
+                          const framedag::webrtc_agent::SignalingMessage& sig,
                           std::string& err);
     bool webrtcPublish(const std::string& endpoint,
                        const std::string& pubId,
@@ -193,45 +193,45 @@ public:
     // Extension agents (Recording / Streaming / Analytics / SIP / Cascading)
     bool resolveRecordingAgent(const std::string& task, std::string& endpointOut, std::string& err);
     bool startRecording(const std::string& endpoint,
-                        const owt::recording_agent::StartRecordingRequest& req,
-                        owt::recording_agent::RecordingInfo& repOut,
+                        const framedag::recording_agent::StartRecordingRequest& req,
+                        framedag::recording_agent::RecordingInfo& repOut,
                         std::string& err);
     bool stopRecording(const std::string& endpoint, const std::string& recId, std::string& err);
 
     bool resolveStreamingAgent(const std::string& task, std::string& endpointOut, std::string& err);
     bool startStreamingOut(const std::string& endpoint,
-                           const owt::streaming_agent::StreamingOutRequest& req,
-                           owt::streaming_agent::StreamingSessionInfo& repOut,
+                           const framedag::streaming_agent::StreamingOutRequest& req,
+                           framedag::streaming_agent::StreamingSessionInfo& repOut,
                            std::string& err);
     bool stopStreamingOut(const std::string& endpoint, const std::string& id, std::string& err);
     bool startStreamingIn(const std::string& endpoint,
-                          const owt::streaming_agent::StreamingInAgentRequest& req,
-                          owt::streaming_agent::StreamingSessionInfo& repOut,
+                          const framedag::streaming_agent::StreamingInAgentRequest& req,
+                          framedag::streaming_agent::StreamingSessionInfo& repOut,
                           std::string& err);
     bool stopStreamingIn(const std::string& endpoint, const std::string& id, std::string& err);
 
     bool resolveAnalyticsAgent(const std::string& task, std::string& endpointOut, std::string& err);
     bool startAnalysis(const std::string& endpoint,
-                       const owt::analytics_agent::StartAnalysisRequest& req,
-                       owt::analytics_agent::AnalysisSessionInfo& repOut,
+                       const framedag::analytics_agent::StartAnalysisRequest& req,
+                       framedag::analytics_agent::AnalysisSessionInfo& repOut,
                        std::string& err);
     bool stopAnalysis(const std::string& endpoint, const std::string& id, std::string& err);
 
     bool resolveSipGateway(const std::string& task, std::string& endpointOut, std::string& err);
     bool sipMakeCall(const std::string& endpoint,
-                     const owt::sip_gateway::SipMakeCallRequest& req,
-                     owt::sip_gateway::SipCallInfo& repOut,
+                     const framedag::sip_gateway::SipMakeCallRequest& req,
+                     framedag::sip_gateway::SipCallInfo& repOut,
                      std::string& err);
     bool sipEndCall(const std::string& endpoint, const std::string& callId, std::string& err);
     bool sipListCalls(const std::string& endpoint,
-                      owt::sip_gateway::SipCallList& repOut,
+                      framedag::sip_gateway::SipCallList& repOut,
                       std::string& err);
 
     bool getRemoteStreamAddress(const std::string& remoteConfEndpoint,
                                 const std::string& streamId,
                                 std::string& ipOut,
                                 int32_t& portOut,
-                                owt::conference_agent::Stream* infoOut,
+                                framedag::conference_agent::Stream* infoOut,
                                 std::string& err);
 
 private:
@@ -241,15 +241,15 @@ private:
     };
 
     [[nodiscard]] std::shared_ptr<grpc::Channel> getOrCreateChannel(const std::string& endpoint);
-    [[nodiscard]] owt::cluster_manager::ClusterManager::Stub* clusterStub();
-    [[nodiscard]] std::unique_ptr<owt::webrtc_agent::WebRTCAgent::Stub> webrtcStub(const std::string& endpoint);
-    [[nodiscard]] std::unique_ptr<owt::audio_agent::AudioAgent::Stub> audioStub(const std::string& endpoint);
-    [[nodiscard]] std::unique_ptr<owt::video_agent::VideoAgent::Stub> videoStub(const std::string& endpoint);
+    [[nodiscard]] framedag::cluster_manager::ClusterManager::Stub* clusterStub();
+    [[nodiscard]] std::unique_ptr<framedag::webrtc_agent::WebRTCAgent::Stub> webrtcStub(const std::string& endpoint);
+    [[nodiscard]] std::unique_ptr<framedag::audio_agent::AudioAgent::Stub> audioStub(const std::string& endpoint);
+    [[nodiscard]] std::unique_ptr<framedag::video_agent::VideoAgent::Stub> videoStub(const std::string& endpoint);
 
     ConferenceAgentConfig m_config;
     std::mutex m_mutex;
     std::unordered_map<std::string, std::shared_ptr<grpc::Channel>> m_channels;
-    std::unique_ptr<owt::cluster_manager::ClusterManager::Stub> m_clusterStub;
+    std::unique_ptr<framedag::cluster_manager::ClusterManager::Stub> m_clusterStub;
     bool m_registeredInCluster = false;
 
     std::mutex m_listenerMutex;
@@ -257,6 +257,6 @@ private:
     std::atomic<bool> m_stopping{false};
 };
 
-} // namespace owt_conference
+} // namespace framedag_conference
 
-#endif // OWT_CONFERENCE_MEDIA_AGENT_BRIDGE_H_
+#endif // FRAMEDAG_CONFERENCE_MEDIA_AGENT_BRIDGE_H_

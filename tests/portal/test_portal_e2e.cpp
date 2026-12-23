@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -27,7 +27,7 @@ using namespace std::chrono_literals;
 namespace {
 
 using json = nlohmann::json;
-using WsClient = owt_test::TestWsClient;
+using WsClient = framedag_test::TestWsClient;
 
 const char* kTestOfferSdp =
     "v=0\r\n"
@@ -47,7 +47,7 @@ const char* kTestOfferSdp =
     "a=rtcp-mux\r\n"
     "a=rtpmap:96 VP8/90000\r\n";
 
-owt_test::HttpResponseData doHttp(
+framedag_test::HttpResponseData doHttp(
     uint16_t port,
     std::string_view method,
     const std::string& target,
@@ -59,7 +59,7 @@ owt_test::HttpResponseData doHttp(
     if (!auth.empty()) {
         headers.emplace_back("Authorization", auth);
     }
-    return owt_test::httpRequest(port, method, target, body, headers);
+    return framedag_test::httpRequest(port, method, target, body, headers);
 }
 
 } // namespace
@@ -67,8 +67,8 @@ owt_test::HttpResponseData doHttp(
 TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
 {
     // 1. ClusterManager
-    owt_cluster::ClusterManagerConfig cmCfg;
-    owt_cluster::ClusterManagerService cmSvc(cmCfg);
+    framedag_cluster::ClusterManagerConfig cmCfg;
+    framedag_cluster::ClusterManagerService cmSvc(cmCfg);
     int cmPort = 0;
     grpc::ServerBuilder cmB;
     cmB.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &cmPort);
@@ -78,10 +78,10 @@ TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
     const std::string cmAddr = "127.0.0.1:" + std::to_string(cmPort);
 
     // 2. WebRtcAgent
-    owt_webrtc::WebRtcAgentConfig rtcCfg;
+    framedag_webrtc::WebRtcAgentConfig rtcCfg;
     rtcCfg.internalIp = "127.0.0.1";
     rtcCfg.includeLoopback = true;
-    owt_webrtc::WebRtcAgentService rtcSvc(rtcCfg);
+    framedag_webrtc::WebRtcAgentService rtcSvc(rtcCfg);
     int rtcPort = 0;
     grpc::ServerBuilder rtcB;
     rtcB.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &rtcPort);
@@ -90,9 +90,9 @@ TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
     ASSERT_NE(rtcServer, nullptr);
 
     // 3. AudioAgent
-    owt_audio::AudioAgentConfig audioCfg;
+    framedag_audio::AudioAgentConfig audioCfg;
     audioCfg.internalIp = "127.0.0.1";
-    owt_audio::AudioAgentService audioSvc(audioCfg);
+    framedag_audio::AudioAgentService audioSvc(audioCfg);
     int audioPort = 0;
     grpc::ServerBuilder aB;
     aB.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &audioPort);
@@ -101,12 +101,12 @@ TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
     ASSERT_NE(audioServer, nullptr);
 
     // 4. VideoAgent
-    owt_video::VideoAgentConfig videoCfg;
+    framedag_video::VideoAgentConfig videoCfg;
     videoCfg.internalIp = "127.0.0.1";
     videoCfg.defaultWidth = 320;
     videoCfg.defaultHeight = 160;
     videoCfg.defaultFramerate = 15;
-    owt_video::VideoAgentService videoSvc(videoCfg);
+    framedag_video::VideoAgentService videoSvc(videoCfg);
     int videoPort = 0;
     grpc::ServerBuilder vB;
     vB.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &videoPort);
@@ -115,10 +115,10 @@ TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
     ASSERT_NE(videoServer, nullptr);
 
     // 5. ConferenceAgent
-    owt_conference::ConferenceAgentConfig confCfg;
+    framedag_conference::ConferenceAgentConfig confCfg;
     confCfg.clusterManagerAddress = cmAddr;
     confCfg.defaultMixViews = {"common"};
-    owt_conference::ConferenceAgentService confSvc(confCfg);
+    framedag_conference::ConferenceAgentService confSvc(confCfg);
     int confPort = 0;
     grpc::ServerBuilder cB;
     cB.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &confPort);
@@ -127,18 +127,18 @@ TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
     ASSERT_NE(confServer, nullptr);
 
     // Register media & conference workers in ClusterManager
-    auto cmStub = owt::cluster_manager::ClusterManager::NewStub(
+    auto cmStub = framedag::cluster_manager::ClusterManager::NewStub(
         grpc::CreateChannel(cmAddr, grpc::InsecureChannelCredentials()));
     auto regWorker = [&](const std::string& id, const std::string& purpose, int p) {
         grpc::ClientContext ctx;
-        owt::cluster_manager::JoinInfo req;
+        framedag::cluster_manager::JoinInfo req;
         req.set_id(id);
         req.set_purpose(purpose);
         req.mutable_info()->set_ip("127.0.0.1");
         req.mutable_info()->set_grpcport(p);
         req.mutable_info()->set_maxload(1.0);
         req.mutable_info()->set_state(2);
-        owt::cluster_manager::JoinReply rep;
+        framedag::cluster_manager::JoinReply rep;
         ASSERT_TRUE(cmStub->Join(&ctx, req, &rep).ok());
     };
     regWorker("rtc-1", "webrtc", rtcPort);
@@ -147,27 +147,27 @@ TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
     regWorker("conf-1", "conference", confPort);
 
     // 6. ManagementApiServer
-    owt_mgmt::ManagementApiConfig apiCfg;
+    framedag_mgmt::ManagementApiConfig apiCfg;
     apiCfg.httpIp = "127.0.0.1";
     apiCfg.httpPort = 0;
     apiCfg.dbPath = ":memory:";
     apiCfg.clusterManagerAddress = cmAddr;
-    const auto apiKey = owt_auth::generateApiKey("testportal");
+    const auto apiKey = framedag_auth::generateApiKey("testportal");
     apiCfg.bootstrapAdminPassword = "TestPassword!23";
     apiCfg.bootstrapApiKey = apiKey.fullKey;
     apiCfg.internalToken = "portal-e2e-internal-token";
-    owt_mgmt::ManagementApiServer apiServer(apiCfg);
+    framedag_mgmt::ManagementApiServer apiServer(apiCfg);
     ASSERT_TRUE(apiServer.start());
     const uint16_t apiPort = apiServer.listeningPort();
 
     // 7. PortalServer
-    owt_portal::PortalConfig portalCfg;
+    framedag_portal::PortalConfig portalCfg;
     portalCfg.wsIp = "127.0.0.1";
     portalCfg.wsPort = 0;
     portalCfg.clusterManagerAddress = cmAddr;
     portalCfg.managementApiAddress = "127.0.0.1:" + std::to_string(apiPort);
     portalCfg.internalToken = "portal-e2e-internal-token";
-    owt_portal::PortalServer portalServer(portalCfg);
+    framedag_portal::PortalServer portalServer(portalCfg);
     ASSERT_TRUE(portalServer.start());
     const uint16_t portalPort = portalServer.listeningPort();
     std::string regErr;

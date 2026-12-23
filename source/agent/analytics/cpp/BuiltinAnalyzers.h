@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_ANALYTICS_BUILTIN_ANALYZERS_H_
-#define OWT_ANALYTICS_BUILTIN_ANALYZERS_H_
+#ifndef FRAMEDAG_ANALYTICS_BUILTIN_ANALYZERS_H_
+#define FRAMEDAG_ANALYTICS_BUILTIN_ANALYZERS_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -13,13 +13,13 @@
 
 #include "AnalyticsPlugin.h"
 
-namespace owt_analytics {
+namespace framedag_analytics {
 
 class MotionDetectorAnalyzer final : public IVideoAnalyzer {
 public:
     [[nodiscard]] std::string name() const override { return "motion"; }
     bool configure(const std::string& configJson) override;
-    [[nodiscard]] std::optional<AnalysisResult> analyze(const owt_base::I420Buffer& frame,
+    [[nodiscard]] std::optional<AnalysisResult> analyze(const framedag_base::I420Buffer& frame,
                                           uint32_t rtpTimestamp) override;
 
 private:
@@ -44,6 +44,6 @@ private:
 
 void registerBuiltinAnalyzers();
 
-} // namespace owt_analytics
+} // namespace framedag_analytics
 
-#endif // OWT_ANALYTICS_BUILTIN_ANALYZERS_H_
+#endif // FRAMEDAG_ANALYTICS_BUILTIN_ANALYZERS_H_

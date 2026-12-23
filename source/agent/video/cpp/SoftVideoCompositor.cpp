@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -11,9 +11,9 @@
 #include <libyuv/planar_functions.h>
 #include <libyuv/scale.h>
 
-namespace owt_video {
+namespace framedag_video {
 
-DEFINE_LOGGER(SoftVideoCompositor, "owt.SoftVideoCompositor");
+DEFINE_LOGGER(SoftVideoCompositor, "framedag.SoftVideoCompositor");
 
 namespace {
 
@@ -81,7 +81,7 @@ void SoftVideoCompositor::stop()
 }
 
 void SoftVideoCompositor::pushInputFrame(const std::string& streamId,
-                                         std::shared_ptr<owt_base::I420Buffer> buffer)
+                                         std::shared_ptr<framedag_base::I420Buffer> buffer)
 {
     if (streamId.empty() || !buffer) {
         return;
@@ -115,7 +115,7 @@ void SoftVideoCompositor::updateLayout(std::vector<RegionSpec> regions)
     m_layout = std::move(regions);
 }
 
-std::shared_ptr<owt_base::I420Buffer> SoftVideoCompositor::composeOnce(uint32_t timestamp90k,
+std::shared_ptr<framedag_base::I420Buffer> SoftVideoCompositor::composeOnce(uint32_t timestamp90k,
                                                                        bool deliver)
 {
     int rootW = 0;
@@ -124,7 +124,7 @@ std::shared_ptr<owt_base::I420Buffer> SoftVideoCompositor::composeOnce(uint32_t 
     FitPolicy fit = FitPolicy::Crop;
     struct DrawJob {
         RegionSpec region;
-        std::shared_ptr<owt_base::I420Buffer> frame;
+        std::shared_ptr<framedag_base::I420Buffer> frame;
     };
     std::vector<DrawJob> jobs;
 
@@ -147,7 +147,7 @@ std::shared_ptr<owt_base::I420Buffer> SoftVideoCompositor::composeOnce(uint32_t 
         }
     }
 
-    auto canvas = owt_base::I420Buffer::Create(rootW, rootH);
+    auto canvas = framedag_base::I420Buffer::Create(rootW, rootH);
     if (!canvas) {
         return nullptr;
     }
@@ -234,12 +234,12 @@ std::shared_ptr<owt_base::I420Buffer> SoftVideoCompositor::composeOnce(uint32_t 
     }
 
     if (deliver) {
-        owt_base::RawVideoFrame raw;
+        framedag_base::RawVideoFrame raw;
         raw.buffer = canvas;
         raw.timestamp = timestamp90k;
 
-        owt_base::Frame outFrame{};
-        outFrame.format = owt_base::FRAME_FORMAT_I420;
+        framedag_base::Frame outFrame{};
+        outFrame.format = framedag_base::FRAME_FORMAT_I420;
         outFrame.payload = reinterpret_cast<uint8_t*>(&raw);
         outFrame.length = 0;
         outFrame.timeStamp = timestamp90k;
@@ -274,4 +274,4 @@ void SoftVideoCompositor::renderLoop()
     }
 }
 
-} // namespace owt_video
+} // namespace framedag_video

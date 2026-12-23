@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -14,7 +14,7 @@
 #include <openssl/rand.h>
 #include <openssl/sha.h>
 
-namespace owt_auth {
+namespace framedag_auth {
 
 namespace {
 
@@ -23,7 +23,7 @@ constexpr uint64_t kScryptR = 8;
 constexpr uint64_t kScryptP = 1;
 constexpr size_t kScryptSaltLen = 16;
 constexpr size_t kScryptDkLen = 32;
-constexpr char kApiKeyPrefix[] = "owt_sk_";
+constexpr char kApiKeyPrefix[] = "framedag_sk_";
 
 std::string bytesToHex(const uint8_t* data, size_t len)
 {
@@ -298,4 +298,4 @@ std::optional<ParsedApiKey> parseApiKey(std::string_view token)
     return parsed;
 }
 
-} // namespace owt_auth
+} // namespace framedag_auth

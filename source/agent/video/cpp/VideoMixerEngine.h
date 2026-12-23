@@ -1,9 +1,9 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef OWT_VIDEO_MIXER_ENGINE_H_
-#define OWT_VIDEO_MIXER_ENGINE_H_
+#ifndef FRAMEDAG_VIDEO_MIXER_ENGINE_H_
+#define FRAMEDAG_VIDEO_MIXER_ENGINE_H_
 
 #include <atomic>
 #include <cstdint>
@@ -27,18 +27,18 @@
 #include "SoftVideoCompositor.h"
 #include "VideoLayoutEngine.h"
 
-namespace owt_video {
+namespace framedag_video {
 
 [[nodiscard]] std::vector<std::string> supportedVideoDecodeCodecs();
 [[nodiscard]] std::vector<std::string> supportedVideoEncodeCodecs();
-[[nodiscard]] owt_base::FrameFormat parseVideoCodec(std::string_view codec);
+[[nodiscard]] framedag_base::FrameFormat parseVideoCodec(std::string_view codec);
 [[nodiscard]] uint32_t parseBitrateKbps(std::string_view bitrateSpec,
                           uint32_t width,
                           uint32_t height,
                           uint32_t framerate);
 
 using LayoutChangeCallback =
-    std::function<void(const owt::video_agent::VideoLayoutChangeData&)>;
+    std::function<void(const framedag::video_agent::VideoLayoutChangeData&)>;
 
 struct VideoMixerInitParams {
     std::string owner;
@@ -68,13 +68,13 @@ struct GeneratedOutput {
     GenerateOutputParams resolved;
 };
 
-class VideoInputNode final : public owt_base::FrameDestination {
+class VideoInputNode final : public framedag_base::FrameDestination {
     DECLARE_LOGGER();
 
 public:
     using DecodedFrameCallback =
         std::function<void(const std::string& streamId,
-                           std::shared_ptr<owt_base::I420Buffer> buffer)>;
+                           std::shared_ptr<framedag_base::I420Buffer> buffer)>;
 
     VideoInputNode(std::string streamId,
                    std::string codec,
@@ -90,13 +90,13 @@ public:
     void requestKeyFrameUpstream();
 
     // FrameDestination
-    void onFrame(const owt_base::Frame& frame) override;
+    void onFrame(const framedag_base::Frame& frame) override;
 
 private:
-    class DecodedSink final : public owt_base::FrameDestination {
+    class DecodedSink final : public framedag_base::FrameDestination {
     public:
         explicit DecodedSink(VideoInputNode* parent) : m_parent(parent) {}
-        void onFrame(const owt_base::Frame& frame) override;
+        void onFrame(const framedag_base::Frame& frame) override;
     private:
         VideoInputNode* m_parent;
     };
@@ -107,25 +107,25 @@ private:
     std::atomic<bool> m_active{true};
 
     std::mutex m_mutex;
-    std::unique_ptr<owt_base::FFmpegFrameDecoder> m_decoder;
-    owt_base::FrameFormat m_decoderFormat = owt_base::FRAME_FORMAT_UNKNOWN;
+    std::unique_ptr<framedag_base::FFmpegFrameDecoder> m_decoder;
+    framedag_base::FrameFormat m_decoderFormat = framedag_base::FRAME_FORMAT_UNKNOWN;
     std::unique_ptr<DecodedSink> m_decodedSink;
 };
 
-class OutputFeedbackProxy final : public owt_base::MediaFrameMulticaster {
+class OutputFeedbackProxy final : public framedag_base::MediaFrameMulticaster {
 public:
-    OutputFeedbackProxy(std::shared_ptr<owt_base::FFmpegFrameEncoder> encoder,
+    OutputFeedbackProxy(std::shared_ptr<framedag_base::FFmpegFrameEncoder> encoder,
                         int32_t encoderStreamId);
     ~OutputFeedbackProxy() override = default;
 
-    void onFeedback(const owt_base::FeedbackMsg& msg) override;
+    void onFeedback(const framedag_base::FeedbackMsg& msg) override;
 
     void setEncoderStreamId(int32_t id) { m_encoderStreamId.store(id, std::memory_order_release); }
     [[nodiscard]] int32_t encoderStreamId() const noexcept { return m_encoderStreamId.load(std::memory_order_acquire); }
-    [[nodiscard]] owt_base::FFmpegFrameEncoder* encoder() const noexcept { return m_encoder.get(); }
+    [[nodiscard]] framedag_base::FFmpegFrameEncoder* encoder() const noexcept { return m_encoder.get(); }
 
 private:
-    std::shared_ptr<owt_base::FFmpegFrameEncoder> m_encoder;
+    std::shared_ptr<framedag_base::FFmpegFrameEncoder> m_encoder;
     std::atomic<int32_t> m_encoderStreamId;
 };
 
@@ -156,26 +156,26 @@ public:
     std::optional<std::string> getRegion(const std::string& streamId) const;
     bool setRegion(const std::string& streamId, const std::string& regionId);
     bool setPrimary(const std::string& streamId);
-    owt::video_agent::VideoLayoutChangeData setLayout(
-        const owt::video_agent::LayoutData& layoutData);
+    framedag::video_agent::VideoLayoutChangeData setLayout(
+        const framedag::video_agent::LayoutData& layoutData);
 
     std::optional<GeneratedOutput> generateOutput(const GenerateOutputParams& params,
                                                   const std::string& preferredId = "");
     bool degenerateOutput(const std::string& streamId);
     bool forceKeyFrame(const std::string& streamId);
-    owt_base::FrameSource* getOutputSource(const std::string& streamId);
+    framedag_base::FrameSource* getOutputSource(const std::string& streamId);
 
     [[nodiscard]] SoftVideoCompositor* compositor() noexcept { return m_compositor.get(); }
 
 private:
     struct OutputEntry {
         std::string streamId;
-        owt_base::FrameFormat format = owt_base::FRAME_FORMAT_VP8;
+        framedag_base::FrameFormat format = framedag_base::FRAME_FORMAT_VP8;
         int32_t encoderStreamId = -1;
         std::shared_ptr<OutputFeedbackProxy> proxy;
     };
 
-    void notifyLayoutChanged(const owt::video_agent::VideoLayoutChangeData& data,
+    void notifyLayoutChanged(const framedag::video_agent::VideoLayoutChangeData& data,
                              const LayoutChangeCallback& cb);
 
     VideoMixerInitParams m_params;
@@ -185,11 +185,11 @@ private:
     mutable std::mutex m_mutex;
     VideoLayoutEngine m_layoutEngine;
     std::unordered_map<std::string, std::shared_ptr<VideoInputNode>> m_inputs;
-    std::map<owt_base::FrameFormat, std::shared_ptr<owt_base::FFmpegFrameEncoder>> m_encoders;
+    std::map<framedag_base::FrameFormat, std::shared_ptr<framedag_base::FFmpegFrameEncoder>> m_encoders;
     std::unordered_map<std::string, OutputEntry> m_outputs;
     uint64_t m_nextOutputId = 1;
 };
 
-} // namespace owt_video
+} // namespace framedag_video
 
-#endif // OWT_VIDEO_MIXER_ENGINE_H_
+#endif // FRAMEDAG_VIDEO_MIXER_ENGINE_H_

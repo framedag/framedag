@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -13,7 +13,7 @@
 #include <ranges>
 #include <string_view>
 
-namespace owt_webrtc {
+namespace framedag_webrtc {
 
 namespace {
 
@@ -523,7 +523,7 @@ std::string SdpEngine::serialize(const SdpSession& session)
             }
         }
         for (const auto& ssrc : m.ssrcs) {
-            const std::string_view cname = ssrc.cname.empty() ? std::string_view("owt-server") : std::string_view(ssrc.cname);
+            const std::string_view cname = ssrc.cname.empty() ? std::string_view("framedag") : std::string_view(ssrc.cname);
             out += "a=ssrc:";
             appendNumber(out, ssrc.ssrc);
             out += " cname:";
@@ -664,8 +664,8 @@ NegotiatedAnswer SdpEngine::negotiateAnswer(const SdpSession& remoteOffer,
             }
             if (localSsrc != 0) {
                 nt.localSsrc = localSsrc;
-                am.msid = "owt-stream " + am.mid;
-                am.ssrcs.push_back(SdpSsrc{localSsrc, "owt-server", am.msid});
+                am.msid = "framedag-stream " + am.mid;
+                am.ssrcs.push_back(SdpSsrc{localSsrc, "framedag", am.msid});
             }
         }
 
@@ -710,7 +710,7 @@ GeneratedOffer SdpEngine::generateOffer(const LocalSdpParams& localParams)
         m.fingerprintAlg = "sha-256";
         m.fingerprint = localParams.fingerprint;
         m.setup = "actpass";
-        m.msid = t.msid.empty() ? ("owt-stream " + m.mid) : t.msid;
+        m.msid = t.msid.empty() ? ("framedag-stream " + m.mid) : t.msid;
 
         m.extmaps.push_back(SdpExtmap{1, kExtMid});
         int ridExtId = 0;
@@ -799,4 +799,4 @@ GeneratedOffer SdpEngine::generateOffer(const LocalSdpParams& localParams)
     return result;
 }
 
-} // namespace owt_webrtc
+} // namespace framedag_webrtc

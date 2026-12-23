@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -6,16 +6,16 @@
 
 #include <chrono>
 
-namespace owt_webrtc {
+namespace framedag_webrtc {
 
-DEFINE_LOGGER(WebRtcAgentService, "owt.WebRtcAgentService");
+DEFINE_LOGGER(WebRtcAgentService, "framedag.WebRtcAgentService");
 
 using namespace std::chrono_literals;
 
 WebRtcAgentService::WebRtcAgentService(WebRtcAgentConfig config)
     : m_config(std::move(config))
     , m_cert(DtlsCertificate::generate())
-    , m_internalServer(std::make_unique<owt_base::InternalServer>(
+    , m_internalServer(std::make_unique<framedag_base::InternalServer>(
           "tcp", m_config.internalMinPort, m_config.internalMaxPort, this))
 {
     ELOG_INFO("WebRtcAgentService started (internal port=%u)",
@@ -72,7 +72,7 @@ void WebRtcAgentService::shutdown()
     m_internalServer.reset();
 }
 
-void WebRtcAgentService::broadcastNotification(const owt::ProgressNotification& notification)
+void WebRtcAgentService::broadcastNotification(const framedag::ProgressNotification& notification)
 {
     std::scoped_lock lock(m_notifyMutex);
     for (auto& q : m_listeners) {
@@ -85,13 +85,13 @@ void WebRtcAgentService::broadcastNotification(const owt::ProgressNotification& 
 }
 
 void WebRtcAgentService::emitTransportProgress(const std::string& transportId,
-                                               const owt::webrtc_agent::SignalingMessage& sig)
+                                               const framedag::webrtc_agent::SignalingMessage& sig)
 {
-    owt::webrtc_agent::TransportProgressData data;
+    framedag::webrtc_agent::TransportProgressData data;
     data.set_transportid(transportId);
     *data.mutable_status() = sig;
 
-    owt::ProgressNotification notif;
+    framedag::ProgressNotification notif;
     notif.set_type("webrtc");
     notif.set_name("onTransportProgress");
     notif.mutable_data()->PackFrom(data);
@@ -99,9 +99,9 @@ void WebRtcAgentService::emitTransportProgress(const std::string& transportId,
 }
 
 void WebRtcAgentService::emitTrackUpdate(const std::string& transportId,
-                                         const owt::webrtc_agent::TrackUpdateData& data)
+                                         const framedag::webrtc_agent::TrackUpdateData& data)
 {
-    owt::ProgressNotification notif;
+    framedag::ProgressNotification notif;
     notif.set_type("webrtc");
     notif.set_name("onTrackUpdate");
     notif.mutable_data()->PackFrom(data);
@@ -114,13 +114,13 @@ void WebRtcAgentService::emitMediaUpdate(const std::string& trackId,
                                          int height,
                                          const std::string& /*codec*/)
 {
-    owt::MediaUpdateData data;
+    framedag::MediaUpdateData data;
     data.set_trackid(trackId);
     auto* res = data.mutable_video()->mutable_parameters()->mutable_resolution();
     res->set_width(width);
     res->set_height(height);
 
-    owt::ProgressNotification notif;
+    framedag::ProgressNotification notif;
     notif.set_type("webrtc");
     notif.set_name("onMediaUpdate");
     notif.mutable_data()->PackFrom(data);
@@ -128,8 +128,8 @@ void WebRtcAgentService::emitMediaUpdate(const std::string& trackId,
 }
 
 grpc::Status WebRtcAgentService::CreateTransport(grpc::ServerContext* /*context*/,
-                                                 const owt::webrtc_agent::TransportRequest* request,
-                                                 owt::SimpleReply* response)
+                                                 const framedag::webrtc_agent::TransportRequest* request,
+                                                 framedag::SimpleReply* response)
 {
     const std::string& id = request->id();
     if (id.empty()) {
@@ -152,13 +152,13 @@ grpc::Status WebRtcAgentService::CreateTransport(grpc::ServerContext* /*context*
 
     WebRtcTransport::Callbacks cbs;
     cbs.onLocalDescription = [this, id](const std::string& type, const std::string& sdp) {
-        owt::webrtc_agent::SignalingMessage sig;
+        framedag::webrtc_agent::SignalingMessage sig;
         sig.set_type(type);
         sig.set_sdp(sdp);
         emitTransportProgress(id, sig);
     };
     cbs.onLocalCandidate = [this, id](const std::string& candidate) {
-        owt::webrtc_agent::SignalingMessage sig;
+        framedag::webrtc_agent::SignalingMessage sig;
         sig.set_type("candidate");
         auto* cand = sig.mutable_candidate();
         cand->set_sdpmid("0");
@@ -167,18 +167,18 @@ grpc::Status WebRtcAgentService::CreateTransport(grpc::ServerContext* /*context*
         emitTransportProgress(id, sig);
     };
     cbs.onTransportReady = [this, id]() {
-        owt::webrtc_agent::SignalingMessage sig;
+        framedag::webrtc_agent::SignalingMessage sig;
         sig.set_type("ready");
         emitTransportProgress(id, sig);
     };
     cbs.onTransportFailed = [this, id](const std::string& reason) {
-        owt::webrtc_agent::SignalingMessage sig;
+        framedag::webrtc_agent::SignalingMessage sig;
         sig.set_type("failed");
         sig.set_reason(reason);
         emitTransportProgress(id, sig);
     };
     cbs.onTrackAdded = [this, id](const TrackInfo& info) {
-        owt::webrtc_agent::TrackUpdateData update;
+        framedag::webrtc_agent::TrackUpdateData update;
         update.set_transportid(id);
         update.set_type("TRACK_ADDED");
         update.set_trackid(info.trackId);
@@ -193,7 +193,7 @@ grpc::Status WebRtcAgentService::CreateTransport(grpc::ServerContext* /*context*
         emitTrackUpdate(id, update);
     };
     cbs.onTracksCompleted = [this, id](const std::string& opId) {
-        owt::webrtc_agent::TrackUpdateData update;
+        framedag::webrtc_agent::TrackUpdateData update;
         update.set_transportid(id);
         update.set_type("TRACKS_COMPLETED");
         update.set_operationid(opId);
@@ -217,8 +217,8 @@ grpc::Status WebRtcAgentService::CreateTransport(grpc::ServerContext* /*context*
 }
 
 grpc::Status WebRtcAgentService::DestroyTransport(grpc::ServerContext* /*context*/,
-                                                  const owt::IdRequest* request,
-                                                  owt::SimpleReply* response)
+                                                  const framedag::IdRequest* request,
+                                                  framedag::SimpleReply* response)
 {
     std::shared_ptr<WebRtcTransport> transport;
     std::vector<std::string> pubsToRemove;
@@ -261,8 +261,8 @@ grpc::Status WebRtcAgentService::DestroyTransport(grpc::ServerContext* /*context
 }
 
 grpc::Status WebRtcAgentService::ProcessSignaling(grpc::ServerContext* /*context*/,
-                                                  const owt::webrtc_agent::SignalingRequest* request,
-                                                  owt::SimpleReply* response)
+                                                  const framedag::webrtc_agent::SignalingRequest* request,
+                                                  framedag::SimpleReply* response)
 {
     std::shared_ptr<WebRtcTransport> transport;
     {
@@ -307,11 +307,11 @@ grpc::Status WebRtcAgentService::ProcessSignaling(grpc::ServerContext* /*context
 }
 
 grpc::Status WebRtcAgentService::Publish(grpc::ServerContext* /*context*/,
-                                         const owt::PublishRequest* request,
-                                         owt::PublishReply* response)
+                                         const framedag::PublishRequest* request,
+                                         framedag::PublishReply* response)
 {
     const std::string pubId = request->id();
-    owt::webrtc_agent::RequestOption opt;
+    framedag::webrtc_agent::RequestOption opt;
     if (request->has_option()) {
         request->option().UnpackTo(&opt);
     }
@@ -330,7 +330,7 @@ grpc::Status WebRtcAgentService::Publish(grpc::ServerContext* /*context*/,
     if (opt.tracks_size() > 0) {
         mid = opt.tracks(0).mid();
     }
-    owt_base::FrameSource* src = transport->getInboundTrackSource(mid);
+    framedag_base::FrameSource* src = transport->getInboundTrackSource(mid);
     {
         std::scoped_lock lock(m_mutex);
         TrackBinding binding;
@@ -351,8 +351,8 @@ grpc::Status WebRtcAgentService::Publish(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status WebRtcAgentService::Unpublish(grpc::ServerContext* /*context*/,
-                                           const owt::UnpublishRequest* request,
-                                           owt::SimpleReply* response)
+                                           const framedag::UnpublishRequest* request,
+                                           framedag::SimpleReply* response)
 {
     bool existed = false;
     {
@@ -367,11 +367,11 @@ grpc::Status WebRtcAgentService::Unpublish(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status WebRtcAgentService::Subscribe(grpc::ServerContext* /*context*/,
-                                           const owt::SubscribeRequest* request,
-                                           owt::SubscribeReply* response)
+                                           const framedag::SubscribeRequest* request,
+                                           framedag::SubscribeReply* response)
 {
     const std::string subId = request->id();
-    owt::webrtc_agent::RequestOption opt;
+    framedag::webrtc_agent::RequestOption opt;
     if (request->has_option()) {
         request->option().UnpackTo(&opt);
     }
@@ -390,7 +390,7 @@ grpc::Status WebRtcAgentService::Subscribe(grpc::ServerContext* /*context*/,
     if (opt.tracks_size() > 0) {
         mid = opt.tracks(0).mid();
     }
-    owt_base::FrameDestination* dest = transport->getOutboundTrackDest(mid);
+    framedag_base::FrameDestination* dest = transport->getOutboundTrackDest(mid);
     {
         std::scoped_lock lock(m_mutex);
         TrackBinding binding;
@@ -407,11 +407,11 @@ grpc::Status WebRtcAgentService::Subscribe(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status WebRtcAgentService::Unsubscribe(grpc::ServerContext* /*context*/,
-                                             const owt::UnsubscribeRequest* request,
-                                             owt::SimpleReply* response)
+                                             const framedag::UnsubscribeRequest* request,
+                                             framedag::SimpleReply* response)
 {
     LinkState link;
-    owt_base::FrameDestination* dest = nullptr;
+    framedag_base::FrameDestination* dest = nullptr;
     {
         std::scoped_lock lock(m_mutex);
         auto sit = m_subscriptions.find(request->id());
@@ -431,11 +431,11 @@ grpc::Status WebRtcAgentService::Unsubscribe(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status WebRtcAgentService::Linkup(grpc::ServerContext* /*context*/,
-                                        const owt::LinkupRequest* request,
-                                        owt::SimpleReply* response)
+                                        const framedag::LinkupRequest* request,
+                                        framedag::SimpleReply* response)
 {
     const std::string subId = request->id();
-    owt_base::FrameDestination* dest = nullptr;
+    framedag_base::FrameDestination* dest = nullptr;
     {
         std::scoped_lock lock(m_mutex);
         auto sit = m_subscriptions.find(subId);
@@ -471,13 +471,13 @@ grpc::Status WebRtcAgentService::Linkup(grpc::ServerContext* /*context*/,
 }
 
 void WebRtcAgentService::mountLink(const std::string& subId,
-                                   owt_base::FrameDestination* dest,
+                                   framedag_base::FrameDestination* dest,
                                    const PendingLink& pendingLink)
 {
     if (pendingLink.id.empty() || !dest) {
         return;
     }
-    owt_base::FrameSource* localSrc = nullptr;
+    framedag_base::FrameSource* localSrc = nullptr;
     {
         std::scoped_lock lock(m_mutex);
         if (auto pit = m_publications.find(pendingLink.id); pit != m_publications.end()) {
@@ -493,7 +493,7 @@ void WebRtcAgentService::mountLink(const std::string& subId,
         std::scoped_lock lock(m_mutex);
         m_links[subId].localLinks.emplace_back(localSrc, dest);
     } else if (!pendingLink.ip.empty() && pendingLink.port > 0) {
-        auto client = std::make_unique<owt_base::InternalClient>(
+        auto client = std::make_unique<framedag_base::InternalClient>(
             pendingLink.id, "tcp", pendingLink.ip,
             static_cast<unsigned int>(pendingLink.port), nullptr);
         if (pendingLink.isVideo) {
@@ -523,7 +523,7 @@ void WebRtcAgentService::drainPendingLinks()
         }
     }
     for (const auto& [subId, pending] : work) {
-        owt_base::FrameDestination* dest = nullptr;
+        framedag_base::FrameDestination* dest = nullptr;
         {
             std::scoped_lock lock(m_mutex);
             if (auto sit = m_subscriptions.find(subId); sit != m_subscriptions.end()) {
@@ -599,7 +599,7 @@ void WebRtcAgentService::rebindTransportBindings(const std::string& transportId)
     drainPendingLinks();
 }
 
-void WebRtcAgentService::cleanupLink(LinkState& link, owt_base::FrameDestination* dest)
+void WebRtcAgentService::cleanupLink(LinkState& link, framedag_base::FrameDestination* dest)
 {
     for (auto& [src, d] : link.localLinks) {
         if (src && d) {
@@ -619,11 +619,11 @@ void WebRtcAgentService::cleanupLink(LinkState& link, owt_base::FrameDestination
 }
 
 grpc::Status WebRtcAgentService::Cutoff(grpc::ServerContext* /*context*/,
-                                        const owt::CutoffRequest* request,
-                                        owt::SimpleReply* response)
+                                        const framedag::CutoffRequest* request,
+                                        framedag::SimpleReply* response)
 {
     LinkState link;
-    owt_base::FrameDestination* dest = nullptr;
+    framedag_base::FrameDestination* dest = nullptr;
     {
         std::scoped_lock lock(m_mutex);
         if (auto sit = m_subscriptions.find(request->id()); sit != m_subscriptions.end()) {
@@ -640,8 +640,8 @@ grpc::Status WebRtcAgentService::Cutoff(grpc::ServerContext* /*context*/,
 }
 
 grpc::Status WebRtcAgentService::SessionControl(grpc::ServerContext* /*context*/,
-                                                const owt::webrtc_agent::ControlRequest* request,
-                                                owt::SimpleReply* response)
+                                                const framedag::webrtc_agent::ControlRequest* request,
+                                                framedag::SimpleReply* response)
 {
     std::shared_ptr<WebRtcTransport> transport;
     {
@@ -662,8 +662,8 @@ grpc::Status WebRtcAgentService::SessionControl(grpc::ServerContext* /*context*/
 }
 
 grpc::Status WebRtcAgentService::GetInternalAddress(grpc::ServerContext* /*context*/,
-                                                    const owt::Empty* /*request*/,
-                                                    owt::AddressReply* response)
+                                                    const framedag::Empty* /*request*/,
+                                                    framedag::AddressReply* response)
 {
     response->set_ip(m_config.internalIp);
     response->set_port(static_cast<int32_t>(m_internalServer->getListeningPort()));
@@ -672,8 +672,8 @@ grpc::Status WebRtcAgentService::GetInternalAddress(grpc::ServerContext* /*conte
 
 grpc::Status WebRtcAgentService::ListenToNotifications(
     grpc::ServerContext* context,
-    const owt::ListenRequest* /*request*/,
-    grpc::ServerWriter<owt::ProgressNotification>* writer)
+    const framedag::ListenRequest* /*request*/,
+    grpc::ServerWriter<framedag::ProgressNotification>* writer)
 {
     auto queue = std::make_shared<NotificationQueue>();
     {
@@ -691,7 +691,7 @@ grpc::Status WebRtcAgentService::ListenToNotifications(
                    m_shuttingDown.load(std::memory_order_acquire);
         });
         while (!queue->items.empty()) {
-            owt::ProgressNotification notif = std::move(queue->items.front());
+            framedag::ProgressNotification notif = std::move(queue->items.front());
             queue->items.pop();
             lock.unlock();
             if (!writer->Write(notif)) {
@@ -721,4 +721,4 @@ void WebRtcAgentService::onDisconnected(const std::string& id)
     ELOG_DEBUG("Internal client disconnected for stream %s", id.c_str());
 }
 
-} // namespace owt_webrtc
+} // namespace framedag_webrtc

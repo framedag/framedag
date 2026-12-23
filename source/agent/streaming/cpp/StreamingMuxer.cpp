@@ -1,4 +1,4 @@
-// Copyright (C) <2026> OWT C++20 Refactor
+// Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -19,36 +19,36 @@ extern "C" {
 #include <libavutil/opt.h>
 }
 
-namespace owt_streaming {
+namespace framedag_streaming {
 
-DEFINE_LOGGER(StreamingMuxer, "owt.StreamingMuxer");
+DEFINE_LOGGER(StreamingMuxer, "framedag.StreamingMuxer");
 
 namespace {
 
-bool isVideoFormat(owt_base::FrameFormat fmt)
+bool isVideoFormat(framedag_base::FrameFormat fmt)
 {
-    return fmt == owt_base::FRAME_FORMAT_VP8 || fmt == owt_base::FRAME_FORMAT_VP9 ||
-           fmt == owt_base::FRAME_FORMAT_H264 || fmt == owt_base::FRAME_FORMAT_H265 ||
-           fmt == owt_base::FRAME_FORMAT_AV1;
+    return fmt == framedag_base::FRAME_FORMAT_VP8 || fmt == framedag_base::FRAME_FORMAT_VP9 ||
+           fmt == framedag_base::FRAME_FORMAT_H264 || fmt == framedag_base::FRAME_FORMAT_H265 ||
+           fmt == framedag_base::FRAME_FORMAT_AV1;
 }
 
-bool isAudioFormat(owt_base::FrameFormat fmt)
+bool isAudioFormat(framedag_base::FrameFormat fmt)
 {
-    return fmt == owt_base::FRAME_FORMAT_OPUS || fmt == owt_base::FRAME_FORMAT_PCMU ||
-           fmt == owt_base::FRAME_FORMAT_PCMA;
+    return fmt == framedag_base::FRAME_FORMAT_OPUS || fmt == framedag_base::FRAME_FORMAT_PCMU ||
+           fmt == framedag_base::FRAME_FORMAT_PCMA;
 }
 
-AVCodecID toCodecId(owt_base::FrameFormat fmt)
+AVCodecID toCodecId(framedag_base::FrameFormat fmt)
 {
     switch (fmt) {
-        case owt_base::FRAME_FORMAT_VP8: return AV_CODEC_ID_VP8;
-        case owt_base::FRAME_FORMAT_VP9: return AV_CODEC_ID_VP9;
-        case owt_base::FRAME_FORMAT_H264: return AV_CODEC_ID_H264;
-        case owt_base::FRAME_FORMAT_H265: return AV_CODEC_ID_HEVC;
-        case owt_base::FRAME_FORMAT_AV1: return AV_CODEC_ID_AV1;
-        case owt_base::FRAME_FORMAT_OPUS: return AV_CODEC_ID_OPUS;
-        case owt_base::FRAME_FORMAT_PCMU: return AV_CODEC_ID_PCM_MULAW;
-        case owt_base::FRAME_FORMAT_PCMA: return AV_CODEC_ID_PCM_ALAW;
+        case framedag_base::FRAME_FORMAT_VP8: return AV_CODEC_ID_VP8;
+        case framedag_base::FRAME_FORMAT_VP9: return AV_CODEC_ID_VP9;
+        case framedag_base::FRAME_FORMAT_H264: return AV_CODEC_ID_H264;
+        case framedag_base::FRAME_FORMAT_H265: return AV_CODEC_ID_HEVC;
+        case framedag_base::FRAME_FORMAT_AV1: return AV_CODEC_ID_AV1;
+        case framedag_base::FRAME_FORMAT_OPUS: return AV_CODEC_ID_OPUS;
+        case framedag_base::FRAME_FORMAT_PCMU: return AV_CODEC_ID_PCM_MULAW;
+        case framedag_base::FRAME_FORMAT_PCMA: return AV_CODEC_ID_PCM_ALAW;
         default: return AV_CODEC_ID_NONE;
     }
 }
@@ -134,7 +134,7 @@ std::vector<NalSpan> splitAnnexBNals(const uint8_t* data, size_t size)
     return nals;
 }
 
-std::vector<uint8_t> extractParameterSetsAnnexB(owt_base::FrameFormat fmt,
+std::vector<uint8_t> extractParameterSetsAnnexB(framedag_base::FrameFormat fmt,
                                                 const std::vector<uint8_t>& data)
 {
     if (!hasAnnexBStartCode(data.data(), data.size())) {
@@ -147,10 +147,10 @@ std::vector<uint8_t> extractParameterSetsAnnexB(owt_base::FrameFormat fmt,
             continue;
         }
         bool isParam = false;
-        if (fmt == owt_base::FRAME_FORMAT_H264) {
+        if (fmt == framedag_base::FRAME_FORMAT_H264) {
             const uint8_t t = data[nal.offset] & 0x1F;
             isParam = (t == 7 || t == 8);
-        } else if (fmt == owt_base::FRAME_FORMAT_H265) {
+        } else if (fmt == framedag_base::FRAME_FORMAT_H265) {
             const uint8_t t = (data[nal.offset] >> 1) & 0x3F;
             isParam = (t == 32 || t == 33 || t == 34);
         }
@@ -235,7 +235,7 @@ void StreamingMuxer::stop()
     m_headerWritten = false;
 }
 
-void StreamingMuxer::onFrame(const owt_base::Frame& frame)
+void StreamingMuxer::onFrame(const framedag_base::Frame& frame)
 {
     if (!m_running.load(std::memory_order_acquire) || !frame.payload || frame.length == 0) {
         return;
@@ -258,18 +258,18 @@ void StreamingMuxer::onFrame(const owt_base::Frame& frame)
     } else {
         pf.sampleRate = frame.additionalInfo.audio.sampleRate
                             ? frame.additionalInfo.audio.sampleRate
-                            : (frame.format == owt_base::FRAME_FORMAT_OPUS ? 48000u : 8000u);
+                            : (frame.format == framedag_base::FRAME_FORMAT_OPUS ? 48000u : 8000u);
         pf.channels = frame.additionalInfo.audio.channels
                           ? frame.additionalInfo.audio.channels
-                          : (frame.format == owt_base::FRAME_FORMAT_OPUS ? 2u : 1u);
+                          : (frame.format == framedag_base::FRAME_FORMAT_OPUS ? 2u : 1u);
     }
 
     std::scoped_lock lock(m_mutex);
     if (!m_running.load(std::memory_order_acquire)) {
         return;
     }
-    if (isVid && (pf.format == owt_base::FRAME_FORMAT_H264 ||
-                  pf.format == owt_base::FRAME_FORMAT_H265) &&
+    if (isVid && (pf.format == framedag_base::FRAME_FORMAT_H264 ||
+                  pf.format == framedag_base::FRAME_FORMAT_H265) &&
         !m_seenVideoKeyframe) {
         if (!pf.isKeyFrame) {
             return; // wait for an IDR/keyframe before starting muxing
@@ -347,8 +347,8 @@ bool StreamingMuxer::ensureHeaderWrittenLocked()
 
         if ((m_resolvedFormat == "mp4" || m_resolvedFormat == "flv" ||
              m_resolvedFormat == "hls" || m_resolvedFormat == "mpegts") &&
-            (m_videoFormat == owt_base::FRAME_FORMAT_H264 ||
-             m_videoFormat == owt_base::FRAME_FORMAT_H265)) {
+            (m_videoFormat == framedag_base::FRAME_FORMAT_H264 ||
+             m_videoFormat == framedag_base::FRAME_FORMAT_H265)) {
             for (const auto& pf : m_pending) {
                 if (!pf.isVideo) continue;
                 auto extra = extractParameterSetsAnnexB(m_videoFormat, pf.data);
@@ -387,12 +387,12 @@ bool StreamingMuxer::ensureHeaderWrittenLocked()
         ret = avio_open(&m_fmtCtx->pb, m_config.url.c_str(), AVIO_FLAG_WRITE);
         if (ret < 0) {
             ELOG_ERROR("avio_open failed for %s: %s",
-                       m_config.url.c_str(), owt_base::ffmpegErrorString(ret).c_str());
+                       m_config.url.c_str(), framedag_base::ffmpegErrorString(ret).c_str());
             return fail();
         }
     }
 
-    owt_base::AVDictionaryHandle opts;
+    framedag_base::AVDictionaryHandle opts;
     if (m_resolvedFormat == "mp4") {
         av_dict_set(opts.out(), "movflags", "frag_keyframe+empty_moov+default_base_moof", 0);
     } else if (m_resolvedFormat == "hls") {
@@ -410,7 +410,7 @@ bool StreamingMuxer::ensureHeaderWrittenLocked()
     if (ret < 0) {
         ELOG_ERROR("avformat_write_header failed for %s (%s): %s",
                    m_config.url.c_str(), m_resolvedFormat.c_str(),
-                   owt_base::ffmpegErrorString(ret).c_str());
+                   framedag_base::ffmpegErrorString(ret).c_str());
         return fail();
     }
 
@@ -436,7 +436,7 @@ bool StreamingMuxer::writePacketLocked(const PendingFrame& pf)
         return false;
     }
 
-    owt_base::AVPacketPtr pkt(av_packet_alloc());
+    framedag_base::AVPacketPtr pkt(av_packet_alloc());
     if (!pkt) {
         return false;
     }
@@ -489,4 +489,4 @@ bool StreamingMuxer::writePacketLocked(const PendingFrame& pf)
     return true;
 }
 
-} // namespace owt_streaming
+} // namespace framedag_streaming
