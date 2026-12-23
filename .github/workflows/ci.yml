@@ -92,9 +92,9 @@ jobs:
           cmake -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOWT_ENABLE_SANITIZERS=ON
           cmake --build build-asan -j"$(nproc)"
 
-      - name: Run core/control/portal tests under sanitizers
+      - name: Run full CTest suite under sanitizers
         env:
-          ASAN_OPTIONS: "detect_leaks=0:halt_on_error=1"
+          ASAN_OPTIONS: "detect_leaks=0:halt_on_error=1:abort_on_error=1"
           UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
         run: |
-          ctest --test-dir build-asan -R "test_media_pipeline|test_video_codecs|test_p1_media_and_metrics|test_sdp_engine|test_cluster_manager|test_management_api|test_p1_reliability" --output-on-failure --verbose --timeout 60
+          ctest --test-dir build-asan --output-on-failure --verbose --timeout 120
