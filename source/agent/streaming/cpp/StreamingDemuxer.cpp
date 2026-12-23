@@ -5,6 +5,7 @@
 #include "StreamingDemuxer.h"
 
 #include <chrono>
+#include <vector>
 
 extern "C" {
 #include <libavutil/mathematics.h>
@@ -94,18 +95,27 @@ bool StreamingDemuxer::start()
                 m_height = cp->height;
 
                 // Convert AVCC/HVCC streams into Annex-B for OWT internal pipeline.
-                if (cp->extradata_size > 0 && cp->extradata && cp->extradata[0] == 1 &&
+                m_videoExtradata.clear();
+                if (cp->extradata_size > 0 && cp->extradata &&
                     (fmt == owt_base::FRAME_FORMAT_H264 || fmt == owt_base::FRAME_FORMAT_H265)) {
-                    const char* bsfName =
-                        (fmt == owt_base::FRAME_FORMAT_H264) ? "h264_mp4toannexb" : "hevc_mp4toannexb";
-                    if (const AVBitStreamFilter* bsf = av_bsf_get_by_name(bsfName)) {
-                        if (av_bsf_alloc(bsf, &m_videoBsf) == 0) {
-                            avcodec_parameters_copy(m_videoBsf->par_in, cp);
-                            m_videoBsf->time_base_in = m_fmtCtx->streams[idx]->time_base;
-                            if (av_bsf_init(m_videoBsf) < 0) {
-                                av_bsf_free(&m_videoBsf);
+                    if (cp->extradata[0] == 1) {
+                        const char* bsfName =
+                            (fmt == owt_base::FRAME_FORMAT_H264) ? "h264_mp4toannexb" : "hevc_mp4toannexb";
+                        if (const AVBitStreamFilter* bsf = av_bsf_get_by_name(bsfName)) {
+                            if (av_bsf_alloc(bsf, &m_videoBsf) == 0) {
+                                avcodec_parameters_copy(m_videoBsf->par_in, cp);
+                                m_videoBsf->time_base_in = m_fmtCtx->streams[idx]->time_base;
+                                if (av_bsf_init(m_videoBsf) < 0) {
+                                    av_bsf_free(&m_videoBsf);
+                                }
                             }
                         }
+                    } else {
+                        // RTSP/most live sources deliver SPS/PPS (or VPS/SPS/PPS) out-of-band as
+                        // Annex-B codecpar extradata. Keep it and inject it into keyframes so
+                        // recording / streaming-out / WebRTC H.264 paths remain self-contained.
+                        m_videoExtradata.assign(cp->extradata,
+                                                cp->extradata + cp->extradata_size);
                     }
                 }
             }
@@ -121,7 +131,11 @@ bool StreamingDemuxer::start()
                 m_audioStreamIdx = idx;
                 m_audioFormat = fmt;
                 m_sampleRate = cp->sample_rate > 0 ? cp->sample_rate : 48000;
+#if LIBAVUTIL_VERSION_MAJOR >= 57
                 m_channels = cp->ch_layout.nb_channels > 0 ? cp->ch_layout.nb_channels : 2;
+#else
+                m_channels = cp->channels > 0 ? cp->channels : 2;
+#endif
             }
         }
     }
@@ -133,6 +147,7 @@ bool StreamingDemuxer::start()
     }
 
     m_packetsRead.store(0, std::memory_order_release);
+    m_seenVideoKeyframe = false;
     m_running.store(true, std::memory_order_release);
     m_thread = std::thread([this] { demuxLoop(); });
     return true;
@@ -153,6 +168,7 @@ void StreamingDemuxer::cleanup()
         av_bsf_free(&m_videoBsf);
         m_videoBsf = nullptr;
     }
+    m_videoExtradata.clear();
     if (m_fmtCtx) {
         avformat_close_input(&m_fmtCtx);
         m_fmtCtx = nullptr;
@@ -188,6 +204,15 @@ void StreamingDemuxer::demuxLoop()
 
         if (pkt->stream_index == m_videoStreamIdx) {
             AVStream* st = m_fmtCtx->streams[m_videoStreamIdx];
+            if ((m_videoFormat == owt_base::FRAME_FORMAT_H264 ||
+                 m_videoFormat == owt_base::FRAME_FORMAT_H265) &&
+                !m_seenVideoKeyframe) {
+                if ((pkt->flags & AV_PKT_FLAG_KEY) == 0) {
+                    av_packet_unref(pkt);
+                    continue;
+                }
+                m_seenVideoKeyframe = true;
+            }
             if (isLocalFile) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
@@ -217,10 +242,20 @@ void StreamingDemuxer::emitVideoPacket(AVPacket* pkt, AVStream* st)
     if (!pkt || pkt->size <= 0 || !pkt->data) {
         return;
     }
+    std::vector<uint8_t> merged;
+    const uint8_t* payload = pkt->data;
+    uint32_t payloadSize = static_cast<uint32_t>(pkt->size);
+    if (!m_videoExtradata.empty() && (pkt->flags & AV_PKT_FLAG_KEY) != 0) {
+        merged.reserve(m_videoExtradata.size() + static_cast<size_t>(pkt->size));
+        merged.insert(merged.end(), m_videoExtradata.begin(), m_videoExtradata.end());
+        merged.insert(merged.end(), pkt->data, pkt->data + pkt->size);
+        payload = merged.data();
+        payloadSize = static_cast<uint32_t>(merged.size());
+    }
     owt_base::Frame frame{};
     frame.format = m_videoFormat;
-    frame.payload = pkt->data;
-    frame.length = static_cast<uint32_t>(pkt->size);
+    frame.payload = const_cast<uint8_t*>(payload);
+    frame.length = payloadSize;
     const int64_t ts = (pkt->pts != AV_NOPTS_VALUE) ? pkt->pts : (pkt->dts != AV_NOPTS_VALUE ? pkt->dts : 0);
     frame.timeStamp = static_cast<uint32_t>(
         av_rescale_q(std::max<int64_t>(0, ts), st->time_base, AVRational{1, 90000}));

@@ -196,7 +196,8 @@ void FFmpegFrameDecoder::onFrame(const Frame& frame)
                     m_decFrame->pts != AV_NOPTS_VALUE ? m_decFrame->pts : frame.timeStamp),
                 .width = static_cast<uint16_t>(width),
                 .height = static_cast<uint16_t>(height),
-                .isKeyFrame = ((m_decFrame->flags & AV_FRAME_FLAG_KEY) != 0),
+                .isKeyFrame = (m_decFrame->key_frame != 0 ||
+                               m_decFrame->pict_type == AV_PICTURE_TYPE_I),
             });
             av_frame_unref(m_decFrame.get());
         }

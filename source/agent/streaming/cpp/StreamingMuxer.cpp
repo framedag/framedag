@@ -195,6 +195,7 @@ bool StreamingMuxer::start()
     m_hasFirstAudioTs = false;
     m_lastVideoPts = -1;
     m_lastAudioPts = -1;
+    m_seenVideoKeyframe = false;
     m_packetsWritten.store(0, std::memory_order_release);
     m_pending.clear();
     m_running.store(true, std::memory_order_release);
@@ -260,6 +261,14 @@ void StreamingMuxer::onFrame(const owt_base::Frame& frame)
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!m_running.load(std::memory_order_acquire)) {
         return;
+    }
+    if (isVid && (pf.format == owt_base::FRAME_FORMAT_H264 ||
+                  pf.format == owt_base::FRAME_FORMAT_H265) &&
+        !m_seenVideoKeyframe) {
+        if (!pf.isKeyFrame) {
+            return; // wait for an IDR/keyframe before starting muxing
+        }
+        m_seenVideoKeyframe = true;
     }
     if (!m_headerWritten) {
         if (isVid && !m_hasVideoSpec) {
@@ -346,7 +355,12 @@ bool StreamingMuxer::ensureHeaderWrittenLocked()
         cp->codec_type = AVMEDIA_TYPE_AUDIO;
         cp->codec_id = toCodecId(m_audioFormat);
         cp->sample_rate = static_cast<int>(m_audioSampleRate);
+#if LIBAVUTIL_VERSION_MAJOR >= 57
         av_channel_layout_default(&cp->ch_layout, static_cast<int>(m_audioChannels));
+#else
+        cp->channels = static_cast<int>(m_audioChannels);
+        cp->channel_layout = av_get_default_channel_layout(static_cast<int>(m_audioChannels));
+#endif
         m_audioStream->time_base = AVRational{1, static_cast<int>(m_audioSampleRate)};
     }
 

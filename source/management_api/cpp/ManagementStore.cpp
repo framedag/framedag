@@ -742,7 +742,7 @@ std::optional<json> ManagementStore::createRoom(const std::string& ownerId,
     if (sqlite3_step(guard.stmt) != SQLITE_DONE) {
         return std::nullopt;
     }
-    return room;
+    return std::optional<json>(std::in_place, room);
 }
 
 std::optional<json> ManagementStore::getRoomById(const std::string& roomId) const

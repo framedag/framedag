@@ -85,6 +85,19 @@ start_one() {
 cmd_start() {
   mkdir -p "${PID_DIR}" "${LOG_DIR}" "${REC_DIR}"
 
+  local internal_token="${OWT_INTERNAL_TOKEN:-}"
+  if [[ -z "${internal_token}" ]]; then
+    local token_file="${PID_DIR}/internal.token"
+    if [[ -s "${token_file}" ]]; then
+      internal_token="$(cat "${token_file}")"
+    else
+      internal_token="$(openssl rand -hex 24)"
+      printf '%s' "${internal_token}" > "${token_file}"
+      chmod 600 "${token_file}"
+    fi
+  fi
+  export OWT_INTERNAL_TOKEN="${internal_token}"
+
   local webrtc_args=(
     --ip "${IP}" --grpc-port "${WEBRTC_PORT}"
     --cluster "${IP}:${CM_PORT}" --worker-id "webrtc-1"
@@ -108,12 +121,14 @@ cmd_start() {
     --cluster "${IP}:${CM_PORT}"
     --conference "${IP}:${CONF_PORT}"
     --portal "${IP}:${PORTAL_PORT}"
+    --internal-token "${internal_token}"
   )
   local portal_args=(
     --ip "${IP}" --port "${PORTAL_PORT}"
     --cluster "${IP}:${CM_PORT}"
     --conference "${IP}:${CONF_PORT}"
     --management-api "${IP}:${MGMT_PORT}"
+    --internal-token "${internal_token}"
   )
   if [[ -n "${TLS_CERT}" && -n "${TLS_KEY}" ]]; then
     mgmt_args+=(--tls-cert "${TLS_CERT}" --tls-key "${TLS_KEY}")

@@ -331,11 +331,22 @@ bool AudioDecoder::initFFmpeg(owt_base::FrameFormat format, int sampleRate, int 
     }
     if (codecId == AV_CODEC_ID_ADPCM_G722) {
         m_ffCtx->sample_rate = 16000;
+#if LIBAVUTIL_VERSION_MAJOR >= 57
         av_channel_layout_default(&m_ffCtx->ch_layout,
                                   format == owt_base::FRAME_FORMAT_G722_16000_2 ? 2 : 1);
+#else
+        const int ch = format == owt_base::FRAME_FORMAT_G722_16000_2 ? 2 : 1;
+        m_ffCtx->channels = ch;
+        m_ffCtx->channel_layout = av_get_default_channel_layout(ch);
+#endif
     } else {
         m_ffCtx->sample_rate = sampleRate;
+#if LIBAVUTIL_VERSION_MAJOR >= 57
         av_channel_layout_default(&m_ffCtx->ch_layout, channels);
+#else
+        m_ffCtx->channels = channels;
+        m_ffCtx->channel_layout = av_get_default_channel_layout(channels);
+#endif
     }
     if (avcodec_open2(m_ffCtx, dec, nullptr) < 0) {
         ELOG_ERROR("avcodec_open2 failed for %s", dec->name);
@@ -429,14 +440,19 @@ bool AudioDecoder::decodeFFmpeg(const uint8_t* data, size_t len, std::vector<int
             break;
         }
         const int inRate = m_ffFrame->sample_rate > 0 ? m_ffFrame->sample_rate : m_ffCtx->sample_rate;
+#if LIBAVUTIL_VERSION_MAJOR >= 57
         const int inChannels = m_ffFrame->ch_layout.nb_channels > 0
                                    ? m_ffFrame->ch_layout.nb_channels
                                    : m_ffCtx->ch_layout.nb_channels;
+#else
+        const int inChannels = m_ffFrame->channels > 0 ? m_ffFrame->channels : m_ffCtx->channels;
+#endif
         if (!m_swr || m_swrInRate != inRate || m_swrInChannels != inChannels ||
             m_swrInFmt != m_ffFrame->format) {
             if (m_swr) {
                 swr_free(&m_swr);
             }
+#if LIBAVUTIL_VERSION_MAJOR >= 57
             AVChannelLayout outLayout = AV_CHANNEL_LAYOUT_STEREO;
             AVChannelLayout inLayout{};
             if (m_ffFrame->ch_layout.nb_channels > 0) {
@@ -451,6 +467,17 @@ bool AudioDecoder::decodeFFmpeg(const uint8_t* data, size_t len, std::vector<int
                 0, nullptr);
             av_channel_layout_uninit(&inLayout);
             if (ret < 0 || !m_swr || swr_init(m_swr) < 0) {
+#else
+            const int64_t outLayout = av_get_default_channel_layout(2);
+            const int64_t inLayout = m_ffFrame->channel_layout > 0
+                                         ? static_cast<int64_t>(m_ffFrame->channel_layout)
+                                         : av_get_default_channel_layout(inChannels);
+            m_swr = swr_alloc_set_opts(m_swr,
+                                       outLayout, AV_SAMPLE_FMT_S16, kMixSampleRate,
+                                       inLayout, static_cast<AVSampleFormat>(m_ffFrame->format), inRate,
+                                       0, nullptr);
+            if (!m_swr || swr_init(m_swr) < 0) {
+#endif
                 if (m_swr) {
                     swr_free(&m_swr);
                 }
@@ -564,11 +591,22 @@ bool AudioEncoder::initFFmpeg(owt_base::FrameFormat format, int bitrateBps)
     m_ffCtx->sample_fmt = enc->sample_fmts ? enc->sample_fmts[0] : AV_SAMPLE_FMT_FLTP;
     if (codecId == AV_CODEC_ID_ADPCM_G722) {
         m_ffCtx->sample_rate = 16000;
+#if LIBAVUTIL_VERSION_MAJOR >= 57
         av_channel_layout_default(&m_ffCtx->ch_layout,
                                   format == owt_base::FRAME_FORMAT_G722_16000_2 ? 2 : 1);
+#else
+        const int ch = format == owt_base::FRAME_FORMAT_G722_16000_2 ? 2 : 1;
+        m_ffCtx->channels = ch;
+        m_ffCtx->channel_layout = av_get_default_channel_layout(ch);
+#endif
     } else {
         m_ffCtx->sample_rate = kMixSampleRate;
+#if LIBAVUTIL_VERSION_MAJOR >= 57
         av_channel_layout_default(&m_ffCtx->ch_layout, kMixChannels);
+#else
+        m_ffCtx->channels = kMixChannels;
+        m_ffCtx->channel_layout = av_get_default_channel_layout(kMixChannels);
+#endif
         m_ffCtx->bit_rate = bitrateBps > 0 ? bitrateBps : 96000;
     }
     if (avcodec_open2(m_ffCtx, enc, nullptr) < 0) {
@@ -577,6 +615,7 @@ bool AudioEncoder::initFFmpeg(owt_base::FrameFormat format, int bitrateBps)
         return false;
     }
 
+#if LIBAVUTIL_VERSION_MAJOR >= 57
     AVChannelLayout inLayout = AV_CHANNEL_LAYOUT_STEREO;
     int ret = swr_alloc_set_opts2(
         &m_swr,
@@ -584,6 +623,14 @@ bool AudioEncoder::initFFmpeg(owt_base::FrameFormat format, int bitrateBps)
         &inLayout, AV_SAMPLE_FMT_S16, kMixSampleRate,
         0, nullptr);
     if (ret < 0 || !m_swr || swr_init(m_swr) < 0) {
+#else
+    m_swr = swr_alloc_set_opts(
+        nullptr,
+        static_cast<int64_t>(m_ffCtx->channel_layout), m_ffCtx->sample_fmt, m_ffCtx->sample_rate,
+        av_get_default_channel_layout(2), AV_SAMPLE_FMT_S16, kMixSampleRate,
+        0, nullptr);
+    if (!m_swr || swr_init(m_swr) < 0) {
+#endif
         close();
         return false;
     }
@@ -596,7 +643,12 @@ bool AudioEncoder::initFFmpeg(owt_base::FrameFormat format, int bitrateBps)
     }
     m_ffFrame->format = m_ffCtx->sample_fmt;
     m_ffFrame->sample_rate = m_ffCtx->sample_rate;
+#if LIBAVUTIL_VERSION_MAJOR >= 57
     av_channel_layout_copy(&m_ffFrame->ch_layout, &m_ffCtx->ch_layout);
+#else
+    m_ffFrame->channels = m_ffCtx->channels;
+    m_ffFrame->channel_layout = m_ffCtx->channel_layout;
+#endif
     m_ffFrame->nb_samples = m_ffCtx->frame_size > 0 ? m_ffCtx->frame_size : 320;
     if (av_frame_get_buffer(m_ffFrame, 0) < 0) {
         close();

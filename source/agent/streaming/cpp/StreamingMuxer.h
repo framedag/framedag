@@ -77,6 +77,7 @@ private:
     bool m_headerWritten = false;
 
     bool m_hasVideoSpec = false;
+    bool m_seenVideoKeyframe = false;
     owt_base::FrameFormat m_videoFormat = owt_base::FRAME_FORMAT_UNKNOWN;
     uint16_t m_videoWidth = 0;
     uint16_t m_videoHeight = 0;

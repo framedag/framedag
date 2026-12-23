@@ -39,6 +39,7 @@ foreach(PROTO_FILE IN LISTS OWT_CORE_PROTOS)
       "--proto_path=${CMAKE_CURRENT_SOURCE_DIR}"
       "--cpp_out=${CMAKE_CURRENT_BINARY_DIR}"
       "--grpc_out=${CMAKE_CURRENT_BINARY_DIR}"
+      "--experimental_allow_proto3_optional"
       "--plugin=protoc-gen-grpc=${GRPC_CPP_PLUGIN}"
       "${PROTO_PATH}"
     DEPENDS "${PROTO_PATH}"

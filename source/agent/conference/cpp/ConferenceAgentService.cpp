@@ -886,6 +886,11 @@ grpc::Status ConferenceAgentService::Subscribe(grpc::ServerContext* /*context*/,
                 m_transportToParticipant[transportId] = pid;
             }
         }
+        m_bridge->startWebRtcListener(
+            webrtcEndpoint, m_config.workerId,
+            [this](const std::string& ep, const owt::ProgressNotification& n) {
+                handleMediaProgress(ep, n);
+            });
         std::vector<WebRtcTrackSpec> tracks;
         if (hasAudioSrc) {
             tracks.push_back(WebRtcTrackSpec{"0", "audio", audioFrom});

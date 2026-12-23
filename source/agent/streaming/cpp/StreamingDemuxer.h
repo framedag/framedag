@@ -58,6 +58,8 @@ private:
     Config m_config;
     AVFormatContext* m_fmtCtx = nullptr;
     AVBSFContext* m_videoBsf = nullptr;
+    std::vector<uint8_t> m_videoExtradata;
+    bool m_seenVideoKeyframe = false;
     int m_videoStreamIdx = -1;
     int m_audioStreamIdx = -1;
     owt_base::FrameFormat m_videoFormat = owt_base::FRAME_FORMAT_UNKNOWN;

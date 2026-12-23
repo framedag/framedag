@@ -301,8 +301,7 @@ bool MediaRecorder::ensureHeaderWrittenLocked()
         cp->height = m_videoHeight;
         cp->format = AV_PIX_FMT_YUV420P;
         m_videoStream->time_base = AVRational{1, 90000};
-        if (fmtName == "mp4" &&
-            (m_videoFormat == FRAME_FORMAT_H264 || m_videoFormat == FRAME_FORMAT_H265)) {
+        if (m_videoFormat == FRAME_FORMAT_H264 || m_videoFormat == FRAME_FORMAT_H265) {
             for (const auto& pf : m_pending) {
                 if (!pf.isVideo) {
                     continue;
@@ -330,7 +329,12 @@ bool MediaRecorder::ensureHeaderWrittenLocked()
         cp->codec_type = AVMEDIA_TYPE_AUDIO;
         cp->codec_id = toCodecId(m_audioFormat);
         cp->sample_rate = static_cast<int>(m_audioSampleRate);
+#if LIBAVUTIL_VERSION_MAJOR >= 57
         av_channel_layout_default(&cp->ch_layout, static_cast<int>(m_audioChannels));
+#else
+        cp->channels = static_cast<int>(m_audioChannels);
+        cp->channel_layout = av_get_default_channel_layout(static_cast<int>(m_audioChannels));
+#endif
         m_audioStream->time_base = AVRational{1, static_cast<int>(m_audioSampleRate)};
     }
 

@@ -397,10 +397,10 @@ void FFmpegFrameEncoder::encodeStream(EncoderStream& stream, const I420Buffer* s
         stream.avFrame->pts = stream.frameIndex++;
         if (stream.forceKeyFrame.exchange(false, std::memory_order_acq_rel)) {
             stream.avFrame->pict_type = AV_PICTURE_TYPE_I;
-            stream.avFrame->flags |= AV_FRAME_FLAG_KEY;
+            stream.avFrame->key_frame = 1;
         } else {
             stream.avFrame->pict_type = AV_PICTURE_TYPE_NONE;
-            stream.avFrame->flags &= ~AV_FRAME_FLAG_KEY;
+            stream.avFrame->key_frame = 0;
         }
 
         int ret = avcodec_send_frame(stream.ctx.get(), stream.avFrame.get());
