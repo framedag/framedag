@@ -238,10 +238,11 @@ std::vector<std::string> supportedAudioCodecs()
         "pcm_48000_2",
     };
     codecs.reserve(8);
+    // FFmpeg's ADPCM G722 codec is mono-only; stereo G722 cannot be opened by
+    // the FFmpeg backend, so do not advertise it as a supported transcode codec.
     if (avcodec_find_decoder(AV_CODEC_ID_ADPCM_G722) &&
         avcodec_find_encoder(AV_CODEC_ID_ADPCM_G722)) {
         codecs.emplace_back("g722_16000_1");
-        codecs.emplace_back("g722_16000_2");
     }
     if (avcodec_find_decoder(AV_CODEC_ID_AAC) &&
         avcodec_find_encoder(AV_CODEC_ID_AAC)) {

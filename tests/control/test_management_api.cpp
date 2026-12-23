@@ -375,16 +375,76 @@ TEST(ManagementApiTest, HttpRestAndOamProxyToConferenceAgent)
     ASSERT_EQ(patchPartRes.status, 200);
     EXPECT_FALSE(json::parse(patchPartRes.body)["permission"]["publish"]["video"].get<bool>());
 
+    auto participantGet = doHttpRequest(
+        port, "GET", "/v1/rooms/" + roomId + "/participants/p1", "", auth);
+    ASSERT_EQ(participantGet.status, 200);
+    EXPECT_EQ(json::parse(participantGet.body).value("id", ""), "p1");
+    EXPECT_EQ(doHttpRequest(
+                  port, "GET", "/v1/rooms/" + roomId + "/participants/missing", "", auth).status,
+              404);
+    EXPECT_EQ(doHttpRequest(
+                  port, "DELETE", "/v1/rooms/" + roomId + "/participants/missing", "", auth).status,
+              404);
+
     auto streamsRes = doHttpRequest(
         port, "GET", "/v1/rooms/" + roomId + "/streams", "", auth);
     ASSERT_EQ(streamsRes.status, 200);
     EXPECT_GE(json::parse(streamsRes.body).size(), 1u);
+    auto streamGet = doHttpRequest(
+        port, "GET", "/v1/rooms/" + roomId + "/streams/s1", "", auth);
+    ASSERT_EQ(streamGet.status, 200);
+    EXPECT_EQ(json::parse(streamGet.body).value("id", ""), "s1");
+    EXPECT_EQ(doHttpRequest(
+                  port, "GET", "/v1/rooms/" + roomId + "/streams/missing", "", auth).status,
+              404);
+    EXPECT_EQ(doHttpRequest(
+                  port, "DELETE", "/v1/rooms/" + roomId + "/streams/missing", "", auth).status,
+              200);
 
     auto patchStreamRes = doHttpRequest(
         port, "PATCH", "/v1/rooms/" + roomId + "/streams/s1",
         R"([{"op":"replace","path":"/media/video/status","value":"inactive"}])", auth);
     ASSERT_EQ(patchStreamRes.status, 200);
     EXPECT_EQ(json::parse(patchStreamRes.body)["media"]["tracks"][0]["status"], "inactive");
+
+    // Server-side subscription errors and empty lists.
+    EXPECT_EQ(doHttpRequest(
+                  port, "GET", "/v1/rooms/" + roomId + "/recordings", "", auth).status,
+              200);
+    EXPECT_EQ(doHttpRequest(
+                  port, "GET", "/v1/rooms/" + roomId + "/streaming-outs", "", auth).status,
+              200);
+    EXPECT_EQ(doHttpRequest(
+                  port, "GET", "/v1/rooms/" + roomId + "/analytics", "", auth).status,
+              200);
+    EXPECT_EQ(doHttpRequest(
+                  port, "POST", "/v1/rooms/" + roomId + "/recordings", "{", auth).status,
+              400);
+    EXPECT_EQ(doHttpRequest(
+                  port, "POST", "/v1/rooms/" + roomId + "/recordings", R"({"media":{}})", auth).status,
+              500);
+    EXPECT_EQ(doHttpRequest(
+                  port, "POST", "/v1/rooms/" + roomId + "/streaming-ins", R"({"bad":"body"})", auth).status,
+              400);
+    EXPECT_EQ(doHttpRequest(
+                  port, "POST", "/v1/rooms/" + roomId + "/streaming-ins",
+                  R"({"url":"rtsp://127.0.0.1:554/stream"})", auth).status,
+              500);
+    EXPECT_EQ(doHttpRequest(
+                  port, "GET", "/v1/rooms/" + roomId + "/sipcalls", "", auth).status,
+              200);
+    EXPECT_EQ(doHttpRequest(
+                  port, "POST", "/v1/rooms/" + roomId + "/sipcalls", R"({"peer":""})", auth).status,
+              500);
+    EXPECT_EQ(doHttpRequest(
+                  port, "POST", "/v1/rooms/" + roomId + "/sipcalls", R"({})", auth).status,
+              400);
+    EXPECT_EQ(doHttpRequest(
+                  port, "GET", "/v1/rooms/" + roomId + "/cascades", "", auth).status,
+              200);
+    EXPECT_EQ(doHttpRequest(
+                  port, "POST", "/v1/rooms/" + roomId + "/cascades", "{", auth).status,
+              400);
 
     auto dropRes = doHttpRequest(
         port, "DELETE", "/v1/rooms/" + roomId + "/participants/p2", "", auth);
@@ -399,4 +459,186 @@ TEST(ManagementApiTest, HttpRestAndOamProxyToConferenceAgent)
     confServer->Shutdown();
     cmSvc.shutdown();
     cmServer->Shutdown();
+}
+
+TEST(ManagementApiTest, AuthLifecycleApiKeysAuditAndRoomErrors) {
+    const auto bootstrapKey = owt_auth::generateApiKey("authflow");
+    owt_mgmt::ManagementApiConfig cfg;
+    cfg.httpIp = "127.0.0.1";
+    cfg.httpPort = 0;
+    cfg.dbPath = ":memory:";
+    cfg.bootstrapAdminPassword = "TestPassword!23";
+    cfg.bootstrapApiKey = bootstrapKey.fullKey;
+    cfg.internalToken = "internal-test-token";
+    owt_mgmt::ManagementApiServer server(cfg);
+    ASSERT_TRUE(server.start());
+    const uint16_t port = server.listeningPort();
+    ASSERT_GT(port, 0u);
+
+    auto http = [&](std::string_view method,
+                    const std::string& target,
+                    const std::string& body = "",
+                    const std::vector<std::pair<std::string, std::string>>& headers = {}) {
+        std::vector<std::pair<std::string, std::string>> all;
+        all.emplace_back("Content-Type", "application/json");
+        all.insert(all.end(), headers.begin(), headers.end());
+        return owt_test::httpRequest(port, method, target, body, all);
+    };
+    auto bearer = [](const std::string& token) {
+        return std::vector<std::pair<std::string, std::string>>{{"Authorization", "Bearer " + token}};
+    };
+    auto refreshCookieValue = [](const std::string& setCookie) {
+        const size_t start = setCookie.find("owt_refresh=");
+        if (start == std::string::npos) return std::string{};
+        const size_t valueStart = start + std::string("owt_refresh=").size();
+        const size_t end = setCookie.find(';', valueStart);
+        return setCookie.substr(valueStart, end == std::string::npos ? end : end - valueStart);
+    };
+
+    // Public auth config and login validation.
+    auto authCfg = http("GET", "/v1/auth/config");
+    ASSERT_EQ(authCfg.status, 200) << authCfg.body;
+    const auto authCfgJson = json::parse(authCfg.body);
+    EXPECT_TRUE(authCfgJson.value("localEnabled", false));
+    EXPECT_FALSE(authCfgJson["oidc"].value("enabled", true));
+    EXPECT_EQ(http("POST", "/v1/auth/login", "{").status, 400);
+    EXPECT_EQ(http("POST", "/v1/auth/login", R"({"username":"admin","password":"bad"})").status, 401);
+    EXPECT_EQ(http("POST", "/v1/auth/login", R"({"username":"ghost","password":"x"})").status, 401);
+
+    auto login = http("POST", "/v1/auth/login",
+                      R"({"username":"admin","password":"TestPassword!23"})");
+    ASSERT_EQ(login.status, 200) << login.body;
+    auto loginJson = json::parse(login.body);
+    const std::string token = loginJson.value("accessToken", "");
+    ASSERT_FALSE(token.empty());
+    const std::string raw1 = refreshCookieValue(login.header("Set-Cookie"));
+    ASSERT_FALSE(raw1.empty());
+
+    auto me = http("GET", "/v1/auth/me", "", bearer(token));
+    ASSERT_EQ(me.status, 200) << me.body;
+    EXPECT_EQ(json::parse(me.body).value("name", ""), "admin");
+    EXPECT_EQ(http("GET", "/v1/auth/me", "", bearer("invalid.jwt.value")).status, 401);
+
+    // Refresh rotation by cookie, body fallback, reuse rejection and logout revocation.
+    EXPECT_EQ(http("POST", "/v1/auth/refresh", "{}").status, 401);
+    EXPECT_EQ(http("POST", "/v1/auth/refresh", R"({"refreshToken":"dead-token"})").status, 401);
+    auto refresh1 = http("POST", "/v1/auth/refresh", "{}",
+                         {{"Cookie", "owt_refresh=" + raw1}});
+    ASSERT_EQ(refresh1.status, 200) << refresh1.body;
+    const std::string raw2 = refreshCookieValue(refresh1.header("Set-Cookie"));
+    ASSERT_FALSE(raw2.empty());
+    EXPECT_EQ(http("POST", "/v1/auth/refresh", "{}", {{"Cookie", "owt_refresh=" + raw1}}).status,
+              401);
+    auto refresh2 = http("POST", "/v1/auth/refresh",
+                         json{{"refreshToken", raw2}}.dump());
+    ASSERT_EQ(refresh2.status, 200) << refresh2.body;
+    const std::string raw3 = refreshCookieValue(refresh2.header("Set-Cookie"));
+    ASSERT_FALSE(raw3.empty());
+    auto logout = http("POST", "/v1/auth/logout", "{}", {{"Cookie", "owt_refresh=" + raw3}});
+    EXPECT_EQ(logout.status, 200);
+    EXPECT_EQ(http("POST", "/v1/auth/refresh", "{}", {{"Cookie", "owt_refresh=" + raw3}}).status,
+              401);
+    EXPECT_EQ(http("POST", "/v1/auth/logout", "{}").status, 200);
+    EXPECT_EQ(http("POST", "/v1/auth/oidc/exchange", "{}").status, 404);
+
+    // API key validation, scope enforcement and revocation.
+    const auto adminHeaders = bearer(bootstrapKey.fullKey);
+    EXPECT_EQ(http("POST", "/v1/api-keys", R"({})", adminHeaders).status, 400);
+    EXPECT_EQ(http("POST", "/v1/api-keys", R"({"name":"bad","scopes":[]})", adminHeaders).status,
+              400);
+    auto keyRes = http("POST", "/v1/api-keys",
+                       R"({"name":"readonly","scopes":["rooms:read"],"expiresInSec":3600})",
+                       adminHeaders);
+    ASSERT_EQ(keyRes.status, 200) << keyRes.body;
+    const auto keyJson = json::parse(keyRes.body);
+    const std::string limitedKey = keyJson.value("key", "");
+    const std::string limitedId = keyJson.value("id", "");
+    ASSERT_FALSE(limitedKey.empty());
+    ASSERT_FALSE(limitedId.empty());
+    EXPECT_EQ(http("GET", "/v1/rooms", "", bearer(limitedKey)).status, 200);
+    EXPECT_EQ(http("POST", "/v1/rooms", R"({"name":"no-perm"})", bearer(limitedKey)).status, 403);
+    EXPECT_EQ(http("GET", "/v1/api-keys", "", bearer(limitedKey)).status, 403);
+    EXPECT_EQ(http("GET", "/v1/audit-logs", "", bearer(limitedKey)).status, 403);
+    auto keyList = http("GET", "/v1/api-keys", "", adminHeaders);
+    ASSERT_EQ(keyList.status, 200);
+    EXPECT_FALSE(json::parse(keyList.body).empty());
+    EXPECT_EQ(http("POST", "/v1/api-keys/" + limitedId + "/revoke", "{}", bearer(limitedKey)).status,
+              403);
+    EXPECT_EQ(http("POST", "/v1/api-keys/" + limitedId + "/revoke", "{}", adminHeaders).status,
+              200);
+    EXPECT_EQ(http("POST", "/v1/api-keys/" + limitedId + "/revoke", "{}", adminHeaders).status,
+              404);
+    EXPECT_EQ(http("GET", "/v1/rooms", "", bearer(limitedKey)).status, 401);
+
+    auto key2Res = http("POST", "/v1/api-keys", R"({"name":"deletable"})", adminHeaders);
+    ASSERT_EQ(key2Res.status, 200) << key2Res.body;
+    const std::string key2Id = json::parse(key2Res.body).value("id", "");
+    ASSERT_FALSE(key2Id.empty());
+    EXPECT_EQ(http("DELETE", "/v1/api-keys/" + key2Id, "", adminHeaders).status, 200);
+    EXPECT_EQ(http("DELETE", "/v1/api-keys/" + key2Id, "", adminHeaders).status, 404);
+    EXPECT_EQ(http("GET", "/v1/api-keys/extra/path", "", adminHeaders).status, 404);
+
+    auto audit = http("GET", "/v1/audit-logs?limit=10", "", adminHeaders);
+    ASSERT_EQ(audit.status, 200);
+    EXPECT_FALSE(json::parse(audit.body).empty());
+    EXPECT_EQ(http("GET", "/v2/unknown", "", adminHeaders).status, 404);
+
+    // Room validation, update errors, token role handling and one-time consume.
+    EXPECT_EQ(http("POST", "/v1/rooms", "{", adminHeaders).status, 400);
+    EXPECT_EQ(http("POST", "/v1/rooms", R"({"name":""})", adminHeaders).status, 400);
+    auto roomRes = http(
+        "POST", "/v1/rooms",
+        R"({"name":"RoleRoom","options":{"roles":[{"role":"presenter","publish":{"audio":true,"video":false},"subscribe":{"audio":false,"video":true}},{"role":"viewer","publish":{"audio":false,"video":false},"subscribe":{"audio":true,"video":true}}]}})",
+        adminHeaders);
+    ASSERT_EQ(roomRes.status, 200) << roomRes.body;
+    const std::string roomId = json::parse(roomRes.body).value("_id", "");
+    ASSERT_FALSE(roomId.empty());
+    EXPECT_EQ(http("GET", "/v1/rooms/" + roomId, "", adminHeaders).status, 200);
+    EXPECT_EQ(http("GET", "/v1/rooms/missing-room", "", adminHeaders).status, 404);
+    EXPECT_EQ(http("PUT", "/v1/rooms/" + roomId, "{", adminHeaders).status, 400);
+    auto roomUpdate = http("PUT", "/v1/rooms/" + roomId, R"({"name":"RoleRoomUpdated","participantLimit":8})",
+                           adminHeaders);
+    ASSERT_EQ(roomUpdate.status, 200) << roomUpdate.body;
+    EXPECT_EQ(json::parse(roomUpdate.body).value("name", ""), "RoleRoomUpdated");
+    EXPECT_EQ(http("PUT", "/v1/rooms/missing-room", R"({"name":"x"})", adminHeaders).status, 404);
+
+    EXPECT_EQ(http("POST", "/v1/rooms/" + roomId + "/tokens", "{", adminHeaders).status, 400);
+    EXPECT_EQ(http("POST", "/v1/rooms/" + roomId + "/tokens", R"({"role":"viewer"})", adminHeaders).status,
+              400);
+    EXPECT_EQ(http("POST", "/v1/rooms/" + roomId + "/tokens",
+                   R"({"user":"alice","role":"unknown-role"})", adminHeaders).status,
+              400);
+    auto tokenRes = http("POST", "/v1/rooms/" + roomId + "/tokens",
+                         R"({"user":"alice","role":"viewer"})", adminHeaders);
+    ASSERT_EQ(tokenRes.status, 200) << tokenRes.body;
+    const std::string roomJwt = tokenRes.body;
+    ASSERT_FALSE(roomJwt.empty());
+
+    auto internalHeaders = std::vector<std::pair<std::string, std::string>>{
+        {"Authorization", "Bearer internal-test-token"}};
+    EXPECT_EQ(http("POST", "/internal/tokens/consume", "{", internalHeaders).status, 400);
+    EXPECT_EQ(http("POST", "/internal/tokens/consume", R"({"token":"unknown-token"})",
+                   internalHeaders).status,
+              401);
+    auto consume = http("POST", "/internal/tokens/consume",
+                        json{{"token", roomJwt}}.dump(), internalHeaders);
+    ASSERT_EQ(consume.status, 200) << consume.body;
+    EXPECT_EQ(json::parse(consume.body).value("room", ""), roomId);
+    EXPECT_EQ(json::parse(consume.body).value("role", ""), "viewer");
+    EXPECT_EQ(http("POST", "/internal/tokens/consume", json{{"token", roomJwt}}.dump(),
+                   internalHeaders).status,
+              401);
+
+    // Conference-backed routes without a registered conference worker.
+    EXPECT_EQ(http("GET", "/v1/rooms/" + roomId + "/participants", "", adminHeaders).status, 503);
+    EXPECT_EQ(http("GET", "/v1/rooms/" + roomId + "/streams", "", adminHeaders).status, 503);
+    EXPECT_EQ(http("POST", "/v1/rooms/" + roomId + "/recordings", "{}", adminHeaders).status, 503);
+    EXPECT_EQ(http("POST", "/v1/rooms/" + roomId + "/streaming-ins", R"({"url":"rtsp://x"})",
+                   adminHeaders).status,
+              503);
+    EXPECT_EQ(http("GET", "/v1/rooms/" + roomId + "/sipcalls", "", adminHeaders).status, 503);
+    EXPECT_EQ(http("GET", "/v1/rooms/" + roomId + "/cascades", "", adminHeaders).status, 503);
+
+    EXPECT_EQ(http("DELETE", "/v1/rooms/" + roomId, "", adminHeaders).status, 200);
+    server.stop();
 }
