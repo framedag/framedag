@@ -7,6 +7,7 @@
 #ifndef ERIZO_SRC_ERIZO_LOGGER_H_
 #define ERIZO_SRC_ERIZO_LOGGER_H_
 
+#include <array>
 #include <cstdarg>
 #include <cstdio>
 #include <memory>
@@ -41,21 +42,21 @@ namespace owt_common {
     if (!fmt) {
         return {};
     }
-    char stackBuf[512];
+    std::array<char, 512> stackBuf{};
     va_list args;
     va_start(args, fmt);
     va_list argsCopy;
     va_copy(argsCopy, args);
-    const int needed = std::vsnprintf(stackBuf, sizeof(stackBuf), fmt, args);
+    const int needed = std::vsnprintf(stackBuf.data(), stackBuf.size(), fmt, args);
     va_end(args);
 
     if (needed < 0) {
         va_end(argsCopy);
         return {};
     }
-    if (static_cast<size_t>(needed) < sizeof(stackBuf)) {
+    if (static_cast<size_t>(needed) < stackBuf.size()) {
         va_end(argsCopy);
-        return std::string(stackBuf, static_cast<size_t>(needed));
+        return std::string(stackBuf.data(), static_cast<size_t>(needed));
     }
 
     std::string out(static_cast<size_t>(needed), '\0');

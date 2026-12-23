@@ -4,6 +4,7 @@
 
 #include "SipRtpBridge.h"
 
+#include <array>
 #include <cstring>
 #include <poll.h>
 
@@ -149,19 +150,18 @@ void SipRtpBridge::sendRtpPacket(boost::asio::ip::udp::socket& sock,
                                  uint32_t ts,
                                  uint32_t ssrc,
                                  bool marker,
-                                 const uint8_t* payload,
-                                 size_t payloadLen)
+                                 std::span<const uint8_t> payload)
 {
-    if (!sock.is_open() || !payload || payloadLen == 0) {
+    if (!sock.is_open() || payload.empty()) {
         return;
     }
-    std::vector<uint8_t> pkt(12 + payloadLen);
+    std::vector<uint8_t> pkt(12 + payload.size());
     pkt[0] = 0x80; // V=2
     pkt[1] = static_cast<uint8_t>((marker ? 0x80 : 0x00) | (pt & 0x7F));
     writeU16Be(pkt.data() + 2, seq++);
     writeU32Be(pkt.data() + 4, ts);
     writeU32Be(pkt.data() + 8, ssrc);
-    std::memcpy(pkt.data() + 12, payload, payloadLen);
+    std::memcpy(pkt.data() + 12, payload.data(), payload.size());
 
     boost::system::error_code ec;
     sock.send_to(boost::asio::buffer(pkt), dst, 0, ec);
@@ -186,7 +186,8 @@ void SipRtpBridge::onFrame(const owt_base::Frame& frame)
     if (isAudio && m_hasRemoteAudio.load(std::memory_order_acquire)) {
         const uint8_t pt = formatToPayloadType(frame.format);
         sendRtpPacket(m_audioSock, m_remoteAudioEp, pt, m_audioSeq,
-                      frame.timeStamp, m_audioSsrc, false, frame.payload, frame.length);
+                      frame.timeStamp, m_audioSsrc, false,
+                      std::span<const uint8_t>(frame.payload, frame.length));
         return;
     }
 
@@ -207,20 +208,21 @@ void SipRtpBridge::onFrame(const owt_base::Frame& frame)
                 fu[1] = static_cast<uint8_t>((first ? 0x80 : 0x00) | (last ? 0x40 : 0x00) | nalType);
                 std::memcpy(fu.data() + 2, frame.payload + offset, chunk);
                 sendRtpPacket(m_videoSock, m_remoteVideoEp, pt, m_videoSeq,
-                              frame.timeStamp, m_videoSsrc, last, fu.data(), fu.size());
+                              frame.timeStamp, m_videoSsrc, last, fu);
                 offset += chunk;
                 first = false;
             }
         } else {
             sendRtpPacket(m_videoSock, m_remoteVideoEp, pt, m_videoSeq,
-                          frame.timeStamp, m_videoSsrc, true, frame.payload, frame.length);
+                          frame.timeStamp, m_videoSsrc, true,
+                          std::span<const uint8_t>(frame.payload, frame.length));
         }
     }
 }
 
 void SipRtpBridge::receiveLoop(boost::asio::ip::udp::socket& sock, bool isVideo)
 {
-    std::vector<uint8_t> buf(2048);
+    std::array<uint8_t, 2048> buf{};
     std::vector<uint8_t> fuaReassembly;
     while (m_running.load(std::memory_order_acquire)) {
         struct pollfd pfd{};

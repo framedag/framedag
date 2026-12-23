@@ -66,7 +66,7 @@ void AudioRanker::addOutput(FrameDestination* output)
 void AudioRanker::addOutputInternal(FrameDestination* output)
 {
     ELOG_DEBUG("addOutput %p %zu", static_cast<void*>(output), m_outputIndexes.size());
-    if (m_outputIndexes.count(output) == 0) {
+    if (!m_outputIndexes.contains(output)) {
         m_outputIndexes.emplace(output, static_cast<int>(m_outputIndexes.size()));
     }
     if (m_others.empty()) {
@@ -93,7 +93,7 @@ void AudioRanker::addInput(FrameSource* input, std::string streamId, std::string
         if (!alive->load(std::memory_order_acquire)) {
             return;
         }
-        if (m_processors.count(streamId) > 0) {
+        if (m_processors.contains(streamId)) {
             return;
         }
         auto audioProc = std::make_shared<AudioLevelProcessor>(this, input, streamId, std::move(ownerId));
@@ -319,7 +319,7 @@ void AudioRanker::AudioLevelProcessor::setLinkedOutput(FrameDestination* output)
 {
     FrameDestination* prev = nullptr;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         prev = m_linkedOutput;
         m_linkedOutput = output;
     }
@@ -334,7 +334,7 @@ void AudioRanker::AudioLevelProcessor::setLinkedOutput(FrameDestination* output)
 
 FrameDestination* AudioRanker::AudioLevelProcessor::linkedOutput()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     return m_linkedOutput;
 }
 

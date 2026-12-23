@@ -336,7 +336,7 @@ TEST(StreamingAndWhipWhepTest, WhipAndWhepHttpSignalingLifecycle)
     ASSERT_EQ(whipRes.result(), http::status::created) << whipRes.body();
     EXPECT_EQ(whipRes[http::field::content_type], "application/sdp");
     const std::string whipLoc(whipRes[http::field::location]);
-    EXPECT_EQ(whipLoc.rfind("/whip/resource/", 0), 0u);
+    EXPECT_TRUE(whipLoc.starts_with("/whip/resource/"));
     EXPECT_NE(whipRes.body().find("v=0"), std::string::npos);
 
     // PATCH Trickle ICE
@@ -350,7 +350,7 @@ TEST(StreamingAndWhipWhepTest, WhipAndWhepHttpSignalingLifecycle)
                             "application/sdp", makeOfferSdp("recvonly"));
     ASSERT_EQ(whepRes.result(), http::status::created) << whepRes.body();
     const std::string whepLoc(whepRes[http::field::location]);
-    EXPECT_EQ(whepLoc.rfind("/whep/resource/", 0), 0u);
+    EXPECT_TRUE(whepLoc.starts_with("/whep/resource/"));
     EXPECT_NE(whepRes.body().find("v=0"), std::string::npos);
 
     // DELETE both resources

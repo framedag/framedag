@@ -7,6 +7,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <thread>
 #include <vector>
 
@@ -38,51 +39,51 @@ TEST(DtlsSrtpTest, HandshakeAndBidirectionalRtpRtcpProtection) {
     std::vector<uint8_t> lastWireToServer;
 
     DtlsSrtpTransport::Callbacks clientCbs;
-    clientCbs.sendPacket = [&](const uint8_t* data, size_t len) {
-        if (DtlsSrtpTransport::isRtpOrRtcpPacket(data, len)) {
-            std::lock_guard<std::mutex> lock(mtx);
-            lastWireToServer.assign(data, data + len);
+    clientCbs.sendPacket = [&](std::span<const uint8_t> data) {
+        if (DtlsSrtpTransport::isRtpOrRtcpPacket(data)) {
+            std::scoped_lock lock(mtx);
+            lastWireToServer.assign(data.begin(), data.end());
         }
-        server->onIncomingPacket(data, len);
+        server->onIncomingPacket(data);
     };
     clientCbs.onReady = [&]() {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::scoped_lock lock(mtx);
         clientReady = true;
         cv.notify_all();
     };
     clientCbs.onFailed = [&](const std::string& reason) {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::scoped_lock lock(mtx);
         failReason = "client: " + reason;
         cv.notify_all();
     };
-    clientCbs.onRtp = [&](const uint8_t* data, size_t len) {
-        std::lock_guard<std::mutex> lock(mtx);
-        clientGotRtp.assign(data, data + len);
+    clientCbs.onRtp = [&](std::span<const uint8_t> data) {
+        std::scoped_lock lock(mtx);
+        clientGotRtp.assign(data.begin(), data.end());
         cv.notify_all();
     };
 
     DtlsSrtpTransport::Callbacks serverCbs;
-    serverCbs.sendPacket = [&](const uint8_t* data, size_t len) {
-        client->onIncomingPacket(data, len);
+    serverCbs.sendPacket = [&](std::span<const uint8_t> data) {
+        client->onIncomingPacket(data);
     };
     serverCbs.onReady = [&]() {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::scoped_lock lock(mtx);
         serverReady = true;
         cv.notify_all();
     };
     serverCbs.onFailed = [&](const std::string& reason) {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::scoped_lock lock(mtx);
         failReason = "server: " + reason;
         cv.notify_all();
     };
-    serverCbs.onRtp = [&](const uint8_t* data, size_t len) {
-        std::lock_guard<std::mutex> lock(mtx);
-        serverGotRtp.assign(data, data + len);
+    serverCbs.onRtp = [&](std::span<const uint8_t> data) {
+        std::scoped_lock lock(mtx);
+        serverGotRtp.assign(data.begin(), data.end());
         cv.notify_all();
     };
-    serverCbs.onRtcp = [&](const uint8_t* data, size_t len) {
-        std::lock_guard<std::mutex> lock(mtx);
-        serverGotRtcp.assign(data, data + len);
+    serverCbs.onRtcp = [&](std::span<const uint8_t> data) {
+        std::scoped_lock lock(mtx);
+        serverGotRtcp.assign(data.begin(), data.end());
         cv.notify_all();
     };
 
@@ -108,7 +109,7 @@ TEST(DtlsSrtpTest, HandshakeAndBidirectionalRtpRtcpProtection) {
         0x80, 0x60, 0x00, 0x01, 0x00, 0x00, 0x23, 0x28,
         0x11, 0x22, 0x33, 0x44, 0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02
     };
-    ASSERT_TRUE(client->protectAndSendRtp(rtp.data(), rtp.size()));
+    ASSERT_TRUE(client->protectAndSendRtp(rtp));
     EXPECT_EQ(serverGotRtp, rtp);
 
     // Send RTCP client -> server (PT=200 SR)
@@ -116,7 +117,7 @@ TEST(DtlsSrtpTest, HandshakeAndBidirectionalRtpRtcpProtection) {
         0x80, 0xC8, 0x00, 0x06, 0x11, 0x22, 0x33, 0x44,
         0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08
     };
-    ASSERT_TRUE(client->protectAndSendRtcp(rtcp.data(), rtcp.size()));
+    ASSERT_TRUE(client->protectAndSendRtcp(rtcp));
     EXPECT_EQ(serverGotRtcp, rtcp);
 
     // Send RTP server -> client
@@ -124,14 +125,14 @@ TEST(DtlsSrtpTest, HandshakeAndBidirectionalRtpRtcpProtection) {
         0x80, 0x61, 0x00, 0x02, 0x00, 0x00, 0x30, 0x00,
         0x55, 0x66, 0x77, 0x88, 0xCA, 0xFE, 0xBA, 0xBE
     };
-    ASSERT_TRUE(server->protectAndSendRtp(rtp2.data(), rtp2.size()));
+    ASSERT_TRUE(server->protectAndSendRtp(rtp2));
     EXPECT_EQ(clientGotRtp, rtp2);
 
     // Verify tampered SRTP packet is rejected
     serverGotRtp.clear();
     ASSERT_FALSE(lastWireToServer.empty());
     lastWireToServer.back() ^= 0xFF;
-    server->onIncomingPacket(lastWireToServer.data(), lastWireToServer.size());
+    server->onIncomingPacket(lastWireToServer);
     EXPECT_TRUE(serverGotRtp.empty());
 
     client->close();

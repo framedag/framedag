@@ -9,17 +9,21 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include <grpcpp/grpcpp.h>
 
 #include <ClusterWorkerClient.h>
+#include <CliParse.h>
 #include <Metrics.h>
 
 #include "WebRtcAgentConfig.h"
 #include "WebRtcAgentService.h"
 
 namespace {
+
+using namespace std::chrono_literals;
 
 std::atomic<bool> g_stopRequested{false};
 
@@ -60,7 +64,7 @@ int main(int argc, char** argv)
     uint16_t metricsPort = 0;
 
     for (int i = 1; i < argc; ++i) {
-        std::string arg = argv[i];
+        const std::string_view arg = argv[i];
         if (arg == "--help" || arg == "-h") {
             printUsage(argv[0]);
             return 0;
@@ -69,25 +73,25 @@ int main(int argc, char** argv)
         } else if (arg == "--ip" && i + 1 < argc) {
             cfg.listenIp = argv[++i];
         } else if (arg == "--grpc-port" && i + 1 < argc) {
-            cfg.grpcPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+            cfg.grpcPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.grpcPort);
         } else if (arg == "--cluster" && i + 1 < argc) {
             clusterAddr = argv[++i];
         } else if (arg == "--worker-id" && i + 1 < argc) {
             workerId = argv[++i];
         } else if (arg == "--metrics-port" && i + 1 < argc) {
-            metricsPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+            metricsPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
         } else if (arg == "--min-port" && i + 1 < argc) {
-            cfg.webrtcMinPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+            cfg.webrtcMinPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
         } else if (arg == "--max-port" && i + 1 < argc) {
-            cfg.webrtcMaxPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+            cfg.webrtcMaxPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
         } else if (arg == "--stun-server" && i + 1 < argc) {
             cfg.stunServer = argv[++i];
         } else if (arg == "--stun-port" && i + 1 < argc) {
-            cfg.stunPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+            cfg.stunPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
         } else if (arg == "--turn-server" && i + 1 < argc) {
             cfg.turnServer = argv[++i];
         } else if (arg == "--turn-port" && i + 1 < argc) {
-            cfg.turnPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+            cfg.turnPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
         } else if (arg == "--turn-user" && i + 1 < argc) {
             cfg.turnUsername = argv[++i];
         } else if (arg == "--turn-pass" && i + 1 < argc) {
@@ -137,9 +141,9 @@ int main(int argc, char** argv)
         workerClient->start();
     }
 
-    std::cout << "owt_webrtc_agent listening on " << serverAddress << std::endl;
+    std::cout << "owt_webrtc_agent listening on " << serverAddress << '\n';
     while (!g_stopRequested.load(std::memory_order_acquire)) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::this_thread::sleep_for(100ms);
     }
 
     if (workerClient) workerClient->stop();

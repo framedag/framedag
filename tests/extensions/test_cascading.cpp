@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -15,6 +16,8 @@
 
 #include <ConferenceAgentService.h>
 #include <internal/InternalClient.h>
+
+using namespace std::chrono_literals;
 
 using namespace owt_base;
 
@@ -116,24 +119,24 @@ void runCascadeScenario(bool useTls)
     InternalClient subClient(crep.localstreamid(), "tcp", arep.ip(),
                              static_cast<unsigned int>(arep.port()), &cliListener);
     subClient.addVideoDestination(&dest);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    std::this_thread::sleep_for(200ms);
 
-    const uint8_t payload[64] = {0x30, 0x01, 0x02, 0x03};
+    const std::array<uint8_t, 64> payload{0x30, 0x01, 0x02, 0x03};
     for (int i = 0; i < 10; ++i) {
         Frame vf{};
         vf.format = FRAME_FORMAT_VP8;
-        vf.payload = const_cast<uint8_t*>(payload);
-        vf.length = sizeof(payload);
+        vf.payload = const_cast<uint8_t*>(payload.data());
+        vf.length = static_cast<uint32_t>(payload.size());
         vf.timeStamp = static_cast<uint32_t>(i * 3000);
         vf.additionalInfo.video.width = 160;
         vf.additionalInfo.video.height = 120;
         vf.additionalInfo.video.isKeyFrame = (i == 0);
         srcA.onFrame(vf);
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        std::this_thread::sleep_for(10ms);
     }
 
     for (int i = 0; i < 30 && dest.frames.load() < 5; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::this_thread::sleep_for(20ms);
     }
     EXPECT_GE(dest.frames.load(), 5);
     subClient.removeVideoDestination(&dest);

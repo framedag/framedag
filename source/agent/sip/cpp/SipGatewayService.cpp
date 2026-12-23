@@ -100,9 +100,9 @@ void SipGatewayService::shutdown()
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_eventMutex);
+        std::scoped_lock lock(m_eventMutex);
         for (auto& q : m_listeners) {
-            std::lock_guard<std::mutex> qlock(q->mutex);
+            std::scoped_lock qlock(q->mutex);
             q->closed = true;
             q->cv.notify_all();
         }
@@ -110,7 +110,7 @@ void SipGatewayService::shutdown()
 
     std::vector<std::shared_ptr<CallEntry>> toEnd;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         for (auto& [id, c] : m_calls) {
             (void)id;
             toEnd.push_back(c);
@@ -149,10 +149,10 @@ void SipGatewayService::emitCallEvent(const CallEntry& call, const std::string& 
     ev.set_internalip(m_config.internalIp);
     ev.set_internalport(internalListeningPort());
 
-    std::lock_guard<std::mutex> lock(m_eventMutex);
+    std::scoped_lock lock(m_eventMutex);
     for (auto& q : m_listeners) {
         if (q->filterId == "*" || q->filterId == call.roomId || q->filterId == call.callId) {
-            std::lock_guard<std::mutex> qlock(q->mutex);
+            std::scoped_lock qlock(q->mutex);
             q->items.push(ev);
             q->cv.notify_one();
         }
@@ -301,7 +301,7 @@ void SipGatewayService::handleIncomingInvite(const SipMessage& msg,
 
     // Bind account room if available
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (!m_accounts.empty()) {
             call->roomId = m_accounts.begin()->second.roomId;
         }
@@ -343,7 +343,7 @@ void SipGatewayService::handleIncomingInvite(const SipMessage& msg,
     call->fromHeader = toHdr;
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_calls[callId] = call;
     }
     owt_base::MetricsRegistry::instance().incrementCounter(
@@ -376,7 +376,7 @@ void SipGatewayService::handleIncomingBye(const SipMessage& msg,
     const std::string callId = msg.getHeader("Call-ID");
     std::shared_ptr<CallEntry> call;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_calls.find(callId);
         if (it != m_calls.end()) {
             call = it->second;
@@ -407,7 +407,7 @@ void SipGatewayService::handleIncomingResponse(const SipMessage& msg,
     const std::string callId = msg.getHeader("Call-ID");
     std::shared_ptr<CallEntry> call;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_calls.find(callId);
         if (it == m_calls.end()) {
             return;
@@ -416,7 +416,7 @@ void SipGatewayService::handleIncomingResponse(const SipMessage& msg,
     }
 
     if (msg.statusCode >= 200) {
-        std::lock_guard<std::mutex> wl(call->waitMutex);
+        std::scoped_lock wl(call->waitMutex);
         call->answerCode = msg.statusCode;
         call->answerSdp = msg.body;
         call->answerToHeader = msg.getHeader("To");
@@ -474,7 +474,7 @@ grpc::Status SipGatewayService::RegisterAccount(
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_accounts[id] = acc;
     }
 
@@ -490,7 +490,7 @@ grpc::Status SipGatewayService::UnregisterAccount(
     const owt::IdRequest* request,
     owt::SimpleReply* response)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (m_accounts.erase(request->id()) == 0) {
         return grpc::Status(grpc::StatusCode::NOT_FOUND, "SIP account not found");
     }
@@ -544,7 +544,7 @@ grpc::Status SipGatewayService::MakeCall(
         (request->videoin() || hasVideoSrc) ? call->rtpBridge->localVideoPort() : 0);
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_calls[callId] = call;
     }
     owt_base::MetricsRegistry::instance().incrementCounter(
@@ -583,7 +583,7 @@ grpc::Status SipGatewayService::MakeCall(
 
     if (!ok) {
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::scoped_lock lock(m_mutex);
             m_calls.erase(callId);
         }
         teardownCallResources(call);
@@ -654,7 +654,7 @@ grpc::Status SipGatewayService::EndCall(
 {
     std::shared_ptr<CallEntry> call;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_calls.find(request->id());
         if (it == m_calls.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "SIP call not found");
@@ -686,7 +686,7 @@ grpc::Status SipGatewayService::ListCalls(
     const owt::Empty* /*request*/,
     owt::sip_gateway::SipCallList* response)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     for (const auto& [id, call] : m_calls) {
         (void)id;
         *response->add_calls() = toProto(*call);
@@ -712,7 +712,7 @@ grpc::Status SipGatewayService::ListenToCallEvents(
     auto q = std::make_shared<EventQueue>();
     q->filterId = request->id().empty() ? "*" : request->id();
     {
-        std::lock_guard<std::mutex> lock(m_eventMutex);
+        std::scoped_lock lock(m_eventMutex);
         if (m_shuttingDown.load(std::memory_order_acquire)) {
             return grpc::Status::OK;
         }
@@ -738,9 +738,8 @@ grpc::Status SipGatewayService::ListenToCallEvents(
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_eventMutex);
-        m_listeners.erase(std::remove(m_listeners.begin(), m_listeners.end(), q),
-                          m_listeners.end());
+        std::scoped_lock lock(m_eventMutex);
+        std::erase(m_listeners, q);
     }
     return grpc::Status::OK;
 }

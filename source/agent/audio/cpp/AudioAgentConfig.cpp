@@ -8,7 +8,7 @@
 
 namespace owt_audio {
 
-AudioAgentConfig AudioAgentConfig::loadFromToml(const std::string& path)
+AudioAgentConfig AudioAgentConfig::loadFromToml(std::string_view path)
 {
     AudioAgentConfig cfg;
     auto tbl = toml::parse_file(path);

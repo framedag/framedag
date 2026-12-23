@@ -36,18 +36,20 @@ public:
 
     StreamingDemuxer(const StreamingDemuxer&) = delete;
     StreamingDemuxer& operator=(const StreamingDemuxer&) = delete;
+    StreamingDemuxer(StreamingDemuxer&&) = delete;
+    StreamingDemuxer& operator=(StreamingDemuxer&&) = delete;
 
     bool start();
     void stop();
 
-    bool isRunning() const { return m_running.load(std::memory_order_acquire); }
-    bool hasAudio() const { return m_audioStreamIdx >= 0; }
-    bool hasVideo() const { return m_videoStreamIdx >= 0; }
-    std::string audioCodec() const { return m_audioCodecName; }
-    std::string videoCodec() const { return m_videoCodecName; }
-    int width() const { return m_width; }
-    int height() const { return m_height; }
-    uint64_t packetsRead() const { return m_packetsRead.load(std::memory_order_acquire); }
+    [[nodiscard]] bool isRunning() const noexcept { return m_running.load(std::memory_order_acquire); }
+    [[nodiscard]] bool hasAudio() const noexcept { return m_audioStreamIdx >= 0; }
+    [[nodiscard]] bool hasVideo() const noexcept { return m_videoStreamIdx >= 0; }
+    [[nodiscard]] std::string audioCodec() const { return m_audioCodecName; }
+    [[nodiscard]] std::string videoCodec() const { return m_videoCodecName; }
+    [[nodiscard]] int width() const noexcept { return m_width; }
+    [[nodiscard]] int height() const noexcept { return m_height; }
+    [[nodiscard]] uint64_t packetsRead() const noexcept { return m_packetsRead.load(std::memory_order_acquire); }
 
 private:
     void demuxLoop();

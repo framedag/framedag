@@ -11,7 +11,9 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
+#include <string_view>
 
 #include <boost/asio/steady_timer.hpp>
 #include <openssl/evp.h>
@@ -61,11 +63,11 @@ public:
     };
 
     struct Callbacks {
-        std::function<void(const uint8_t* data, size_t len)> sendPacket;
+        std::function<void(std::span<const uint8_t> data)> sendPacket;
         std::function<void()> onReady;
         std::function<void(const std::string& reason)> onFailed;
-        std::function<void(const uint8_t* data, size_t len)> onRtp;
-        std::function<void(const uint8_t* data, size_t len)> onRtcp;
+        std::function<void(std::span<const uint8_t> data)> onRtp;
+        std::function<void(std::span<const uint8_t> data)> onRtcp;
     };
 
     DtlsSrtpTransport(Role role,
@@ -76,21 +78,21 @@ public:
     DtlsSrtpTransport(const DtlsSrtpTransport&) = delete;
     DtlsSrtpTransport& operator=(const DtlsSrtpTransport&) = delete;
 
-    void setRemoteFingerprint(const std::string& fingerprintSha256);
+    void setRemoteFingerprint(std::string_view fingerprintSha256);
     void setRole(Role role);
     Role role() const { return m_role; }
     State state() const { return m_state.load(std::memory_order_acquire); }
     bool isReady() const { return state() == State::Connected; }
 
     bool startHandshake();
-    void onIncomingPacket(const uint8_t* data, size_t len);
-    bool protectAndSendRtp(const uint8_t* data, size_t len);
-    bool protectAndSendRtcp(const uint8_t* data, size_t len);
+    void onIncomingPacket(std::span<const uint8_t> data);
+    bool protectAndSendRtp(std::span<const uint8_t> data);
+    bool protectAndSendRtcp(std::span<const uint8_t> data);
     void close();
 
-    static bool isDtlsPacket(const uint8_t* data, size_t len);
-    static bool isRtpOrRtcpPacket(const uint8_t* data, size_t len);
-    static bool isRtcpPacket(const uint8_t* data, size_t len);
+    static bool isDtlsPacket(std::span<const uint8_t> data);
+    static bool isRtpOrRtcpPacket(std::span<const uint8_t> data);
+    static bool isRtcpPacket(std::span<const uint8_t> data);
 
 private:
     bool initSslLocked();

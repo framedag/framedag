@@ -410,7 +410,7 @@ void VideoSendAdapterImpl::Notify(uint32_t total_bitrate_bps,
     bool notify = false;
     bool adjustBitrate = false;
     {
-        std::lock_guard<std::mutex> lock(m_statsMutex);
+        std::scoped_lock lock(m_statsMutex);
         double diff = std::abs(static_cast<double>(m_stats.total_bitrate_bps) -
                                static_cast<double>(total_bitrate_bps));
         if (m_stats.total_bitrate_bps > 0) {
@@ -432,7 +432,7 @@ void VideoSendAdapterImpl::Notify(uint32_t total_bitrate_bps,
 VideoSendAdapter::Stats VideoSendAdapterImpl::getStats()
 {
     const uint32_t bw = m_owner ? m_owner->estimatedBandwidth(m_ssrc) : 0;
-    std::lock_guard<std::mutex> lock(m_statsMutex);
+    std::scoped_lock lock(m_statsMutex);
     m_stats.estimated_bandwidth = bw;
     return m_stats;
 }

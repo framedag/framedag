@@ -8,7 +8,7 @@
 
 namespace owt_video {
 
-VideoAgentConfig VideoAgentConfig::loadFromToml(const std::string& path)
+VideoAgentConfig VideoAgentConfig::loadFromToml(std::string_view path)
 {
     VideoAgentConfig cfg;
     auto tbl = toml::parse_file(path);

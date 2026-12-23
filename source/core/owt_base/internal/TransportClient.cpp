@@ -98,14 +98,14 @@ void TransportClient::createConnection(const std::string& ip, unsigned int port)
                                 auto session = std::make_shared<TransportSession>(
                                     1, m_service, sslSocket, this);
                                 {
-                                    std::lock_guard<std::mutex> lock(m_sessionMutex);
+                                    std::scoped_lock lock(m_sessionMutex);
                                     if (m_isClosed.load(std::memory_order_acquire)) {
                                         return;
                                     }
                                     m_session = session;
                                 }
                                 session->start();
-                                std::lock_guard<std::mutex> lock(m_listenerMutex);
+                                std::scoped_lock lock(m_listenerMutex);
                                 if (m_listener) {
                                     m_listener->onConnected();
                                 }
@@ -116,14 +116,14 @@ void TransportClient::createConnection(const std::string& ip, unsigned int port)
                     auto session = std::make_shared<TransportSession>(
                         1, m_service, std::move(*socket), this);
                     {
-                        std::lock_guard<std::mutex> lock(m_sessionMutex);
+                        std::scoped_lock lock(m_sessionMutex);
                         if (m_isClosed.load(std::memory_order_acquire)) {
                             return;
                         }
                         m_session = session;
                     }
                     session->start();
-                    std::lock_guard<std::mutex> lock(m_listenerMutex);
+                    std::scoped_lock lock(m_listenerMutex);
                     if (m_listener) {
                         m_listener->onConnected();
                     }
@@ -131,15 +131,15 @@ void TransportClient::createConnection(const std::string& ip, unsigned int port)
         });
 }
 
-void TransportClient::sendData(const uint8_t* data, uint32_t len)
+void TransportClient::sendData(std::span<const uint8_t> data)
 {
     std::shared_ptr<TransportSession> session;
     {
-        std::lock_guard<std::mutex> lock(m_sessionMutex);
+        std::scoped_lock lock(m_sessionMutex);
         session = m_session;
     }
     if (session) {
-        session->sendData(TransportData(data, len));
+        session->sendData(TransportData(data));
     }
 }
 
@@ -151,12 +151,12 @@ void TransportClient::close()
     }
     m_alive->store(false, std::memory_order_release);
     {
-        std::lock_guard<std::mutex> lock(m_listenerMutex);
+        std::scoped_lock lock(m_listenerMutex);
         m_listener = nullptr;
     }
     std::shared_ptr<TransportSession> session;
     {
-        std::lock_guard<std::mutex> lock(m_sessionMutex);
+        std::scoped_lock lock(m_sessionMutex);
         session.swap(m_session);
     }
     auto resolver = m_resolver;
@@ -179,22 +179,22 @@ void TransportClient::onData(uint32_t /*id*/, TransportData data)
     if (!m_alive->load(std::memory_order_acquire)) {
         return;
     }
-    std::lock_guard<std::mutex> lock(m_listenerMutex);
+    std::scoped_lock lock(m_listenerMutex);
     if (m_listener) {
-        m_listener->onData(data.buffer.get(), data.length);
+        m_listener->onData(data.buffer);
     }
 }
 
 void TransportClient::onClose(uint32_t /*id*/)
 {
     {
-        std::lock_guard<std::mutex> lock(m_sessionMutex);
+        std::scoped_lock lock(m_sessionMutex);
         m_session.reset();
     }
     if (!m_alive->load(std::memory_order_acquire)) {
         return;
     }
-    std::lock_guard<std::mutex> lock(m_listenerMutex);
+    std::scoped_lock lock(m_listenerMutex);
     if (m_listener) {
         m_listener->onDisconnected();
     }

@@ -34,6 +34,11 @@ public:
     explicit WebRtcAgentService(WebRtcAgentConfig config);
     ~WebRtcAgentService() override;
 
+    WebRtcAgentService(const WebRtcAgentService&) = delete;
+    WebRtcAgentService& operator=(const WebRtcAgentService&) = delete;
+    WebRtcAgentService(WebRtcAgentService&&) = delete;
+    WebRtcAgentService& operator=(WebRtcAgentService&&) = delete;
+
     void shutdown();
 
     // gRPC RPCs

@@ -4,6 +4,7 @@
 
 #include "ClusterManagerService.h"
 
+#include <algorithm>
 #include <chrono>
 #include <vector>
 
@@ -38,7 +39,7 @@ void ClusterManagerService::shutdown()
 
 void ClusterManagerService::watchdogLoop()
 {
-    const auto period = std::chrono::milliseconds(std::max(10, m_config.checkAlivePeriodMs));
+    const auto period = std::chrono::milliseconds{std::max(10, m_config.checkAlivePeriodMs)};
     while (m_running.load(std::memory_order_acquire)) {
         {
             std::unique_lock<std::mutex> lock(m_watchdogMutex);
@@ -166,7 +167,7 @@ grpc::Status ClusterManagerService::Unschedule(grpc::ServerContext* /*context*/,
                                                owt::SimpleReply* response)
 {
     const std::string task = request->has_task() ? request->task() : "";
-    m_scheduler->unschedule(request->id(), task);
+    [[maybe_unused]] const bool removed = m_scheduler->unschedule(request->id(), task);
     response->set_message("ok");
     return grpc::Status::OK;
 }

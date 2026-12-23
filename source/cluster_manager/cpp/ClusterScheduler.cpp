@@ -115,7 +115,7 @@ void ClusterScheduler::purgeExpiredReservationsLocked()
 {
     const auto now = std::chrono::steady_clock::now();
     for (auto it = m_reservations.begin(); it != m_reservations.end();) {
-        if (it->second.expiresAt <= now || m_workers.count(it->second.workerId) == 0) {
+        if (it->second.expiresAt <= now || !m_workers.contains(it->second.workerId)) {
             it = m_reservations.erase(it);
         } else {
             ++it;
@@ -149,7 +149,7 @@ int ClusterScheduler::join(const std::string& id,
                            const std::string& purpose,
                            const owt::cluster_manager::WorkerInfo& info)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     WorkerEntry entry;
     entry.id = id;
     entry.purpose = purpose;
@@ -164,8 +164,8 @@ int ClusterScheduler::join(const std::string& id,
 
 bool ClusterScheduler::quit(const std::string& id)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_workers.count(id) == 0) {
+    std::scoped_lock lock(m_mutex);
+    if (!m_workers.contains(id)) {
         return false;
     }
     removeWorkerLocked(id);
@@ -174,7 +174,7 @@ bool ClusterScheduler::quit(const std::string& id)
 
 bool ClusterScheduler::keepAlive(const std::string& id)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_workers.find(id);
     if (it == m_workers.end()) {
         return false;
@@ -185,7 +185,7 @@ bool ClusterScheduler::keepAlive(const std::string& id)
 
 bool ClusterScheduler::reportLoad(const std::string& id, double load)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_workers.find(id);
     if (it == m_workers.end()) {
         return false;
@@ -197,7 +197,7 @@ bool ClusterScheduler::reportLoad(const std::string& id, double load)
 
 bool ClusterScheduler::reportState(const std::string& id, int state)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_workers.find(id);
     if (it == m_workers.end()) {
         return false;
@@ -209,7 +209,7 @@ bool ClusterScheduler::reportState(const std::string& id, int state)
 
 bool ClusterScheduler::pickUpTasks(const std::string& id, const std::vector<std::string>& tasks)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_workers.find(id);
     if (it == m_workers.end()) {
         return false;
@@ -223,7 +223,7 @@ bool ClusterScheduler::pickUpTasks(const std::string& id, const std::vector<std:
 
 bool ClusterScheduler::layDownTask(const std::string& id, const std::string& task)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_workers.find(id);
     if (it == m_workers.end()) {
         return false;
@@ -323,14 +323,14 @@ std::optional<owt::cluster_manager::JoinInfo> ClusterScheduler::schedule(
     const owt::cluster_manager::Preference& pref,
     int reserveTimeMs)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     purgeExpiredReservationsLocked();
 
     if (!task.empty()) {
         // 1. Check if an alive worker already picked up this task.
         for (const auto& [id, w] : m_workers) {
             (void)id;
-            if (w.purpose == purpose && w.tasks.count(task) > 0) {
+            if (w.purpose == purpose && w.tasks.contains(task)) {
                 return toJoinInfo(w);
             }
         }
@@ -376,7 +376,7 @@ std::optional<owt::cluster_manager::JoinInfo> ClusterScheduler::schedule(
 
 bool ClusterScheduler::unschedule(const std::string& workerId, const std::string& task)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto wit = m_workers.find(workerId);
     if (wit == m_workers.end()) {
         return false;
@@ -389,7 +389,7 @@ bool ClusterScheduler::unschedule(const std::string& workerId, const std::string
 std::optional<owt::cluster_manager::JoinInfo> ClusterScheduler::getWorkerAttr(
     const std::string& id) const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_workers.find(id);
     if (it == m_workers.end()) {
         return std::nullopt;
@@ -399,7 +399,7 @@ std::optional<owt::cluster_manager::JoinInfo> ClusterScheduler::getWorkerAttr(
 
 std::vector<std::string> ClusterScheduler::getWorkers(const std::string& purpose) const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     std::vector<std::string> result;
     for (const auto& [id, w] : m_workers) {
         if (purpose.empty() || w.purpose == purpose) {
@@ -412,7 +412,7 @@ std::vector<std::string> ClusterScheduler::getWorkers(const std::string& purpose
 
 std::vector<std::string> ClusterScheduler::getTasks(const std::string& workerId) const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     std::vector<std::string> result;
     auto it = m_workers.find(workerId);
     if (it == m_workers.end()) {
@@ -426,10 +426,10 @@ std::vector<std::string> ClusterScheduler::getTasks(const std::string& workerId)
 std::optional<std::string> ClusterScheduler::getScheduled(const std::string& purpose,
                                                           const std::string& task) const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     const auto now = std::chrono::steady_clock::now();
     for (const auto& [id, w] : m_workers) {
-        if (w.purpose == purpose && w.tasks.count(task) > 0) {
+        if (w.purpose == purpose && w.tasks.contains(task)) {
             return id;
         }
     }
@@ -446,7 +446,7 @@ std::optional<std::string> ClusterScheduler::getScheduled(const std::string& pur
 
 std::vector<std::string> ClusterScheduler::checkAliveTick()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     purgeExpiredReservationsLocked();
 
     std::vector<std::string> evicted;

@@ -23,6 +23,8 @@
 #include "ManagementApiServer.h"
 #include "PortalServer.h"
 
+using namespace std::chrono_literals;
+
 namespace {
 
 namespace beast = boost::beast;
@@ -91,7 +93,7 @@ public:
             return out;
         }
         beast::flat_buffer buf;
-        beast::get_lowest_layer(m_ws).expires_after(std::chrono::milliseconds(timeoutMs));
+        beast::get_lowest_layer(m_ws).expires_after(std::chrono::milliseconds{timeoutMs});
         m_ws.read(buf);
         return json::parse(beast::buffers_to_string(buf.data()));
     }
@@ -160,7 +162,7 @@ TEST(P1ReliabilityTest, ClusterWorkerHeartbeatAndAutoRejoin)
     ASSERT_TRUE(worker.start(&err)) << err;
 
     // Wait > 2x eviction timeout; heartbeats must keep worker alive.
-    std::this_thread::sleep_for(std::chrono::milliseconds(350));
+    std::this_thread::sleep_for(350ms);
 
     auto cmStub = owt::cluster_manager::ClusterManager::NewStub(
         grpc::CreateChannel(cmAddr, grpc::InsecureChannelCredentials()));
@@ -191,7 +193,7 @@ TEST(P1ReliabilityTest, ClusterWorkerHeartbeatAndAutoRejoin)
             rejoined = true;
             break;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        std::this_thread::sleep_for(25ms);
     }
     EXPECT_TRUE(rejoined);
 

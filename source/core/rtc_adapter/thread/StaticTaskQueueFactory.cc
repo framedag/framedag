@@ -123,8 +123,8 @@ public:
             backing = m_workerQueue.get();
         }
         (void)priority;
-        return std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter>(
-            new TaskQueueProxy(backing, name));
+        auto proxy = std::make_unique<TaskQueueProxy>(backing, name);
+        return std::unique_ptr<webrtc::TaskQueueBase, webrtc::TaskQueueDeleter>(proxy.release());
     }
 
 private:

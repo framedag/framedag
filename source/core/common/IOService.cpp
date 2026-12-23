@@ -115,7 +115,7 @@ void IOService::sync(std::function<void()> task)
 std::shared_ptr<IOService> getIOService()
 {
     auto& pool = servicePool();
-    std::lock_guard<std::mutex> lock(pool.mutex);
+    std::scoped_lock lock(pool.mutex);
     if (pool.services.empty()) {
         pool.services.reserve(kServiceNum);
         for (size_t i = 0; i < kServiceNum; ++i) {

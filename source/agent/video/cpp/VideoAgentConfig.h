@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace owt_video {
 
@@ -22,7 +23,7 @@ struct VideoAgentConfig {
     uint32_t defaultFramerate = 30;
     uint32_t defaultKeyFrameInterval = 2;
 
-    static VideoAgentConfig loadFromToml(const std::string& path);
+    [[nodiscard]] static VideoAgentConfig loadFromToml(std::string_view path);
 };
 
 } // namespace owt_video

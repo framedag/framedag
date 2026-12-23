@@ -30,6 +30,8 @@ public:
 
     CascadeBridge(const CascadeBridge&) = delete;
     CascadeBridge& operator=(const CascadeBridge&) = delete;
+    CascadeBridge(CascadeBridge&&) = delete;
+    CascadeBridge& operator=(CascadeBridge&&) = delete;
 
     void stopAll();
 
@@ -47,8 +49,8 @@ public:
     bool exposeLocalSource(const std::string& streamId, owt_base::FrameSource* source);
     void unexposeLocalSource(const std::string& streamId);
 
-    std::string listeningIp() const { return m_advertiseIp; }
-    uint16_t listeningPort();
+    [[nodiscard]] std::string listeningIp() const { return m_advertiseIp; }
+    [[nodiscard]] uint16_t listeningPort();
 
 private:
     class CascadeRelay final : public owt_base::FrameDestination, public owt_base::FrameSource {

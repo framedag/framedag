@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include <boost/asio/io_context.hpp>
@@ -27,10 +28,10 @@ public:
 
     static MetricsRegistry& instance();
 
-    void incrementCounter(const std::string& name, double delta = 1.0, const std::string& help = "");
-    void setGauge(const std::string& name, double value, const std::string& help = "");
-    void addGauge(const std::string& name, double delta, const std::string& help = "");
-    double getValue(const std::string& name) const;
+    void incrementCounter(std::string_view name, double delta = 1.0, std::string_view help = "");
+    void setGauge(std::string_view name, double value, std::string_view help = "");
+    void addGauge(std::string_view name, double delta, std::string_view help = "");
+    double getValue(std::string_view name) const;
     void clear();
 
     std::string renderPrometheus() const;

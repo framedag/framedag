@@ -76,7 +76,7 @@ std::string extractCookiePair(const http::response<http::string_body>& res, cons
     std::string hdr(it->value());
     const size_t semi = hdr.find(';');
     const std::string pair = semi == std::string::npos ? hdr : hdr.substr(0, semi);
-    if (pair.rfind(name + "=", 0) == 0) return pair;
+    if (pair.starts_with(name + "=")) return pair;
     return "";
 }
 
@@ -406,7 +406,7 @@ TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
     auto keyJson = json::parse(keyRes.body());
     const std::string roKeyId = keyJson["id"].get<std::string>();
     const std::string roFullKey = keyJson["key"].get<std::string>();
-    EXPECT_EQ(roFullKey.rfind("owt_sk_", 0), 0u);
+    EXPECT_TRUE(roFullKey.starts_with("owt_sk_"));
 
     EXPECT_EQ(doHttp(port, http::verb::get, "/v1/rooms", "", "Bearer " + roFullKey).result(),
               http::status::ok);

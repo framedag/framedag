@@ -5,6 +5,7 @@
 #include "MediaFramePipeline.h"
 
 #include <algorithm>
+#include <ranges>
 #include <vector>
 
 namespace owt_base {
@@ -16,7 +17,7 @@ void addUnique(std::vector<FrameDestination*>& dests, FrameDestination* dest)
     if (!dest) {
         return;
     }
-    if (std::find(dests.begin(), dests.end(), dest) == dests.end()) {
+    if (std::ranges::find(dests, dest) == dests.end()) {
         dests.push_back(dest);
     }
 }
@@ -41,7 +42,7 @@ FrameSource::~FrameSource()
 {
     std::vector<FrameDestination*> audioDests;
     {
-        std::lock_guard<std::recursive_mutex> lock(m_audio_dests_mutex);
+        std::scoped_lock lock(m_audio_dests_mutex);
         audioDests.swap(m_audio_dests);
     }
     for (FrameDestination* dest : audioDests) {
@@ -50,7 +51,7 @@ FrameSource::~FrameSource()
 
     std::vector<FrameDestination*> videoDests;
     {
-        std::lock_guard<std::recursive_mutex> lock(m_video_dests_mutex);
+        std::scoped_lock lock(m_video_dests_mutex);
         videoDests.swap(m_video_dests);
     }
     for (FrameDestination* dest : videoDests) {
@@ -59,7 +60,7 @@ FrameSource::~FrameSource()
 
     std::vector<FrameDestination*> dataDests;
     {
-        std::lock_guard<std::recursive_mutex> lock(m_data_dests_mutex);
+        std::scoped_lock lock(m_data_dests_mutex);
         dataDests.swap(m_data_dests);
     }
     for (FrameDestination* dest : dataDests) {
@@ -73,7 +74,7 @@ void FrameSource::addAudioDestination(FrameDestination* dest)
         return;
     }
     {
-        std::lock_guard<std::recursive_mutex> lock(m_audio_dests_mutex);
+        std::scoped_lock lock(m_audio_dests_mutex);
         addUnique(m_audio_dests, dest);
     }
     dest->setAudioSource(this);
@@ -85,7 +86,7 @@ void FrameSource::addVideoDestination(FrameDestination* dest)
         return;
     }
     {
-        std::lock_guard<std::recursive_mutex> lock(m_video_dests_mutex);
+        std::scoped_lock lock(m_video_dests_mutex);
         addUnique(m_video_dests, dest);
     }
     dest->setVideoSource(this);
@@ -97,7 +98,7 @@ void FrameSource::addDataDestination(FrameDestination* dest)
         return;
     }
     {
-        std::lock_guard<std::recursive_mutex> lock(m_data_dests_mutex);
+        std::scoped_lock lock(m_data_dests_mutex);
         addUnique(m_data_dests, dest);
     }
     dest->setDataSource(this);
@@ -109,7 +110,7 @@ void FrameSource::removeAudioDestination(FrameDestination* dest)
         return;
     }
     {
-        std::lock_guard<std::recursive_mutex> lock(m_audio_dests_mutex);
+        std::scoped_lock lock(m_audio_dests_mutex);
         removeEntry(m_audio_dests, dest);
     }
     dest->unsetAudioSource(this);
@@ -121,7 +122,7 @@ void FrameSource::removeVideoDestination(FrameDestination* dest)
         return;
     }
     {
-        std::lock_guard<std::recursive_mutex> lock(m_video_dests_mutex);
+        std::scoped_lock lock(m_video_dests_mutex);
         removeEntry(m_video_dests, dest);
     }
     dest->unsetVideoSource(this);
@@ -133,7 +134,7 @@ void FrameSource::removeDataDestination(FrameDestination* dest)
         return;
     }
     {
-        std::lock_guard<std::recursive_mutex> lock(m_data_dests_mutex);
+        std::scoped_lock lock(m_data_dests_mutex);
         removeEntry(m_data_dests, dest);
     }
     dest->unsetDataSource(this);
@@ -142,19 +143,19 @@ void FrameSource::removeDataDestination(FrameDestination* dest)
 void FrameSource::deliverFrame(const Frame& frame)
 {
     if (isAudioFrame(frame)) {
-        std::lock_guard<std::recursive_mutex> lock(m_audio_dests_mutex);
+        std::scoped_lock lock(m_audio_dests_mutex);
         const std::vector<FrameDestination*> snapshot = m_audio_dests;
         for (FrameDestination* dest : snapshot) {
             dest->onFrame(frame);
         }
     } else if (isVideoFrame(frame)) {
-        std::lock_guard<std::recursive_mutex> lock(m_video_dests_mutex);
+        std::scoped_lock lock(m_video_dests_mutex);
         const std::vector<FrameDestination*> snapshot = m_video_dests;
         for (FrameDestination* dest : snapshot) {
             dest->onFrame(frame);
         }
     } else if (isDataFrame(frame)) {
-        std::lock_guard<std::recursive_mutex> lock(m_data_dests_mutex);
+        std::scoped_lock lock(m_data_dests_mutex);
         const std::vector<FrameDestination*> snapshot = m_data_dests;
         for (FrameDestination* dest : snapshot) {
             dest->onFrame(frame);
@@ -165,14 +166,14 @@ void FrameSource::deliverFrame(const Frame& frame)
 void FrameSource::deliverMetaData(const MetaData& metadata)
 {
     {
-        std::lock_guard<std::recursive_mutex> lock(m_audio_dests_mutex);
+        std::scoped_lock lock(m_audio_dests_mutex);
         const std::vector<FrameDestination*> snapshot = m_audio_dests;
         for (FrameDestination* dest : snapshot) {
             dest->onMetaData(metadata);
         }
     }
     {
-        std::lock_guard<std::recursive_mutex> lock(m_video_dests_mutex);
+        std::scoped_lock lock(m_video_dests_mutex);
         const std::vector<FrameDestination*> snapshot = m_video_dests;
         for (FrameDestination* dest : snapshot) {
             dest->onMetaData(metadata);

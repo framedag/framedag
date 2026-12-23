@@ -88,7 +88,7 @@ bool ManagementStore::execSql(const char* sql) const
 
 bool ManagementStore::open(const std::string& dbPath)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (m_db) {
         sqlite3_close(m_db);
         m_db = nullptr;
@@ -170,7 +170,7 @@ bool ManagementStore::open(const std::string& dbPath)
 
 void ManagementStore::close()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (m_db) {
         sqlite3_close(m_db);
         m_db = nullptr;
@@ -181,7 +181,7 @@ void ManagementStore::close()
 
 bool ManagementStore::hasAnyAdminUser() const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db) {
         return false;
     }
@@ -203,7 +203,7 @@ std::optional<AdminUserRecord> ManagementStore::ensureAdminUser(const std::strin
     if (auto existing = getAdminByUsername(username)) {
         return existing;
     }
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db || username.empty() || rawPassword.empty()) {
         return std::nullopt;
     }
@@ -234,7 +234,7 @@ std::optional<AdminUserRecord> ManagementStore::ensureAdminUser(const std::strin
 
 std::optional<AdminUserRecord> ManagementStore::getAdminByUsername(const std::string& username) const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db) {
         return std::nullopt;
     }
@@ -264,7 +264,7 @@ std::optional<AdminUserRecord> ManagementStore::getAdminByUsername(const std::st
 
 std::optional<AdminUserRecord> ManagementStore::getAdminById(const std::string& id) const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db) {
         return std::nullopt;
     }
@@ -301,7 +301,7 @@ std::optional<RefreshSessionRecord> ManagementStore::createRefreshSession(
     const std::string& tokenHash,
     int64_t expiresAtSec)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db || userId.empty() || tokenHash.empty()) {
         return std::nullopt;
     }
@@ -337,7 +337,7 @@ std::optional<RefreshSessionRecord> ManagementStore::rotateRefreshSession(
     int64_t newExpiresAtSec,
     int64_t nowS)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db || oldTokenHash.empty() || newTokenHash.empty()) {
         return std::nullopt;
     }
@@ -415,7 +415,7 @@ std::optional<RefreshSessionRecord> ManagementStore::rotateRefreshSession(
 
 bool ManagementStore::revokeRefreshSessionByHash(const std::string& tokenHash, int64_t nowS)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db || tokenHash.empty()) {
         return false;
     }
@@ -436,7 +436,7 @@ bool ManagementStore::revokeRefreshSessionByHash(const std::string& tokenHash, i
 
 std::optional<ApiKeyRecord> ManagementStore::insertApiKey(const ApiKeyRecord& rec)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db || rec.id.empty() || rec.name.empty() || rec.secretHash.empty()) {
         return std::nullopt;
     }
@@ -473,7 +473,7 @@ std::optional<ApiKeyRecord> ManagementStore::insertApiKey(const ApiKeyRecord& re
 
 std::optional<ApiKeyRecord> ManagementStore::getApiKeyById(const std::string& id) const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db) {
         return std::nullopt;
     }
@@ -506,7 +506,7 @@ std::optional<ApiKeyRecord> ManagementStore::getApiKeyById(const std::string& id
 
 std::vector<ApiKeyRecord> ManagementStore::listApiKeys() const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     std::vector<ApiKeyRecord> out;
     if (!m_db) {
         return out;
@@ -539,7 +539,7 @@ std::vector<ApiKeyRecord> ManagementStore::listApiKeys() const
 
 void ManagementStore::touchApiKeyLastUsed(const std::string& id)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db) {
         return;
     }
@@ -556,7 +556,7 @@ void ManagementStore::touchApiKeyLastUsed(const std::string& id)
 
 bool ManagementStore::revokeApiKey(const std::string& id, int64_t nowS)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db) {
         return false;
     }
@@ -573,7 +573,7 @@ bool ManagementStore::revokeApiKey(const std::string& id, int64_t nowS)
 
 bool ManagementStore::deleteApiKey(const std::string& id)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db) {
         return false;
     }
@@ -594,7 +594,7 @@ void ManagementStore::appendAuditLog(const std::string& actorId,
                                      const std::string& resource,
                                      int statusCode)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db) {
         return;
     }
@@ -620,7 +620,7 @@ void ManagementStore::appendAuditLog(const std::string& actorId,
 
 std::vector<AuditLogRecord> ManagementStore::listAuditLogs(int limit) const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     std::vector<AuditLogRecord> out;
     if (!m_db) {
         return out;
@@ -718,7 +718,7 @@ std::optional<json> ManagementStore::createRoom(const std::string& ownerId,
                                                 const std::string& name,
                                                 const json& options)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db || name.empty()) {
         return std::nullopt;
     }
@@ -747,7 +747,7 @@ std::optional<json> ManagementStore::createRoom(const std::string& ownerId,
 
 std::optional<json> ManagementStore::getRoomById(const std::string& roomId) const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db) {
         return std::nullopt;
     }
@@ -770,7 +770,7 @@ std::optional<json> ManagementStore::getRoomById(const std::string& roomId) cons
 
 std::vector<json> ManagementStore::listRooms(int page, int perPage) const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     std::vector<json> out;
     if (!m_db) {
         return out;
@@ -800,7 +800,7 @@ std::vector<json> ManagementStore::listRooms(int page, int perPage) const
 
 std::optional<json> ManagementStore::updateRoom(const std::string& roomId, const json& updates)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db || !updates.is_object()) {
         return std::nullopt;
     }
@@ -847,7 +847,7 @@ std::optional<json> ManagementStore::updateRoom(const std::string& roomId, const
 
 bool ManagementStore::deleteRoom(const std::string& roomId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db) {
         return false;
     }
@@ -864,7 +864,7 @@ bool ManagementStore::deleteRoom(const std::string& roomId)
 
 bool ManagementStore::registerTokenJti(const ConsumedTokenRecord& rec)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db || rec.jti.empty() || rec.roomId.empty()) {
         return false;
     }
@@ -890,7 +890,7 @@ bool ManagementStore::registerTokenJti(const ConsumedTokenRecord& rec)
 std::optional<ConsumedTokenRecord> ManagementStore::consumeTokenJti(const std::string& jti,
                                                                     int64_t nowS)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_db || jti.empty()) {
         return std::nullopt;
     }

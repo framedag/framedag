@@ -28,13 +28,13 @@ struct AnalysisResult {
 class IVideoAnalyzer {
 public:
     virtual ~IVideoAnalyzer() = default;
-    virtual std::string name() const = 0;
+    [[nodiscard]] virtual std::string name() const = 0;
     virtual bool configure(const std::string& configJson)
     {
         (void)configJson;
         return true;
     }
-    virtual std::optional<AnalysisResult> analyze(const owt_base::I420Buffer& frame,
+    [[nodiscard]] virtual std::optional<AnalysisResult> analyze(const owt_base::I420Buffer& frame,
                                                   uint32_t rtpTimestamp) = 0;
 };
 
@@ -42,13 +42,13 @@ public:
 class IAudioAnalyzer {
 public:
     virtual ~IAudioAnalyzer() = default;
-    virtual std::string name() const = 0;
+    [[nodiscard]] virtual std::string name() const = 0;
     virtual bool configure(const std::string& configJson)
     {
         (void)configJson;
         return true;
     }
-    virtual std::optional<AnalysisResult> analyze(const int16_t* pcm48kStereo,
+    [[nodiscard]] virtual std::optional<AnalysisResult> analyze(const int16_t* pcm48kStereo,
                                                   size_t samplesPerChannel,
                                                   uint32_t rtpTimestamp) = 0;
 };
@@ -66,19 +66,19 @@ public:
 
     void registerVideoAnalyzer(const std::string& name, VideoFactory factory)
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_videoFactories[name] = std::move(factory);
     }
 
     void registerAudioAnalyzer(const std::string& name, AudioFactory factory)
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_audioFactories[name] = std::move(factory);
     }
 
-    std::unique_ptr<IVideoAnalyzer> createVideoAnalyzer(const std::string& name) const
+    [[nodiscard]] std::unique_ptr<IVideoAnalyzer> createVideoAnalyzer(const std::string& name) const
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_videoFactories.find(name);
         if (it == m_videoFactories.end()) {
             return nullptr;
@@ -86,9 +86,9 @@ public:
         return it->second();
     }
 
-    std::unique_ptr<IAudioAnalyzer> createAudioAnalyzer(const std::string& name) const
+    [[nodiscard]] std::unique_ptr<IAudioAnalyzer> createAudioAnalyzer(const std::string& name) const
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_audioFactories.find(name);
         if (it == m_audioFactories.end()) {
             return nullptr;

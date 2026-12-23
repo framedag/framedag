@@ -43,7 +43,7 @@ public:
         if (f.format != FRAME_FORMAT_I420 || !f.payload) return;
         const auto* raw = reinterpret_cast<const RawVideoFrame*>(f.payload);
         if (!raw || !raw->buffer) return;
-        std::lock_guard<std::mutex> lock(mtx);
+        std::scoped_lock lock(mtx);
         ++count;
         width = raw->width();
         height = raw->height();
@@ -63,7 +63,7 @@ public:
 class AudioWaiter : public FrameDestination {
 public:
     void onFrame(const Frame& f) override {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::scoped_lock lock(mtx);
         ++count;
         lastFormat = f.format;
         lastLen = f.length;
@@ -107,12 +107,12 @@ TEST(WebRtcE2ETest, FullLoopbackIceDtlsSrtpVideoAndAudio) {
         if (peerB) peerB->addRemoteCandidate(cand);
     };
     cbsA.onTransportReady = [&]() {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::scoped_lock lock(mtx);
         readyA = true;
         cv.notify_all();
     };
     cbsA.onTransportFailed = [&](const std::string& r) {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::scoped_lock lock(mtx);
         failReason = "A: " + r;
         cv.notify_all();
     };
@@ -122,12 +122,12 @@ TEST(WebRtcE2ETest, FullLoopbackIceDtlsSrtpVideoAndAudio) {
         if (peerA) peerA->addRemoteCandidate(cand);
     };
     cbsB.onTransportReady = [&]() {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::scoped_lock lock(mtx);
         readyB = true;
         cv.notify_all();
     };
     cbsB.onTransportFailed = [&](const std::string& r) {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::scoped_lock lock(mtx);
         failReason = "B: " + r;
         cv.notify_all();
     };

@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -45,6 +46,24 @@ std::shared_ptr<I420Buffer> makePattern(int w, int h, uint8_t seed)
     }
     return buf;
 }
+
+struct FormatCtxDeleter {
+    void operator()(AVFormatContext* c) const
+    {
+        if (c) {
+            avformat_close_input(&c);
+        }
+    }
+};
+using FormatCtxPtr = std::unique_ptr<AVFormatContext, FormatCtxDeleter>;
+
+struct PacketDeleter {
+    void operator()(AVPacket* p) const
+    {
+        av_packet_free(&p);
+    }
+};
+using PacketPtr = std::unique_ptr<AVPacket, PacketDeleter>;
 
 class CountingDest : public FrameDestination {
 public:
@@ -126,7 +145,7 @@ TEST(P1MediaAndMetricsTest, MediaRecorderMkvVp8OpusAndMp4H264)
         const int32_t sid = encoder.generateStream(160, 120, 15, 300, 1, &recorder);
         ASSERT_GT(sid, 0);
 
-        uint8_t opusDummy[20] = {0xF8, 0xFF, 0xFE, 1, 2, 3, 4, 5, 6, 7};
+        const std::array<uint8_t, 20> opusDummy{0xF8, 0xFF, 0xFE, 1, 2, 3, 4, 5, 6, 7};
         for (int i = 0; i < 6; ++i) {
             auto buf = makePattern(160, 120, static_cast<uint8_t>(i * 17));
             RawVideoFrame raw{buf, static_cast<uint32_t>(i * 6000 + 90000)};
@@ -140,8 +159,8 @@ TEST(P1MediaAndMetricsTest, MediaRecorderMkvVp8OpusAndMp4H264)
 
             Frame af{};
             af.format = FRAME_FORMAT_OPUS;
-            af.payload = opusDummy;
-            af.length = sizeof(opusDummy);
+            af.payload = const_cast<uint8_t*>(opusDummy.data());
+            af.length = static_cast<uint32_t>(opusDummy.size());
             af.timeStamp = static_cast<uint32_t>(i * 960);
             af.additionalInfo.audio.sampleRate = 48000;
             af.additionalInfo.audio.channels = 2;
@@ -155,9 +174,10 @@ TEST(P1MediaAndMetricsTest, MediaRecorderMkvVp8OpusAndMp4H264)
     }
 
     {
-        AVFormatContext* inCtx = nullptr;
-        ASSERT_EQ(avformat_open_input(&inCtx, mkvPath.c_str(), nullptr, nullptr), 0);
-        ASSERT_GE(avformat_find_stream_info(inCtx, nullptr), 0);
+        AVFormatContext* rawCtx = nullptr;
+        ASSERT_EQ(avformat_open_input(&rawCtx, mkvPath.c_str(), nullptr, nullptr), 0);
+        FormatCtxPtr inCtx(rawCtx);
+        ASSERT_GE(avformat_find_stream_info(inCtx.get(), nullptr), 0);
         bool sawVp8 = false;
         bool sawOpus = false;
         int videoIdx = -1;
@@ -170,17 +190,16 @@ TEST(P1MediaAndMetricsTest, MediaRecorderMkvVp8OpusAndMp4H264)
         EXPECT_TRUE(sawVp8);
         EXPECT_TRUE(sawOpus);
 
-        AVPacket* pkt = av_packet_alloc();
+        PacketPtr pkt(av_packet_alloc());
+        ASSERT_NE(pkt, nullptr);
         int vPkts = 0, aPkts = 0;
-        while (av_read_frame(inCtx, pkt) >= 0) {
+        while (av_read_frame(inCtx.get(), pkt.get()) >= 0) {
             if (pkt->stream_index == videoIdx) ++vPkts;
             if (pkt->stream_index == audioIdx) ++aPkts;
-            av_packet_unref(pkt);
+            av_packet_unref(pkt.get());
         }
-        av_packet_free(&pkt);
         EXPECT_GT(vPkts, 0);
         EXPECT_GT(aPkts, 0);
-        avformat_close_input(&inCtx);
     }
     std::remove(mkvPath.c_str());
 
@@ -217,9 +236,10 @@ TEST(P1MediaAndMetricsTest, MediaRecorderMkvVp8OpusAndMp4H264)
     }
 
     {
-        AVFormatContext* inCtx = nullptr;
-        ASSERT_EQ(avformat_open_input(&inCtx, mp4Path.c_str(), nullptr, nullptr), 0);
-        ASSERT_GE(avformat_find_stream_info(inCtx, nullptr), 0);
+        AVFormatContext* rawCtx = nullptr;
+        ASSERT_EQ(avformat_open_input(&rawCtx, mp4Path.c_str(), nullptr, nullptr), 0);
+        FormatCtxPtr inCtx(rawCtx);
+        ASSERT_GE(avformat_find_stream_info(inCtx.get(), nullptr), 0);
         bool sawH264 = false;
         for (unsigned i = 0; i < inCtx->nb_streams; ++i) {
             if (inCtx->streams[i]->codecpar->codec_id == AV_CODEC_ID_H264) {
@@ -227,15 +247,14 @@ TEST(P1MediaAndMetricsTest, MediaRecorderMkvVp8OpusAndMp4H264)
             }
         }
         EXPECT_TRUE(sawH264);
-        AVPacket* pkt = av_packet_alloc();
+        PacketPtr pkt(av_packet_alloc());
+        ASSERT_NE(pkt, nullptr);
         int pkts = 0;
-        while (av_read_frame(inCtx, pkt) >= 0) {
+        while (av_read_frame(inCtx.get(), pkt.get()) >= 0) {
             ++pkts;
-            av_packet_unref(pkt);
+            av_packet_unref(pkt.get());
         }
-        av_packet_free(&pkt);
         EXPECT_GT(pkts, 0);
-        avformat_close_input(&inCtx);
     }
     std::remove(mp4Path.c_str());
 }

@@ -4,8 +4,7 @@
 
 #include "Metrics.h"
 
-#include <iomanip>
-#include <sstream>
+#include <charconv>
 
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
@@ -20,9 +19,9 @@ using tcp = boost::asio::ip::tcp;
 
 std::string formatDouble(double v)
 {
-    std::ostringstream oss;
-    oss << std::setprecision(15) << v;
-    return oss.str();
+    char buffer[32]{};
+    const auto [ptr, ec] = std::to_chars(buffer, buffer + sizeof(buffer), v);
+    return ec == std::errc{} ? std::string(buffer, ptr) : std::string("0");
 }
 
 } // namespace
@@ -33,12 +32,12 @@ MetricsRegistry& MetricsRegistry::instance()
     return reg;
 }
 
-void MetricsRegistry::incrementCounter(const std::string& name,
+void MetricsRegistry::incrementCounter(std::string_view name,
                                        double delta,
-                                       const std::string& help)
+                                       std::string_view help)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    auto& e = m_entries[name];
+    std::scoped_lock lock(m_mutex);
+    auto& e = m_entries[std::string(name)];
     e.type = Type::Counter;
     if (!help.empty() && e.help.empty()) {
         e.help = help;
@@ -46,12 +45,12 @@ void MetricsRegistry::incrementCounter(const std::string& name,
     e.value += delta;
 }
 
-void MetricsRegistry::setGauge(const std::string& name,
+void MetricsRegistry::setGauge(std::string_view name,
                                double value,
-                               const std::string& help)
+                               std::string_view help)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    auto& e = m_entries[name];
+    std::scoped_lock lock(m_mutex);
+    auto& e = m_entries[std::string(name)];
     e.type = Type::Gauge;
     if (!help.empty() && e.help.empty()) {
         e.help = help;
@@ -59,12 +58,12 @@ void MetricsRegistry::setGauge(const std::string& name,
     e.value = value;
 }
 
-void MetricsRegistry::addGauge(const std::string& name,
+void MetricsRegistry::addGauge(std::string_view name,
                                double delta,
-                               const std::string& help)
+                               std::string_view help)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    auto& e = m_entries[name];
+    std::scoped_lock lock(m_mutex);
+    auto& e = m_entries[std::string(name)];
     e.type = Type::Gauge;
     if (!help.empty() && e.help.empty()) {
         e.help = help;
@@ -72,32 +71,32 @@ void MetricsRegistry::addGauge(const std::string& name,
     e.value += delta;
 }
 
-double MetricsRegistry::getValue(const std::string& name) const
+double MetricsRegistry::getValue(std::string_view name) const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    auto it = m_entries.find(name);
+    std::scoped_lock lock(m_mutex);
+    auto it = m_entries.find(std::string(name));
     return it == m_entries.end() ? 0.0 : it->second.value;
 }
 
 void MetricsRegistry::clear()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     m_entries.clear();
 }
 
 std::string MetricsRegistry::renderPrometheus() const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    std::ostringstream oss;
+    std::scoped_lock lock(m_mutex);
+    std::string out;
     for (const auto& [name, entry] : m_entries) {
         if (!entry.help.empty()) {
-            oss << "# HELP " << name << " " << entry.help << "\n";
+            out += "# HELP " + name + " " + entry.help + "\n";
         }
-        oss << "# TYPE " << name << " "
-            << (entry.type == Type::Counter ? "counter" : "gauge") << "\n";
-        oss << name << " " << formatDouble(entry.value) << "\n";
+        out += "# TYPE " + name + " " +
+               (entry.type == Type::Counter ? "counter" : "gauge") + "\n";
+        out += name + " " + formatDouble(entry.value) + "\n";
     }
-    return oss.str();
+    return out;
 }
 
 class MetricsHttpServer::Session : public std::enable_shared_from_this<Session> {

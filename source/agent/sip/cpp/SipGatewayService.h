@@ -51,8 +51,8 @@ public:
     bool start();
     void shutdown();
 
-    uint16_t sipListeningPort() const { return m_sipListeningPort; }
-    uint16_t internalListeningPort() const;
+    [[nodiscard]] uint16_t sipListeningPort() const noexcept { return m_sipListeningPort; }
+    [[nodiscard]] uint16_t internalListeningPort() const;
 
     grpc::Status RegisterAccount(
         grpc::ServerContext* context,

@@ -25,6 +25,8 @@
 #include "VideoAgentService.h"
 #include "WebRtcAgentService.h"
 
+using namespace std::chrono_literals;
+
 namespace {
 
 namespace beast = boost::beast;
@@ -116,7 +118,7 @@ public:
             return out;
         }
         beast::flat_buffer buf;
-        beast::get_lowest_layer(m_ws).expires_after(std::chrono::milliseconds(timeoutMs));
+        beast::get_lowest_layer(m_ws).expires_after(std::chrono::milliseconds{timeoutMs});
         m_ws.read(buf);
         const std::string text = beast::buffers_to_string(buf.data());
         return json::parse(text);

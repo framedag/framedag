@@ -42,6 +42,11 @@ public:
     explicit StreamingAgentService(StreamingAgentConfig config = {});
     ~StreamingAgentService() override;
 
+    StreamingAgentService(const StreamingAgentService&) = delete;
+    StreamingAgentService& operator=(const StreamingAgentService&) = delete;
+    StreamingAgentService(StreamingAgentService&&) = delete;
+    StreamingAgentService& operator=(StreamingAgentService&&) = delete;
+
     void shutdown();
 
     grpc::Status StartStreamingOut(

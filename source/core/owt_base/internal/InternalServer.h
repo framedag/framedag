@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <span>
 #include <string>
 #include <unordered_map>
 
@@ -52,7 +53,7 @@ public:
 
     // TransportServer::Listener
     void onSessionAdded(int id) override;
-    void onSessionData(int id, uint8_t* data, uint32_t len) override;
+    void onSessionData(int id, std::span<const uint8_t> data) override;
     void onSessionRemoved(int id) override;
 
 private:
@@ -70,12 +71,12 @@ private:
         [[nodiscard]] int id() const noexcept { return m_id; }
         [[nodiscard]] std::string streamId() const
         {
-            std::lock_guard<std::mutex> lock(m_streamIdMutex);
+            std::scoped_lock lock(m_streamIdMutex);
             return m_streamId;
         }
         void setStreamId(std::string streamId)
         {
-            std::lock_guard<std::mutex> lock(m_streamIdMutex);
+            std::scoped_lock lock(m_streamIdMutex);
             m_streamId = std::move(streamId);
         }
 

@@ -27,6 +27,8 @@
 #include "ManagementApiServer.h"
 #include "PortalServer.h"
 
+using namespace std::chrono_literals;
+
 namespace {
 
 namespace beast = boost::beast;
@@ -106,7 +108,7 @@ public:
             return out;
         }
         beast::flat_buffer buf;
-        beast::get_lowest_layer(m_ws).expires_after(std::chrono::milliseconds(timeoutMs));
+        beast::get_lowest_layer(m_ws).expires_after(std::chrono::milliseconds{timeoutMs});
         m_ws.read(buf);
         return json::parse(beast::buffers_to_string(buf.data()));
     }
@@ -236,8 +238,7 @@ TEST(TlsWssHttpsTest, HttpsCorsDemoAndWssLoginChatLogout)
         // Verify HTTPS GET / serves demo/index.html with CORS headers
         auto demoRes = doHttps(apiPort, http::verb::get, "/");
         EXPECT_EQ(demoRes.result(), http::status::ok);
-        EXPECT_NE(std::string(demoRes[http::field::content_type]).find("text/html"),
-                  std::string::npos);
+        EXPECT_NE(std::string(demoRes[http::field::content_type]).find("text/html"), std::string::npos);
         EXPECT_EQ(std::string(demoRes[http::field::access_control_allow_origin]), "*");
         EXPECT_NE(demoRes.body().find("RTCPeerConnection"), std::string::npos);
 

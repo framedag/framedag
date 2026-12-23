@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <queue>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -42,31 +43,27 @@ public:
     };
 
     TransportMessage();
-    TransportMessage(const uint8_t* data, uint32_t length);
+    explicit TransportMessage(std::span<const uint8_t> data);
 
     [[nodiscard]] bool isComplete() const noexcept;
     [[nodiscard]] uint32_t missingBytes() const noexcept;
-    [[nodiscard]] FillStatus fillData(const uint8_t* data, uint32_t length, uint32_t& consumed);
+    [[nodiscard]] FillStatus fillData(std::span<const uint8_t> data, uint32_t& consumed);
     void clear();
 
-    [[nodiscard]] uint8_t* payloadData() const noexcept;
+    [[nodiscard]] std::span<const uint8_t> payload() const noexcept;
     [[nodiscard]] uint32_t payloadLength() const noexcept;
-    [[nodiscard]] uint8_t* messageData() const noexcept;
-    [[nodiscard]] uint32_t messageLength() const noexcept;
 
 private:
-    std::shared_ptr<uint8_t[]> m_buffer;
-    uint32_t m_bufferSize = 0;
+    std::vector<uint8_t> m_buffer;
     uint32_t m_receivedBytes = 0;
 };
 
 struct TransportData {
     TransportData() = default;
-    TransportData(const uint8_t* data, uint32_t len);
-    [[nodiscard]] static TransportData makeFramed(const uint8_t* data, uint32_t len);
+    explicit TransportData(std::span<const uint8_t> payload);
+    [[nodiscard]] static TransportData makeFramed(std::span<const uint8_t> payload);
 
-    std::shared_ptr<uint8_t[]> buffer;
-    uint32_t length = 0;
+    std::vector<uint8_t> buffer;
 };
 
 class TransportSession final : public std::enable_shared_from_this<TransportSession> {

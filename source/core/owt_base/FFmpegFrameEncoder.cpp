@@ -131,7 +131,7 @@ FFmpegFrameEncoder::FFmpegFrameEncoder(FrameFormat format)
 
 FFmpegFrameEncoder::~FFmpegFrameEncoder()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     for (auto& [id, stream] : m_streams) {
         (void)id;
         stream->dest.store(nullptr, std::memory_order_release);
@@ -146,7 +146,7 @@ void FFmpegFrameEncoder::setHwAccelMode(HwAccelMode mode)
 
 std::string FFmpegFrameEncoder::activeEncoderName(int32_t streamId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_streams.find(streamId);
     return it == m_streams.end() ? "" : it->second->encoderName;
 }
@@ -158,7 +158,7 @@ bool FFmpegFrameEncoder::canSimulcast(FrameFormat format, uint32_t width, uint32
 
 bool FFmpegFrameEncoder::isIdle()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     return m_streams.empty();
 }
 
@@ -259,7 +259,7 @@ int32_t FFmpegFrameEncoder::generateStream(uint32_t width,
         return -1;
     }
 
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     const int32_t id = m_nextStreamId++;
     stream->id = id;
     m_streams.emplace(id, std::move(stream));
@@ -273,7 +273,7 @@ void FFmpegFrameEncoder::degenerateStream(int32_t streamId)
 {
     std::shared_ptr<EncoderStream> removed;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_streams.find(streamId);
         if (it != m_streams.end()) {
             it->second->dest.store(nullptr, std::memory_order_release);
@@ -288,7 +288,7 @@ void FFmpegFrameEncoder::setBitrate(unsigned short kbps, int32_t streamId)
 {
     std::shared_ptr<EncoderStream> stream;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (auto it = m_streams.find(streamId); it != m_streams.end()) {
             stream = it->second;
         }
@@ -304,7 +304,7 @@ void FFmpegFrameEncoder::requestKeyFrame(int32_t streamId)
 {
     std::shared_ptr<EncoderStream> stream;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (auto it = m_streams.find(streamId); it != m_streams.end()) {
             stream = it->second;
         }
@@ -327,7 +327,7 @@ void FFmpegFrameEncoder::onFrame(const Frame& frame)
 
     std::vector<std::shared_ptr<EncoderStream>> snapshot;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         snapshot.reserve(m_streams.size());
         for (const auto& [id, stream] : m_streams) {
             (void)id;
@@ -345,7 +345,7 @@ void FFmpegFrameEncoder::encodeStream(EncoderStream& stream, const I420Buffer* s
 {
     std::vector<EncodedPacketCopy> packets;
     {
-        std::lock_guard<std::mutex> lock(stream.encodeMutex);
+        std::scoped_lock lock(stream.encodeMutex);
         if (!stream.ctx || !stream.avFrame || !stream.pkt || !stream.dest.load(std::memory_order_acquire)) {
             return;
         }

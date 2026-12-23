@@ -78,11 +78,11 @@ public:
     bool start();
     void stop();
 
-    uint16_t listeningPort() const { return m_listeningPort.load(std::memory_order_acquire); }
-    bool isTlsEnabled() const { return m_sslCtx != nullptr; }
-    ManagementStore* store() { return &m_store; }
-    const owt_auth::Ed25519KeyPair& signingKey() const { return m_signingKey; }
-    const std::string& internalToken() const { return m_effectiveInternalToken; }
+    [[nodiscard]] uint16_t listeningPort() const noexcept { return m_listeningPort.load(std::memory_order_acquire); }
+    [[nodiscard]] bool isTlsEnabled() const noexcept { return m_sslCtx != nullptr; }
+    [[nodiscard]] ManagementStore* store() noexcept { return &m_store; }
+    [[nodiscard]] const owt_auth::Ed25519KeyPair& signingKey() const noexcept { return m_signingKey; }
+    [[nodiscard]] const std::string& internalToken() const noexcept { return m_effectiveInternalToken; }
 
 private:
     class HttpSession;

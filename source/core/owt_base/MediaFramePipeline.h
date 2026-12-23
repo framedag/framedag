@@ -16,7 +16,7 @@
 
 namespace owt_base {
 
-[[nodiscard]] inline FrameFormat getFormat(std::string_view codec) noexcept
+[[nodiscard]] constexpr FrameFormat getFormat(std::string_view codec) noexcept
 {
     if (codec == "vp8") return FRAME_FORMAT_VP8;
     if (codec == "h264") return FRAME_FORMAT_H264;

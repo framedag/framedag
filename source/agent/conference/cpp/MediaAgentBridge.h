@@ -55,6 +55,8 @@ public:
 
     MediaAgentBridge(const MediaAgentBridge&) = delete;
     MediaAgentBridge& operator=(const MediaAgentBridge&) = delete;
+    MediaAgentBridge(MediaAgentBridge&&) = delete;
+    MediaAgentBridge& operator=(MediaAgentBridge&&) = delete;
 
     void stopAllListeners();
 
@@ -238,11 +240,11 @@ private:
         std::thread thread;
     };
 
-    std::shared_ptr<grpc::Channel> getOrCreateChannel(const std::string& endpoint);
-    owt::cluster_manager::ClusterManager::Stub* clusterStub();
-    std::unique_ptr<owt::webrtc_agent::WebRTCAgent::Stub> webrtcStub(const std::string& endpoint);
-    std::unique_ptr<owt::audio_agent::AudioAgent::Stub> audioStub(const std::string& endpoint);
-    std::unique_ptr<owt::video_agent::VideoAgent::Stub> videoStub(const std::string& endpoint);
+    [[nodiscard]] std::shared_ptr<grpc::Channel> getOrCreateChannel(const std::string& endpoint);
+    [[nodiscard]] owt::cluster_manager::ClusterManager::Stub* clusterStub();
+    [[nodiscard]] std::unique_ptr<owt::webrtc_agent::WebRTCAgent::Stub> webrtcStub(const std::string& endpoint);
+    [[nodiscard]] std::unique_ptr<owt::audio_agent::AudioAgent::Stub> audioStub(const std::string& endpoint);
+    [[nodiscard]] std::unique_ptr<owt::video_agent::VideoAgent::Stub> videoStub(const std::string& endpoint);
 
     ConferenceAgentConfig m_config;
     std::mutex m_mutex;

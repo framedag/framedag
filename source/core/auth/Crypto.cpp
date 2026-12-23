@@ -272,12 +272,12 @@ GeneratedApiKey generateApiKey(const std::string& preferredId)
 
 bool isApiKeyFormat(std::string_view token)
 {
-    return token.rfind(kApiKeyPrefix, 0) == 0 && token.find('.') != std::string_view::npos;
+    return token.starts_with(kApiKeyPrefix) && token.find('.') != std::string_view::npos;
 }
 
 std::optional<ParsedApiKey> parseApiKey(std::string_view token)
 {
-    if (token.rfind(kApiKeyPrefix, 0) != 0) {
+    if (!token.starts_with(kApiKeyPrefix)) {
         return std::nullopt;
     }
     const size_t dot = token.find('.');

@@ -8,7 +8,7 @@
 
 namespace owt_webrtc {
 
-WebRtcAgentConfig WebRtcAgentConfig::loadFromToml(const std::string& path)
+WebRtcAgentConfig WebRtcAgentConfig::loadFromToml(std::string_view path)
 {
     WebRtcAgentConfig cfg;
     auto tbl = toml::parse_file(path);

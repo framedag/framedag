@@ -50,7 +50,7 @@ void AudioInputNode::setActive(bool active)
 {
     m_active.store(active, std::memory_order_release);
     if (!active) {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_pendingPcm.clear();
         m_fifo.clear();
         m_lastRms.store(0.0, std::memory_order_release);
@@ -71,7 +71,7 @@ void AudioInputNode::onFrame(const owt_base::Frame& frame)
 
     std::vector<int16_t> decoded;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (!m_decoder.isInitialized() || m_decoder.format() != frame.format) {
             if (!m_decoder.init(frame.format)) {
                 ELOG_WARN("Failed to initialize audio decoder for stream=%s format=%s",
@@ -107,7 +107,7 @@ bool AudioInputNode::popFrame(std::array<int16_t, kMixInterleavedSamples>& out, 
         outRms = 0.0;
         return false;
     }
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (m_fifo.empty()) {
         outRms = 0.0;
         return false;
@@ -134,7 +134,7 @@ bool AudioMixerEngine::init(const std::string& domain,
 {
     stop();
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_domain = domain;
         m_label = label;
         m_vadCallback = std::move(vadCb);
@@ -151,7 +151,7 @@ bool AudioMixerEngine::init(const std::string& domain,
 void AudioMixerEngine::deinit()
 {
     stop();
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     m_inputs.clear();
     m_outputs.clear();
     m_vadPeakRms.clear();
@@ -188,7 +188,7 @@ std::shared_ptr<AudioInputNode> AudioMixerEngine::addInput(const std::string& st
     if (streamId.empty()) {
         return nullptr;
     }
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_inputs.find(streamId);
     if (it != m_inputs.end()) {
         return it->second;
@@ -202,14 +202,14 @@ std::shared_ptr<AudioInputNode> AudioMixerEngine::addInput(const std::string& st
 
 std::shared_ptr<AudioInputNode> AudioMixerEngine::getInput(const std::string& streamId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_inputs.find(streamId);
     return (it != m_inputs.end()) ? it->second : nullptr;
 }
 
 bool AudioMixerEngine::removeInput(const std::string& streamId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     m_vadPeakRms.erase(streamId);
     return m_inputs.erase(streamId) > 0;
 }
@@ -218,7 +218,7 @@ bool AudioMixerEngine::setInputActive(const std::string& streamId, bool active)
 {
     std::shared_ptr<AudioInputNode> node;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_inputs.find(streamId);
         if (it == m_inputs.end()) {
             return false;
@@ -245,7 +245,7 @@ std::string AudioMixerEngine::addOutput(const std::string& forWhom,
         return "";
     }
 
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     std::string streamId = preferredId;
     if (streamId.empty()) {
         streamId = "audio-out-" + std::to_string(m_nextOutputId++);
@@ -266,13 +266,13 @@ std::string AudioMixerEngine::addOutput(const std::string& forWhom,
 
 bool AudioMixerEngine::removeOutput(const std::string& streamId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     return m_outputs.erase(streamId) > 0;
 }
 
 owt_base::FrameSource* AudioMixerEngine::getOutputSource(const std::string& streamId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_outputs.find(streamId);
     if (it == m_outputs.end() || !it->second->multicaster) {
         return nullptr;
@@ -282,7 +282,7 @@ owt_base::FrameSource* AudioMixerEngine::getOutputSource(const std::string& stre
 
 void AudioMixerEngine::enableVad(int periodMs)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     m_vadEnabled = periodMs > 0;
     m_vadPeriodMs = periodMs > 0 ? periodMs : 1000;
     m_vadElapsedMs = 0;
@@ -291,7 +291,7 @@ void AudioMixerEngine::enableVad(int periodMs)
 
 void AudioMixerEngine::resetVad()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     m_vadElapsedMs = 0;
     m_lastActiveStreamId.clear();
     m_vadPeakRms.clear();
@@ -339,7 +339,7 @@ void AudioMixerEngine::mixOnce()
     VadCallback vadCb;
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         std::vector<PoppedInput> popped;
         popped.reserve(m_inputs.size());
 
@@ -368,7 +368,7 @@ void AudioMixerEngine::mixOnce()
                 double bestRms = kVadNoiseFloorRms;
                 std::string bestId;
                 for (const auto& [id, peak] : m_vadPeakRms) {
-                    if (peak > bestRms && m_inputs.count(id) > 0) {
+                    if (peak > bestRms && m_inputs.contains(id)) {
                         bestRms = peak;
                         bestId = id;
                     }

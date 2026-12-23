@@ -7,7 +7,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <netinet/in.h>
 #include <optional>
 #include <span>
@@ -114,9 +113,9 @@ inline constexpr bool ENABLE_RTP_ABS_SEND_TIME_EXTENSION = false;
         if (offset + 4u > pkt.size()) {
             return std::nullopt;
         }
-        uint16_t extLenWords = 0;
-        std::memcpy(&extLenWords, pkt.data() + offset + 2u, sizeof(extLenWords));
-        offset += 4u + static_cast<size_t>(ntohs(extLenWords)) * 4u;
+        const uint16_t extLenWords = static_cast<uint16_t>(
+            (static_cast<uint16_t>(pkt[offset + 2u]) << 8) | pkt[offset + 3u]);
+        offset += 4u + static_cast<size_t>(extLenWords) * 4u;
         if (offset > pkt.size()) {
             return std::nullopt;
         }

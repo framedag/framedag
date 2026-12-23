@@ -101,7 +101,7 @@ TEST(AnalyticsAgentTest, MotionAudioEnergyAndCustomPluginEvents)
         auto reader = stub->ListenToEvents(&evCtx, req);
         owt::analytics_agent::AnalyticsEvent ev;
         while (reader->Read(&ev)) {
-            std::lock_guard<std::mutex> lock(evMutex);
+            std::scoped_lock lock(evMutex);
             events.push_back(std::move(ev));
         }
         (void)reader->Finish();
@@ -181,7 +181,7 @@ TEST(AnalyticsAgentTest, MotionAudioEnergyAndCustomPluginEvents)
     bool sawMotion = false, sawEnergy = false, sawCustom = false;
     for (int retry = 0; retry < 40 && !(sawMotion && sawEnergy && sawCustom); ++retry) {
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
-        std::lock_guard<std::mutex> lock(evMutex);
+        std::scoped_lock lock(evMutex);
         for (const auto& ev : events) {
             if (ev.kind() == "video_motion") {
                 auto j = json::parse(ev.payloadjson(), nullptr, false);

@@ -60,7 +60,7 @@ bool StreamingDemuxer::start()
     }
 
     AVDictionary* opts = nullptr;
-    if (m_config.url.rfind("rtsp://", 0) == 0 && !m_config.transportProtocol.empty()) {
+    if (m_config.url.starts_with("rtsp://") && !m_config.transportProtocol.empty()) {
         av_dict_set(&opts, "rtsp_transport", m_config.transportProtocol.c_str(), 0);
     }
 

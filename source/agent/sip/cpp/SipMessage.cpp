@@ -6,8 +6,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <iomanip>
+#include <optional>
 #include <sstream>
+#include <string_view>
 
 #include <openssl/evp.h>
 
@@ -48,6 +51,20 @@ bool iequals(std::string_view a, std::string_view b)
     return true;
 }
 
+template <typename T>
+std::optional<T> parseUnsigned(std::string_view text)
+{
+    if (text.empty()) {
+        return std::nullopt;
+    }
+    T value{};
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (ec != std::errc{} || ptr != text.data() + text.size()) {
+        return std::nullopt;
+    }
+    return value;
+}
+
 std::string expandCompactHeader(std::string_view name)
 {
     if (name.size() == 1) {
@@ -77,18 +94,18 @@ std::string SipMessage::getHeader(std::string_view name) const
     return {};
 }
 
-void SipMessage::setHeader(const std::string& name, const std::string& value)
+void SipMessage::setHeader(std::string_view name, std::string_view value)
 {
     for (auto& [k, v] : headers) {
         if (iequals(k, name)) {
-            v = value;
+            v = std::string(value);
             return;
         }
     }
     headers.emplace_back(name, value);
 }
 
-void SipMessage::addHeader(const std::string& name, const std::string& value)
+void SipMessage::addHeader(std::string_view name, std::string_view value)
 {
     headers.emplace_back(name, value);
 }
@@ -123,9 +140,9 @@ std::optional<SipUri> parseSipUri(std::string_view uri)
     const size_t colon = hostPort.rfind(':');
     if (colon != std::string::npos) {
         out.host = hostPort.substr(0, colon);
-        try {
-            out.port = static_cast<uint16_t>(std::stoi(hostPort.substr(colon + 1)));
-        } catch (...) {
+        if (const auto port = parseUnsigned<uint16_t>(hostPort.substr(colon + 1))) {
+            out.port = *port;
+        } else {
             out.port = 5060;
         }
     } else {
@@ -164,7 +181,7 @@ std::optional<SipMessage> parseSipMessage(std::string_view raw)
         return std::nullopt;
     }
 
-    if (line.rfind("SIP/2.0 ", 0) == 0) {
+    if (line.starts_with("SIP/2.0 ")) {
         msg.isRequest = false;
         std::istringstream ls(line);
         std::string ver;
@@ -176,7 +193,7 @@ std::optional<SipMessage> parseSipMessage(std::string_view raw)
         std::istringstream ls(line);
         std::string ver;
         ls >> msg.method >> msg.requestUri >> ver;
-        if (msg.method.empty() || msg.requestUri.empty() || ver.rfind("SIP/", 0) != 0) {
+        if (msg.method.empty() || msg.requestUri.empty() || !ver.starts_with("SIP/")) {
             return std::nullopt;
         }
     }
@@ -191,14 +208,9 @@ std::optional<SipMessage> parseSipMessage(std::string_view raw)
         msg.headers.emplace_back(key, val);
     }
 
-    const std::string clStr = msg.getHeader("Content-Length");
-    if (!clStr.empty()) {
-        try {
-            const size_t cl = static_cast<size_t>(std::stoul(clStr));
-            if (msg.body.size() > cl) {
-                msg.body.resize(cl);
-            }
-        } catch (...) {
+    if (const std::string clStr = msg.getHeader("Content-Length"); !clStr.empty()) {
+        if (const auto cl = parseUnsigned<size_t>(clStr); cl && msg.body.size() > *cl) {
+            msg.body.resize(*cl);
         }
     }
     return msg;
@@ -265,9 +277,9 @@ SipSdpInfo parseSipSdp(std::string_view sdp)
     std::string section;
     while (std::getline(iss, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.rfind("c=IN IP4 ", 0) == 0) {
+        if (line.starts_with("c=IN IP4 ")) {
             info.connectionIp = trim(line.substr(9));
-        } else if (line.rfind("m=audio ", 0) == 0) {
+        } else if (line.starts_with("m=audio ")) {
             section = "audio";
             std::istringstream ls(line.substr(8));
             int port = 0;
@@ -276,7 +288,7 @@ SipSdpInfo parseSipSdp(std::string_view sdp)
             if (port > 0) info.audioPort = static_cast<uint16_t>(port);
             int pt = 0;
             while (ls >> pt) info.audioPayloadTypes.push_back(pt);
-        } else if (line.rfind("m=video ", 0) == 0) {
+        } else if (line.starts_with("m=video ")) {
             section = "video";
             std::istringstream ls(line.substr(8));
             int port = 0;
@@ -285,7 +297,7 @@ SipSdpInfo parseSipSdp(std::string_view sdp)
             if (port > 0) info.videoPort = static_cast<uint16_t>(port);
             int pt = 0;
             while (ls >> pt) info.videoPayloadTypes.push_back(pt);
-        } else if (line.rfind("m=", 0) == 0) {
+        } else if (line.starts_with("m=")) {
             section.clear();
         }
     }

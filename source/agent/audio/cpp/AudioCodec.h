@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <MediaFrameDefs.h>
@@ -28,9 +29,9 @@ constexpr int kMixFrameMs = 20;
 constexpr int kMixSamplesPerChannel = (kMixSampleRate * kMixFrameMs) / 1000; // 960
 constexpr int kMixInterleavedSamples = kMixSamplesPerChannel * kMixChannels;  // 1920
 
-owt_base::FrameFormat parseAudioCodec(const std::string& codec);
-std::string audioFormatToCodecString(owt_base::FrameFormat format);
-std::vector<std::string> supportedAudioCodecs();
+[[nodiscard]] owt_base::FrameFormat parseAudioCodec(std::string_view codec);
+[[nodiscard]] std::string audioFormatToCodecString(owt_base::FrameFormat format);
+[[nodiscard]] std::vector<std::string> supportedAudioCodecs();
 
 class AudioDecoder {
     DECLARE_LOGGER();
@@ -41,14 +42,16 @@ public:
 
     AudioDecoder(const AudioDecoder&) = delete;
     AudioDecoder& operator=(const AudioDecoder&) = delete;
+    AudioDecoder(AudioDecoder&&) = delete;
+    AudioDecoder& operator=(AudioDecoder&&) = delete;
 
     bool init(owt_base::FrameFormat format,
               int sampleRate = kMixSampleRate,
               int channels = kMixChannels);
     void close();
 
-    owt_base::FrameFormat format() const { return m_format; }
-    bool isInitialized() const { return m_initialized; }
+    [[nodiscard]] owt_base::FrameFormat format() const noexcept { return m_format; }
+    [[nodiscard]] bool isInitialized() const noexcept { return m_initialized; }
 
     // Decodes an encoded audio packet into interleaved 48kHz stereo S16 PCM.
     bool decode(const uint8_t* data, size_t len, std::vector<int16_t>& pcmOut48kStereo);
@@ -85,12 +88,14 @@ public:
 
     AudioEncoder(const AudioEncoder&) = delete;
     AudioEncoder& operator=(const AudioEncoder&) = delete;
+    AudioEncoder(AudioEncoder&&) = delete;
+    AudioEncoder& operator=(AudioEncoder&&) = delete;
 
     bool init(owt_base::FrameFormat format, int bitrateBps = 64000);
     void close();
 
-    owt_base::FrameFormat format() const { return m_format; }
-    bool isInitialized() const { return m_initialized; }
+    [[nodiscard]] owt_base::FrameFormat format() const noexcept { return m_format; }
+    [[nodiscard]] bool isInitialized() const noexcept { return m_initialized; }
 
     // Encodes interleaved 48kHz stereo S16 PCM (typically kMixSamplesPerChannel = 960).
     bool encode(const int16_t* pcm48kStereo,

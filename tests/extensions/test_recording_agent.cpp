@@ -2,8 +2,10 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+#include <array>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <thread>
@@ -20,6 +22,8 @@ extern "C" {
 #include <I420Buffer.h>
 #include <RecordingAgentService.h>
 #include <internal/InternalServer.h>
+
+using namespace std::chrono_literals;
 
 using namespace owt_base;
 
@@ -60,14 +64,30 @@ std::string startGrpcServer(grpc::Service* svc, std::unique_ptr<grpc::Server>& o
     return "127.0.0.1:" + std::to_string(port);
 }
 
+struct FormatCtxDeleter {
+    void operator()(AVFormatContext* c) const
+    {
+        if (c) {
+            avformat_close_input(&c);
+        }
+    }
+};
+
+struct PacketDeleter {
+    void operator()(AVPacket* p) const
+    {
+        av_packet_free(&p);
+    }
+};
+
 bool verifyMediaFile(const std::string& path, AVCodecID expectedVideo, AVCodecID expectedAudio)
 {
-    AVFormatContext* ctx = nullptr;
-    if (avformat_open_input(&ctx, path.c_str(), nullptr, nullptr) < 0) {
+    AVFormatContext* rawCtx = nullptr;
+    if (avformat_open_input(&rawCtx, path.c_str(), nullptr, nullptr) < 0) {
         return false;
     }
-    if (avformat_find_stream_info(ctx, nullptr) < 0) {
-        avformat_close_input(&ctx);
+    std::unique_ptr<AVFormatContext, FormatCtxDeleter> ctx(rawCtx);
+    if (avformat_find_stream_info(ctx.get(), nullptr) < 0) {
         return false;
     }
     bool foundV = (expectedVideo == AV_CODEC_ID_NONE);
@@ -77,14 +97,15 @@ bool verifyMediaFile(const std::string& path, AVCodecID expectedVideo, AVCodecID
         if (id == expectedVideo) foundV = true;
         if (id == expectedAudio) foundA = true;
     }
-    AVPacket* pkt = av_packet_alloc();
-    int count = 0;
-    while (av_read_frame(ctx, pkt) >= 0) {
-        ++count;
-        av_packet_unref(pkt);
+    std::unique_ptr<AVPacket, PacketDeleter> pkt(av_packet_alloc());
+    if (!pkt) {
+        return false;
     }
-    av_packet_free(&pkt);
-    avformat_close_input(&ctx);
+    int count = 0;
+    while (av_read_frame(ctx.get(), pkt.get()) >= 0) {
+        ++count;
+        av_packet_unref(pkt.get());
+    }
     return foundV && foundA && count > 0;
 }
 
@@ -128,12 +149,12 @@ TEST(RecordingAgentTest, RecordsMkvAndMp4ViaGrpcAndConferenceOrchestration)
         ASSERT_TRUE(recStub->StartRecording(&ctx, req, &rep).ok());
         EXPECT_EQ(rep.status(), "recording");
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        std::this_thread::sleep_for(150ms);
 
         FFmpegFrameEncoder enc(FRAME_FORMAT_VP8);
         const int32_t sid = enc.generateStream(160, 120, 15, 250, 1, &vp8Src);
         ASSERT_GT(sid, 0);
-        const uint8_t opusDummy[3] = {0xF8, 0xFF, 0xFE};
+        const std::array<uint8_t, 3> opusDummy{0xF8, 0xFF, 0xFE};
         for (int i = 0; i < 6; ++i) {
             auto buf = makePattern(160, 120, static_cast<uint8_t>(i * 17));
             RawVideoFrame raw{buf, static_cast<uint32_t>(i * 6000 + 90000)};
@@ -147,16 +168,16 @@ TEST(RecordingAgentTest, RecordsMkvAndMp4ViaGrpcAndConferenceOrchestration)
 
             Frame af{};
             af.format = FRAME_FORMAT_OPUS;
-            af.payload = const_cast<uint8_t*>(opusDummy);
-            af.length = sizeof(opusDummy);
+            af.payload = const_cast<uint8_t*>(opusDummy.data());
+            af.length = static_cast<uint32_t>(opusDummy.size());
             af.timeStamp = static_cast<uint32_t>(i * 960);
             af.additionalInfo.audio.sampleRate = 48000;
             af.additionalInfo.audio.channels = 2;
             vp8Src.onFrame(af);
-            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            std::this_thread::sleep_for(15ms);
         }
         enc.degenerateStream(sid);
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        std::this_thread::sleep_for(150ms);
 
         grpc::ClientContext sctx;
         owt::IdRequest sreq;
@@ -198,7 +219,7 @@ TEST(RecordingAgentTest, RecordsMkvAndMp4ViaGrpcAndConferenceOrchestration)
         ASSERT_FALSE(sub.id().empty());
         EXPECT_EQ(sub.storage(), mp4Path);
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        std::this_thread::sleep_for(150ms);
 
         FFmpegFrameEncoder enc(FRAME_FORMAT_H264);
         const int32_t sid = enc.generateStream(160, 120, 15, 300, 1, &h264Src);
@@ -213,10 +234,10 @@ TEST(RecordingAgentTest, RecordsMkvAndMp4ViaGrpcAndConferenceOrchestration)
             vf.additionalInfo.video.width = 160;
             vf.additionalInfo.video.height = 120;
             enc.onFrame(vf);
-            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            std::this_thread::sleep_for(15ms);
         }
         enc.degenerateStream(sid);
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        std::this_thread::sleep_for(150ms);
 
         grpc::ClientContext dctx;
         owt::conference_agent::TypeRequest dreq;

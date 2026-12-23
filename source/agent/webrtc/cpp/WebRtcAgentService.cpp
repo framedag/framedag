@@ -31,9 +31,9 @@ void WebRtcAgentService::shutdown()
         return;
     }
     {
-        std::lock_guard<std::mutex> lock(m_notifyMutex);
+        std::scoped_lock lock(m_notifyMutex);
         for (auto& q : m_listeners) {
-            std::lock_guard<std::mutex> qlock(q->mutex);
+            std::scoped_lock qlock(q->mutex);
             q->closed = true;
             q->cv.notify_all();
         }
@@ -42,7 +42,7 @@ void WebRtcAgentService::shutdown()
     std::unordered_map<std::string, std::shared_ptr<WebRtcTransport>> transports;
     std::unordered_map<std::string, LinkState> links;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         for (auto& [pubId, binding] : m_publications) {
             (void)binding;
             m_internalServer->removeSource(pubId);
@@ -72,9 +72,9 @@ void WebRtcAgentService::shutdown()
 
 void WebRtcAgentService::broadcastNotification(const owt::ProgressNotification& notification)
 {
-    std::lock_guard<std::mutex> lock(m_notifyMutex);
+    std::scoped_lock lock(m_notifyMutex);
     for (auto& q : m_listeners) {
-        std::lock_guard<std::mutex> qlock(q->mutex);
+        std::scoped_lock qlock(q->mutex);
         if (!q->closed) {
             q->items.push(notification);
             q->cv.notify_one();
@@ -203,8 +203,8 @@ grpc::Status WebRtcAgentService::CreateTransport(grpc::ServerContext* /*context*
 
     auto transport = std::make_shared<WebRtcTransport>(std::move(cfg), std::move(cbs));
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        if (m_transports.count(id)) {
+        std::scoped_lock lock(m_mutex);
+        if (m_transports.contains(id)) {
             return grpc::Status(grpc::StatusCode::ALREADY_EXISTS, "transport already exists");
         }
         m_transports.emplace(id, std::move(transport));
@@ -222,7 +222,7 @@ grpc::Status WebRtcAgentService::DestroyTransport(grpc::ServerContext* /*context
     std::vector<std::string> pubsToRemove;
     std::vector<std::string> subsToRemove;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_transports.find(request->id());
         if (it == m_transports.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "transport not found");
@@ -264,7 +264,7 @@ grpc::Status WebRtcAgentService::ProcessSignaling(grpc::ServerContext* /*context
 {
     std::shared_ptr<WebRtcTransport> transport;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_transports.find(request->id());
         if (it == m_transports.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "transport not found");
@@ -314,7 +314,7 @@ grpc::Status WebRtcAgentService::Publish(grpc::ServerContext* /*context*/,
 
     std::shared_ptr<WebRtcTransport> transport;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_transports.find(opt.transportid());
         if (it == m_transports.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "transport not found for publish");
@@ -328,7 +328,7 @@ grpc::Status WebRtcAgentService::Publish(grpc::ServerContext* /*context*/,
     }
     owt_base::FrameSource* src = transport->getInboundTrackSource(mid);
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         TrackBinding binding;
         binding.id = pubId;
         binding.transportId = opt.transportid();
@@ -352,7 +352,7 @@ grpc::Status WebRtcAgentService::Unpublish(grpc::ServerContext* /*context*/,
 {
     bool existed = false;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         existed = m_publications.erase(request->id()) > 0;
     }
     if (existed && m_internalServer) {
@@ -374,7 +374,7 @@ grpc::Status WebRtcAgentService::Subscribe(grpc::ServerContext* /*context*/,
 
     std::shared_ptr<WebRtcTransport> transport;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_transports.find(opt.transportid());
         if (it == m_transports.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "transport not found for subscribe");
@@ -388,7 +388,7 @@ grpc::Status WebRtcAgentService::Subscribe(grpc::ServerContext* /*context*/,
     }
     owt_base::FrameDestination* dest = transport->getOutboundTrackDest(mid);
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         TrackBinding binding;
         binding.id = subId;
         binding.transportId = opt.transportid();
@@ -409,7 +409,7 @@ grpc::Status WebRtcAgentService::Unsubscribe(grpc::ServerContext* /*context*/,
     LinkState link;
     owt_base::FrameDestination* dest = nullptr;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto sit = m_subscriptions.find(request->id());
         if (sit != m_subscriptions.end()) {
             dest = sit->second.localDest;
@@ -433,7 +433,7 @@ grpc::Status WebRtcAgentService::Linkup(grpc::ServerContext* /*context*/,
     const std::string subId = request->id();
     owt_base::FrameDestination* dest = nullptr;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto sit = m_subscriptions.find(subId);
         if (sit == m_subscriptions.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "subscription not found");
@@ -447,7 +447,7 @@ grpc::Status WebRtcAgentService::Linkup(grpc::ServerContext* /*context*/,
         }
         owt_base::FrameSource* localSrc = nullptr;
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::scoped_lock lock(m_mutex);
             if (auto pit = m_publications.find(trackInfo.id()); pit != m_publications.end()) {
                 localSrc = pit->second.localSource;
             }
@@ -458,7 +458,7 @@ grpc::Status WebRtcAgentService::Linkup(grpc::ServerContext* /*context*/,
             } else {
                 localSrc->addAudioDestination(dest);
             }
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::scoped_lock lock(m_mutex);
             m_links[subId].localLinks.emplace_back(localSrc, dest);
         } else if (trackInfo.has_ip() && trackInfo.has_port() && trackInfo.port() > 0) {
             auto client = std::make_unique<owt_base::InternalClient>(
@@ -469,7 +469,7 @@ grpc::Status WebRtcAgentService::Linkup(grpc::ServerContext* /*context*/,
             } else {
                 client->addAudioDestination(dest);
             }
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::scoped_lock lock(m_mutex);
             m_links[subId].remoteClients.push_back(std::move(client));
         }
     };
@@ -513,7 +513,7 @@ grpc::Status WebRtcAgentService::Cutoff(grpc::ServerContext* /*context*/,
     LinkState link;
     owt_base::FrameDestination* dest = nullptr;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (auto sit = m_subscriptions.find(request->id()); sit != m_subscriptions.end()) {
             dest = sit->second.localDest;
         }
@@ -533,7 +533,7 @@ grpc::Status WebRtcAgentService::SessionControl(grpc::ServerContext* /*context*/
 {
     std::shared_ptr<WebRtcTransport> transport;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (auto it = m_transports.find(request->id()); it != m_transports.end()) {
             transport = it->second;
         }
@@ -565,7 +565,7 @@ grpc::Status WebRtcAgentService::ListenToNotifications(
 {
     auto queue = std::make_shared<NotificationQueue>();
     {
-        std::lock_guard<std::mutex> lock(m_notifyMutex);
+        std::scoped_lock lock(m_notifyMutex);
         if (m_shuttingDown.load(std::memory_order_acquire)) {
             return grpc::Status::OK;
         }
@@ -593,10 +593,8 @@ grpc::Status WebRtcAgentService::ListenToNotifications(
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_notifyMutex);
-        m_listeners.erase(
-            std::remove(m_listeners.begin(), m_listeners.end(), queue),
-            m_listeners.end());
+        std::scoped_lock lock(m_notifyMutex);
+        std::erase(m_listeners, queue);
     }
     return grpc::Status::OK;
 }

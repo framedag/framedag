@@ -8,7 +8,7 @@
 
 namespace owt_conference {
 
-ConferenceAgentConfig ConferenceAgentConfig::loadFromToml(const std::string& path)
+ConferenceAgentConfig ConferenceAgentConfig::loadFromToml(std::string_view path)
 {
     ConferenceAgentConfig cfg;
     auto tbl = toml::parse_file(path);

@@ -187,9 +187,9 @@ void ConferenceAgentService::shutdown()
     m_bridge->stopAllListeners();
     m_bridge->unregisterConferenceWorker();
     {
-        std::lock_guard<std::mutex> lock(m_notifyMutex);
+        std::scoped_lock lock(m_notifyMutex);
         for (auto& q : m_listeners) {
-            std::lock_guard<std::mutex> qlock(q->mutex);
+            std::scoped_lock qlock(q->mutex);
             q->closed = true;
             q->cv.notify_all();
         }
@@ -202,10 +202,10 @@ void ConferenceAgentService::sendNotificationTo(
     const std::string& targetId,
     const owt::conference_agent::SignalingNotification& notif)
 {
-    std::lock_guard<std::mutex> lock(m_notifyMutex);
+    std::scoped_lock lock(m_notifyMutex);
     for (auto& q : m_listeners) {
         if (q->listenerId == targetId || q->listenerId == "*") {
-            std::lock_guard<std::mutex> qlock(q->mutex);
+            std::scoped_lock qlock(q->mutex);
             if (!q->closed) {
                 q->items.push(notif);
                 q->cv.notify_one();
@@ -218,12 +218,12 @@ void ConferenceAgentService::broadcastNotification(
     const owt::conference_agent::SignalingNotification& notif,
     const std::string& excludeId)
 {
-    std::lock_guard<std::mutex> lock(m_notifyMutex);
+    std::scoped_lock lock(m_notifyMutex);
     for (auto& q : m_listeners) {
         if (!excludeId.empty() && q->listenerId == excludeId) {
             continue;
         }
-        std::lock_guard<std::mutex> qlock(q->mutex);
+        std::scoped_lock qlock(q->mutex);
         if (!q->closed) {
             q->items.push(notif);
             q->cv.notify_one();
@@ -242,7 +242,7 @@ void ConferenceAgentService::handleMediaProgress(const std::string& /*endpoint*/
         std::string participantId;
         std::string roomId;
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::scoped_lock lock(m_mutex);
             roomId = m_roomId;
             auto it = m_transportToParticipant.find(data.transportid());
             if (it != m_transportToParticipant.end()) {
@@ -314,7 +314,7 @@ void ConferenceAgentService::ensureRoomInitialized(const std::string& roomId)
 {
     std::vector<std::string> viewsToCreate;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (m_initialized) {
             return;
         }
@@ -375,7 +375,7 @@ void ConferenceAgentService::ensureRoomInitialized(const std::string& roomId)
             t->mutable_format()->set_codec("vp8");
         }
 
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_views[label] = view;
         m_streamToView[view.streamId] = label;
         m_streams[view.streamId] = mixedStream;
@@ -399,7 +399,7 @@ grpc::Status ConferenceAgentService::Join(grpc::ServerContext* /*context*/,
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_participants[p.id()] = p;
 
         *response->mutable_permission() = p.permission();
@@ -437,7 +437,7 @@ void ConferenceAgentService::cleanupStream(const std::string& streamId)
     std::vector<std::string> viewLabels;
     bool found = false;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_streams.find(streamId);
         if (it == m_streams.end() || it->second.isMixed) {
             return;
@@ -469,7 +469,7 @@ void ConferenceAgentService::cleanupSubscription(const std::string& subId)
     SubscriptionEntry entry;
     bool found = false;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_subscriptions.find(subId);
         if (it == m_subscriptions.end()) {
             return;
@@ -501,7 +501,7 @@ void ConferenceAgentService::cleanupParticipant(const std::string& participantId
     std::vector<std::pair<std::string, std::string>> transports;
     bool existed = false;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         existed = m_participants.erase(participantId) > 0;
         for (const auto& [sid, s] : m_streams) {
             if (!s.isMixed && s.ownerId == participantId) {
@@ -560,7 +560,7 @@ grpc::Status ConferenceAgentService::Text(grpc::ServerContext* /*context*/,
                                           owt::SimpleReply* response)
 {
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (m_participants.count(request->from()) == 0) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "sender participant not found");
         }
@@ -593,7 +593,7 @@ grpc::Status ConferenceAgentService::Publish(grpc::ServerContext* /*context*/,
     const std::string& streamId = request->streamid();
     owt::conference_agent::Participant participant;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto pit = m_participants.find(pid);
         if (pit == m_participants.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "participant not found");
@@ -647,14 +647,14 @@ grpc::Status ConferenceAgentService::Publish(grpc::ServerContext* /*context*/,
     if (m_bridge->resolveWebRtcAgent(streamId, webrtcEndpoint, err)) {
         bool needCreate = false;
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            needCreate = (m_transportToEndpoint.count(transportId) == 0);
+            std::scoped_lock lock(m_mutex);
+            needCreate = (!m_transportToEndpoint.contains(transportId));
         }
         if (needCreate) {
             if (!m_bridge->createTransport(webrtcEndpoint, transportId, m_config.workerId, err)) {
                 ELOG_WARN("CreateTransport failed on %s: %s", webrtcEndpoint.c_str(), err.c_str());
             } else {
-                std::lock_guard<std::mutex> lock(m_mutex);
+                std::scoped_lock lock(m_mutex);
                 m_transportToEndpoint[transportId] = webrtcEndpoint;
                 m_transportToParticipant[transportId] = pid;
             }
@@ -712,7 +712,7 @@ grpc::Status ConferenceAgentService::Publish(grpc::ServerContext* /*context*/,
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_streams[streamId] = entry;
     }
 
@@ -749,7 +749,7 @@ grpc::Status ConferenceAgentService::Subscribe(grpc::ServerContext* /*context*/,
 
     owt::conference_agent::Participant participant;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto pit = m_participants.find(pid);
         if (pit == m_participants.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "participant not found");
@@ -787,7 +787,7 @@ grpc::Status ConferenceAgentService::Subscribe(grpc::ServerContext* /*context*/,
     StreamEntry audioSrcStream, videoSrcStream;
     bool hasAudioSrc = false, hasVideoSrc = false;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (!audioFrom.empty()) {
             auto it = m_streams.find(audioFrom);
             if (it == m_streams.end()) {
@@ -831,7 +831,7 @@ grpc::Status ConferenceAgentService::Subscribe(grpc::ServerContext* /*context*/,
         if (audioSrcStream.isMixed) {
             MixViewState view;
             {
-                std::lock_guard<std::mutex> lock(m_mutex);
+                std::scoped_lock lock(m_mutex);
                 view = m_views[audioSrcStream.viewLabel];
             }
             if (!view.audioEndpoint.empty()) {
@@ -855,7 +855,7 @@ grpc::Status ConferenceAgentService::Subscribe(grpc::ServerContext* /*context*/,
         if (videoSrcStream.isMixed) {
             MixViewState view;
             {
-                std::lock_guard<std::mutex> lock(m_mutex);
+                std::scoped_lock lock(m_mutex);
                 view = m_views[videoSrcStream.viewLabel];
             }
             if (!view.videoEndpoint.empty()) {
@@ -876,12 +876,12 @@ grpc::Status ConferenceAgentService::Subscribe(grpc::ServerContext* /*context*/,
         sub.webrtcEndpoint = webrtcEndpoint;
         bool needCreate = false;
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            needCreate = (m_transportToEndpoint.count(transportId) == 0);
+            std::scoped_lock lock(m_mutex);
+            needCreate = (!m_transportToEndpoint.contains(transportId));
         }
         if (needCreate) {
             if (m_bridge->createTransport(webrtcEndpoint, transportId, m_config.workerId, err)) {
-                std::lock_guard<std::mutex> lock(m_mutex);
+                std::scoped_lock lock(m_mutex);
                 m_transportToEndpoint[transportId] = webrtcEndpoint;
                 m_transportToParticipant[transportId] = pid;
             }
@@ -910,7 +910,7 @@ grpc::Status ConferenceAgentService::Subscribe(grpc::ServerContext* /*context*/,
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_subscriptions[subId] = sub;
     }
 
@@ -1015,7 +1015,7 @@ void ConferenceAgentService::addStreamToView(const std::string& streamId,
     StreamEntry stream;
     MixViewState view;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto sit = m_streams.find(streamId);
         auto vit = m_views.find(viewLabel);
         if (sit == m_streams.end() || vit == m_views.end()) {
@@ -1023,7 +1023,7 @@ void ConferenceAgentService::addStreamToView(const std::string& streamId,
         }
         stream = sit->second;
         view = vit->second;
-        if (vit->second.inputStreams.count(streamId) > 0) {
+        if (vit->second.inputStreams.contains(streamId)) {
             return;
         }
         vit->second.inputStreams.insert(streamId);
@@ -1060,7 +1060,7 @@ void ConferenceAgentService::removeStreamFromView(const std::string& streamId,
 {
     MixViewState view;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto vit = m_views.find(viewLabel);
         if (vit == m_views.end()) {
             return;
@@ -1094,7 +1094,7 @@ grpc::Status ConferenceAgentService::StreamControl(
     std::string webrtcEndpoint;
     owt::conference_agent::Stream updated;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_streams.find(request->sessionid());
         if (it == m_streams.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "stream not found");
@@ -1129,7 +1129,7 @@ grpc::Status ConferenceAgentService::SubscriptionControl(
 {
     std::string webrtcEndpoint;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_subscriptions.find(request->sessionid());
         if (it == m_subscriptions.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "subscription not found");
@@ -1152,7 +1152,7 @@ void ConferenceAgentService::destroyRoomState()
     std::vector<MixViewState> views;
     std::vector<std::pair<std::string, std::string>> transports;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         for (const auto& [id, s] : m_subscriptions) {
             (void)s;
             subIds.push_back(id);
@@ -1193,7 +1193,7 @@ void ConferenceAgentService::destroyRoomState()
         }
     }
 
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     m_views.clear();
     m_streams.clear();
     m_subscriptions.clear();
@@ -1216,7 +1216,7 @@ grpc::Status ConferenceAgentService::GetParticipants(
     const owt::Empty* /*request*/,
     owt::conference_agent::ParticipantsReply* response)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     for (const auto& [id, p] : m_participants) {
         (void)id;
         *response->add_result() = p;
@@ -1229,7 +1229,7 @@ grpc::Status ConferenceAgentService::ControlParticipant(
     const owt::conference_agent::UpdateParticipantRequest* request,
     owt::conference_agent::Participant* response)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_participants.find(request->participantid());
     if (it == m_participants.end()) {
         return grpc::Status(grpc::StatusCode::NOT_FOUND, "participant not found");
@@ -1267,7 +1267,7 @@ grpc::Status ConferenceAgentService::DropParticipant(
     owt::conference_agent::Participant* response)
 {
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_participants.find(request->id());
         if (it == m_participants.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "participant not found");
@@ -1283,7 +1283,7 @@ grpc::Status ConferenceAgentService::GetStreams(
     const owt::Empty* /*request*/,
     owt::conference_agent::StreamsReply* response)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     for (const auto& [id, s] : m_streams) {
         (void)id;
         *response->add_result() = s.proto;
@@ -1296,7 +1296,7 @@ grpc::Status ConferenceAgentService::GetStreamInfo(
     const owt::IdRequest* request,
     owt::conference_agent::Stream* response)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_streams.find(request->id());
     if (it == m_streams.end()) {
         return grpc::Status(grpc::StatusCode::NOT_FOUND, "stream not found");
@@ -1314,7 +1314,7 @@ grpc::Status ConferenceAgentService::ControlStream(
     std::vector<std::pair<std::string, std::string>> viewRemoves;
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_streams.find(request->id());
         if (it == m_streams.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "stream not found");
@@ -1343,7 +1343,7 @@ grpc::Status ConferenceAgentService::ControlStream(
         removeStreamFromView(sid, label);
     }
 
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_streams.find(request->id());
     if (it == m_streams.end()) {
         return grpc::Status(grpc::StatusCode::NOT_FOUND, "stream not found");
@@ -1366,7 +1366,7 @@ grpc::Status ConferenceAgentService::GetSubscriptions(
     const owt::conference_agent::TypeRequest* /*request*/,
     owt::conference_agent::SubscriptionsReply* response)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     for (const auto& [id, sub] : m_subscriptions) {
         (void)id;
         *response->add_result() = sub.proto;
@@ -1379,7 +1379,7 @@ grpc::Status ConferenceAgentService::GetSubscriptionInfo(
     const owt::IdRequest* request,
     owt::conference_agent::Subscription* response)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_subscriptions.find(request->id());
     if (it == m_subscriptions.end()) {
         return grpc::Status(grpc::StatusCode::NOT_FOUND, "subscription not found");
@@ -1393,7 +1393,7 @@ grpc::Status ConferenceAgentService::ControlSubscription(
     const owt::conference_agent::ManageControlRequest* request,
     owt::conference_agent::Subscription* response)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_subscriptions.find(request->id());
     if (it == m_subscriptions.end()) {
         return grpc::Status(grpc::StatusCode::NOT_FOUND, "subscription not found");
@@ -1414,7 +1414,7 @@ grpc::Status ConferenceAgentService::DeleteSubscription(
         std::string serverType;
         std::string serverEp;
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::scoped_lock lock(m_mutex);
             auto it = m_subscriptions.find(request->id());
             if (it != m_subscriptions.end() && !it->second.serverSubType.empty()) {
                 serverType = it->second.serverSubType;
@@ -1447,7 +1447,7 @@ grpc::Status ConferenceAgentService::OnSessionSignaling(
 {
     std::string endpoint;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_transportToEndpoint.find(request->id());
         if (it == m_transportToEndpoint.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "transport not found");
@@ -1471,7 +1471,7 @@ grpc::Status ConferenceAgentService::ListenToNotifications(
     auto q = std::make_shared<NotificationQueue>();
     q->listenerId = request->id().empty() ? "*" : request->id();
     {
-        std::lock_guard<std::mutex> lock(m_notifyMutex);
+        std::scoped_lock lock(m_notifyMutex);
         if (m_shuttingDown.load(std::memory_order_acquire)) {
             return grpc::Status::OK;
         }
@@ -1501,9 +1501,8 @@ grpc::Status ConferenceAgentService::ListenToNotifications(
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_notifyMutex);
-        m_listeners.erase(std::remove(m_listeners.begin(), m_listeners.end(), q),
-                          m_listeners.end());
+        std::scoped_lock lock(m_notifyMutex);
+        std::erase(m_listeners, q);
     }
     return grpc::Status::OK;
 }
@@ -1568,7 +1567,7 @@ void ConferenceAgentService::registerExternalStreamForCascade(const std::string&
         t->set_status("active");
         t->mutable_format()->set_codec("vp8");
     }
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     m_streams[streamId] = std::move(entry);
 }
 
@@ -1627,7 +1626,7 @@ grpc::Status ConferenceAgentService::AddStreamingIn(
 
     std::string roomId;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         roomId = m_roomId;
         m_streams[streamId] = entry;
     }
@@ -1667,7 +1666,7 @@ grpc::Status ConferenceAgentService::AddServerSideSubscription(
     std::string aId, aIp, vId, vIp;
     int32_t aPort = 0, vPort = 0;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (wantAudio &&
             !resolveStreamInternalSourceLocked(info.media().audio().from(), false, aId, aIp, aPort)) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "Audio source stream not available");
@@ -1788,7 +1787,7 @@ grpc::Status ConferenceAgentService::AddServerSideSubscription(
 
     entry.serverSubEndpoint = endpoint;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_subscriptions[subId] = entry;
     }
     *response = entry.proto;
@@ -1862,7 +1861,7 @@ grpc::Status ConferenceAgentService::makeSipCall(
     sreq.set_videoin(request->mediain().video());
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         sreq.set_roomid(m_roomId);
         std::string id, ip;
         int32_t port = 0;
@@ -1888,7 +1887,7 @@ grpc::Status ConferenceAgentService::makeSipCall(
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_sipCallEndpoints[srep.callid()] = endpoint;
     }
 
@@ -1919,7 +1918,7 @@ grpc::Status ConferenceAgentService::endSipCall(
 {
     std::string endpoint, err;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_sipCallEndpoints.find(request->id());
         if (it != m_sipCallEndpoints.end()) {
             endpoint = it->second;
@@ -1956,7 +1955,7 @@ grpc::Status ConferenceAgentService::GetStreamInternalAddress(
     const owt::IdRequest* request,
     owt::AddressReply* response)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     std::string id, ip;
     int32_t port = 0;
     if (!resolveStreamInternalSourceLocked(request->id(), true, id, ip, port) &&
@@ -2032,7 +2031,7 @@ grpc::Status ConferenceAgentService::StartCascade(
 
     std::string roomId;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         roomId = m_roomId;
         m_streams[localStreamId] = entry;
         m_cascades[cascadeId] = cas;
@@ -2060,7 +2059,7 @@ grpc::Status ConferenceAgentService::StopCascade(
     std::string localStreamId;
     std::string roomId;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_cascades.find(request->id());
         if (it == m_cascades.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "Cascade session not found");
@@ -2091,7 +2090,7 @@ grpc::Status ConferenceAgentService::GetCascades(
     const owt::Empty* /*request*/,
     owt::conference_agent::CascadesReply* response)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     for (const auto& [id, cas] : m_cascades) {
         (void)id;
         *response->add_result() = cas.proto;

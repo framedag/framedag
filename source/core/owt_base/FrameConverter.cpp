@@ -18,10 +18,9 @@ bool FrameConverter::convert(const I420Buffer* srcBuffer, I420Buffer* dstI420Buf
         return false;
     }
 
-    int ret = 0;
     if (srcBuffer->width() == dstI420Buffer->width() &&
         srcBuffer->height() == dstI420Buffer->height()) {
-        ret = libyuv::I420Copy(
+        const int ret = libyuv::I420Copy(
             srcBuffer->DataY(), srcBuffer->StrideY(),
             srcBuffer->DataU(), srcBuffer->StrideU(),
             srcBuffer->DataV(), srcBuffer->StrideV(),
@@ -34,7 +33,7 @@ bool FrameConverter::convert(const I420Buffer* srcBuffer, I420Buffer* dstI420Buf
             return false;
         }
     } else {
-        ret = libyuv::I420Scale(
+        const int ret = libyuv::I420Scale(
             srcBuffer->DataY(), srcBuffer->StrideY(),
             srcBuffer->DataU(), srcBuffer->StrideU(),
             srcBuffer->DataV(), srcBuffer->StrideV(),

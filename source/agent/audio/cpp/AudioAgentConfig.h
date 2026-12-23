@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace owt_audio {
 
@@ -19,7 +20,7 @@ struct AudioAgentConfig {
     int topK = 0;
     int vadPeriodMs = 1000;
 
-    static AudioAgentConfig loadFromToml(const std::string& path);
+    [[nodiscard]] static AudioAgentConfig loadFromToml(std::string_view path);
 };
 
 } // namespace owt_audio

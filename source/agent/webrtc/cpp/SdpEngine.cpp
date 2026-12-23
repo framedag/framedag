@@ -6,8 +6,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <map>
+#include <optional>
+#include <ranges>
 #include <sstream>
+#include <string_view>
 
 namespace owt_webrtc {
 
@@ -20,8 +24,9 @@ constexpr const char* kExtRid = "urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id";
 constexpr const char* kExtAbsSendTime =
     "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time";
 
-std::string toUpper(std::string s)
+std::string toUpper(std::string_view sv)
 {
+    std::string s(sv);
     std::transform(s.begin(), s.end(), s.begin(),
                    [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
     return s;
@@ -35,32 +40,51 @@ std::string trimCr(std::string_view sv)
     return std::string(sv);
 }
 
-std::vector<std::string> split(const std::string& s, char delim)
+std::vector<std::string> split(std::string_view s, char delim)
 {
     std::vector<std::string> out;
-    std::stringstream ss(s);
-    std::string item;
-    while (std::getline(ss, item, delim)) {
-        if (!item.empty()) {
-            out.push_back(item);
+    size_t start = 0;
+    while (start <= s.size()) {
+        const size_t pos = s.find(delim, start);
+        const size_t end = (pos == std::string_view::npos) ? s.size() : pos;
+        if (end > start) {
+            out.emplace_back(s.substr(start, end - start));
         }
+        if (pos == std::string_view::npos) {
+            break;
+        }
+        start = pos + 1;
     }
     return out;
 }
 
-bool isSupportedAudioCodec(const std::string& name)
+template <typename T>
+std::optional<T> parseNumber(std::string_view text)
+{
+    if (text.empty()) {
+        return std::nullopt;
+    }
+    T value{};
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (ec != std::errc{} || ptr != text.data() + text.size()) {
+        return std::nullopt;
+    }
+    return value;
+}
+
+bool isSupportedAudioCodec(std::string_view name)
 {
     const std::string u = toUpper(name);
     return u == "OPUS" || u == "PCMU" || u == "PCMA";
 }
 
-bool isSupportedVideoCodec(const std::string& name)
+bool isSupportedVideoCodec(std::string_view name)
 {
     const std::string u = toUpper(name);
     return u == "VP8" || u == "VP9" || u == "H264" || u == "H265" || u == "HEVC" || u == "AV1";
 }
 
-SdpCodec makeDefaultVideoCodec(const std::string& name)
+SdpCodec makeDefaultVideoCodec(std::string_view name)
 {
     const std::string u = toUpper(name);
     const std::vector<std::string> fb = {"nack", "nack pli", "ccm fir", "goog-remb", "transport-cc"};
@@ -186,19 +210,27 @@ std::optional<SdpSession> SdpEngine::parse(std::string_view sdp)
                 cur = nullptr;
                 continue;
             }
-            m.port = std::stoi(parts[1]);
+            const auto port = parseNumber<int>(parts[1]);
+            if (!port) {
+                continue;
+            }
+            m.port = *port;
             m.protocol = parts[2];
             for (size_t i = 3; i < parts.size(); ++i) {
+                const auto payloadType = parseNumber<int>(parts[i]);
+                if (!payloadType) {
+                    continue;
+                }
                 SdpCodec c;
-                c.payloadType = std::stoi(parts[i]);
+                c.payloadType = *payloadType;
                 m.codecs.push_back(std::move(c));
             }
             session.media.push_back(std::move(m));
             cur = &session.media.back();
         } else if (type == 'a') {
-            if (val.rfind("group:BUNDLE ", 0) == 0) {
+            if (val.starts_with("group:BUNDLE ")) {
                 session.bundleMids = split(val.substr(13), ' ');
-            } else if (val.rfind("ice-ufrag:", 0) == 0) {
+            } else if (val.starts_with("ice-ufrag:")) {
                 std::string ufrag = val.substr(10);
                 if (cur) {
                     cur->iceUfrag = ufrag;
@@ -206,7 +238,7 @@ std::optional<SdpSession> SdpEngine::parse(std::string_view sdp)
                 if (session.iceUfrag.empty()) {
                     session.iceUfrag = ufrag;
                 }
-            } else if (val.rfind("ice-pwd:", 0) == 0) {
+            } else if (val.starts_with("ice-pwd:")) {
                 std::string pwd = val.substr(8);
                 if (cur) {
                     cur->icePwd = pwd;
@@ -214,7 +246,7 @@ std::optional<SdpSession> SdpEngine::parse(std::string_view sdp)
                 if (session.icePwd.empty()) {
                     session.icePwd = pwd;
                 }
-            } else if (val.rfind("fingerprint:", 0) == 0) {
+            } else if (val.starts_with("fingerprint:")) {
                 auto parts = split(val.substr(12), ' ');
                 if (parts.size() >= 2) {
                     if (cur) {
@@ -226,21 +258,21 @@ std::optional<SdpSession> SdpEngine::parse(std::string_view sdp)
                         session.fingerprint = parts[1];
                     }
                 }
-            } else if (val.rfind("setup:", 0) == 0) {
+            } else if (val.starts_with("setup:")) {
                 std::string setup = val.substr(6);
                 if (cur) {
                     cur->setup = setup;
                 } else {
                     session.setup = setup;
                 }
-            } else if (val.rfind("candidate:", 0) == 0) {
+            } else if (val.starts_with("candidate:")) {
                 if (cur) {
                     cur->candidates.push_back(val);
                 } else {
                     session.candidates.push_back(val);
                 }
             } else if (cur) {
-                if (val.rfind("mid:", 0) == 0) {
+                if (val.starts_with("mid:")) {
                     cur->mid = val.substr(4);
                 } else if (val == "sendonly") {
                     cur->direction = MediaDirection::SendOnly;
@@ -252,88 +284,103 @@ std::optional<SdpSession> SdpEngine::parse(std::string_view sdp)
                     cur->direction = MediaDirection::Inactive;
                 } else if (val == "rtcp-mux") {
                     cur->rtcpMux = true;
-                } else if (val.rfind("msid:", 0) == 0) {
+                } else if (val.starts_with("msid:")) {
                     cur->msid = val.substr(5);
-                } else if (val.rfind("rtpmap:", 0) == 0) {
+                } else if (val.starts_with("rtpmap:")) {
                     auto spacePos = val.find(' ');
-                    if (spacePos != std::string::npos) {
-                        int pt = std::stoi(val.substr(7, spacePos - 7));
-                        auto specs = split(val.substr(spacePos + 1), '/');
-                        if (auto* c = findCodecByPt(*cur, pt); c && specs.size() >= 2) {
+                    const auto pt = spacePos != std::string::npos
+                                        ? parseNumber<int>(std::string_view(val).substr(7, spacePos - 7))
+                                        : std::nullopt;
+                    if (spacePos != std::string::npos && pt) {
+                        auto specs = split(std::string_view(val).substr(spacePos + 1), '/');
+                        if (auto* c = findCodecByPt(*cur, *pt); c && specs.size() >= 2) {
                             c->name = specs[0];
-                            c->clockRate = std::stoi(specs[1]);
+                            if (const auto clockRate = parseNumber<int>(specs[1])) {
+                                c->clockRate = *clockRate;
+                            }
                             if (specs.size() >= 3) {
-                                c->channels = std::stoi(specs[2]);
+                                if (const auto channels = parseNumber<int>(specs[2])) {
+                                    c->channels = *channels;
+                                }
                             }
                         }
                     }
-                } else if (val.rfind("fmtp:", 0) == 0) {
+                } else if (val.starts_with("fmtp:")) {
                     auto spacePos = val.find(' ');
                     if (spacePos != std::string::npos) {
-                        int pt = std::stoi(val.substr(5, spacePos - 5));
-                        if (auto* c = findCodecByPt(*cur, pt)) {
-                            c->fmtp = val.substr(spacePos + 1);
+                        if (const auto pt = parseNumber<int>(
+                                std::string_view(val).substr(5, spacePos - 5))) {
+                            if (auto* c = findCodecByPt(*cur, *pt)) {
+                                c->fmtp = val.substr(spacePos + 1);
+                            }
                         }
                     }
-                } else if (val.rfind("rtcp-fb:", 0) == 0) {
+                } else if (val.starts_with("rtcp-fb:")) {
                     auto spacePos = val.find(' ');
                     if (spacePos != std::string::npos) {
-                        int pt = std::stoi(val.substr(8, spacePos - 8));
-                        if (auto* c = findCodecByPt(*cur, pt)) {
-                            c->rtcpFb.push_back(val.substr(spacePos + 1));
+                        if (const auto pt = parseNumber<int>(
+                                std::string_view(val).substr(8, spacePos - 8))) {
+                            if (auto* c = findCodecByPt(*cur, *pt)) {
+                                c->rtcpFb.push_back(val.substr(spacePos + 1));
+                            }
                         }
                     }
-                } else if (val.rfind("extmap:", 0) == 0) {
+                } else if (val.starts_with("extmap:")) {
                     auto spacePos = val.find(' ');
                     if (spacePos != std::string::npos) {
-                        std::string idPart = val.substr(7, spacePos - 7);
-                        auto slash = idPart.find('/');
-                        if (slash != std::string::npos) {
+                        std::string_view idPart = std::string_view(val).substr(7, spacePos - 7);
+                        const auto slash = idPart.find('/');
+                        if (slash != std::string_view::npos) {
                             idPart = idPart.substr(0, slash);
                         }
-                        SdpExtmap ext;
-                        ext.id = std::stoi(idPart);
-                        ext.uri = val.substr(spacePos + 1);
-                        cur->extmaps.push_back(std::move(ext));
+                        if (const auto id = parseNumber<int>(idPart)) {
+                            SdpExtmap ext;
+                            ext.id = *id;
+                            ext.uri = val.substr(spacePos + 1);
+                            cur->extmaps.push_back(std::move(ext));
+                        }
                     }
-                } else if (val.rfind("ssrc:", 0) == 0) {
+                } else if (val.starts_with("ssrc:")) {
                     auto spacePos = val.find(' ');
-                    if (spacePos != std::string::npos) {
-                        uint32_t ssrc = static_cast<uint32_t>(std::stoul(val.substr(5, spacePos - 5)));
+                    const auto ssrcValue = spacePos != std::string::npos
+                                               ? parseNumber<uint32_t>(
+                                                     std::string_view(val).substr(5, spacePos - 5))
+                                               : std::nullopt;
+                    if (spacePos != std::string::npos && ssrcValue) {
+                        const uint32_t ssrc = *ssrcValue;
                         std::string attr = val.substr(spacePos + 1);
-                        auto it = std::find_if(cur->ssrcs.begin(), cur->ssrcs.end(),
-                                               [&](const SdpSsrc& s) { return s.ssrc == ssrc; });
+                        auto it = std::ranges::find_if(
+                            cur->ssrcs, [&](const SdpSsrc& s) { return s.ssrc == ssrc; });
                         if (it == cur->ssrcs.end()) {
                             cur->ssrcs.push_back(SdpSsrc{ssrc, "", ""});
                             it = std::prev(cur->ssrcs.end());
                         }
-                        if (attr.rfind("cname:", 0) == 0) {
+                        if (attr.starts_with("cname:")) {
                             it->cname = attr.substr(6);
-                        } else if (attr.rfind("msid:", 0) == 0) {
+                        } else if (attr.starts_with("msid:")) {
                             it->msid = attr.substr(5);
                             if (cur->msid.empty()) {
                                 cur->msid = it->msid;
                             }
                         }
                     }
-                } else if (val.rfind("rid:", 0) == 0) {
+                } else if (val.starts_with("rid:")) {
                     auto spacePos = val.find(' ');
                     std::string rid = (spacePos != std::string::npos)
                         ? val.substr(4, spacePos - 4)
                         : val.substr(4);
-                    if (!rid.empty() &&
-                        std::find(cur->rids.begin(), cur->rids.end(), rid) == cur->rids.end()) {
+                    if (!rid.empty() && std::ranges::find(cur->rids, rid) == cur->rids.end()) {
                         cur->rids.push_back(std::move(rid));
                     }
                     if (spacePos != std::string::npos && cur->simulcastDirection.empty()) {
                         std::string dirToken = val.substr(spacePos + 1);
-                        if (dirToken.rfind("send", 0) == 0) {
+                        if (dirToken.starts_with("send")) {
                             cur->simulcastDirection = "send";
-                        } else if (dirToken.rfind("recv", 0) == 0) {
+                        } else if (dirToken.starts_with("recv")) {
                             cur->simulcastDirection = "recv";
                         }
                     }
-                } else if (val.rfind("simulcast:", 0) == 0) {
+                } else if (val.starts_with("simulcast:")) {
                     auto parts = split(val.substr(10), ' ');
                     if (parts.size() >= 2 && (parts[0] == "send" || parts[0] == "recv")) {
                         cur->simulcastDirection = parts[0];
@@ -342,8 +389,7 @@ std::optional<SdpSession> SdpEngine::parse(std::string_view sdp)
                             if (!token.empty() && token.front() == '~') {
                                 token.erase(token.begin());
                             }
-                            if (!token.empty() &&
-                                std::find(cur->rids.begin(), cur->rids.end(), token) == cur->rids.end()) {
+                            if (!token.empty() && std::ranges::find(cur->rids, token) == cur->rids.end()) {
                                 cur->rids.push_back(std::move(token));
                             }
                         }
@@ -494,7 +540,7 @@ NegotiatedAnswer SdpEngine::negotiateAnswer(const SdpSession& remoteOffer,
             if (rm.kind == MediaKind::Video && isSupportedVideoCodec(rc.name)) {
                 SdpCodec chosen = rc;
                 auto ensureFb = [&](const std::string& fb) {
-                    if (std::find(chosen.rtcpFb.begin(), chosen.rtcpFb.end(), fb) == chosen.rtcpFb.end()) {
+                    if (std::ranges::find(chosen.rtcpFb, fb) == chosen.rtcpFb.end()) {
                         chosen.rtcpFb.push_back(fb);
                     }
                 };

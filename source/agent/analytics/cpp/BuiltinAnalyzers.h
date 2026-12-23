@@ -5,7 +5,10 @@
 #ifndef OWT_ANALYTICS_BUILTIN_ANALYZERS_H_
 #define OWT_ANALYTICS_BUILTIN_ANALYZERS_H_
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <vector>
 
 #include "AnalyticsPlugin.h"
@@ -14,9 +17,9 @@ namespace owt_analytics {
 
 class MotionDetectorAnalyzer final : public IVideoAnalyzer {
 public:
-    std::string name() const override { return "motion"; }
+    [[nodiscard]] std::string name() const override { return "motion"; }
     bool configure(const std::string& configJson) override;
-    std::optional<AnalysisResult> analyze(const owt_base::I420Buffer& frame,
+    [[nodiscard]] std::optional<AnalysisResult> analyze(const owt_base::I420Buffer& frame,
                                           uint32_t rtpTimestamp) override;
 
 private:
@@ -29,9 +32,9 @@ private:
 
 class AudioEnergyAnalyzer final : public IAudioAnalyzer {
 public:
-    std::string name() const override { return "audio-energy"; }
+    [[nodiscard]] std::string name() const override { return "audio-energy"; }
     bool configure(const std::string& configJson) override;
-    std::optional<AnalysisResult> analyze(const int16_t* pcm48kStereo,
+    [[nodiscard]] std::optional<AnalysisResult> analyze(const int16_t* pcm48kStereo,
                                           size_t samplesPerChannel,
                                           uint32_t rtpTimestamp) override;
 

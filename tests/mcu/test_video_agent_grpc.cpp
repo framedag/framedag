@@ -271,7 +271,7 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
             if (!raw || !raw->buffer) {
                 return;
             }
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::scoped_lock lock(m_mutex);
             if (!m_outBuf) {
                 m_outBuf = raw->buffer;
                 m_cv.notify_all();

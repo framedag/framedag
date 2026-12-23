@@ -1,18 +1,32 @@
+// Copyright (C) <2026> OWT C++20 Refactor
+//
+// SPDX-License-Identifier: Apache-2.0
+
 #include <gtest/gtest.h>
 
+#include <arpa/inet.h>
+
+#include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
-#include <cstring>
+#include <memory>
 #include <set>
+#include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "AudioRanker.h"
 #include "AudioUtilitiesNew.h"
+#include "JobTimer.h"
 #include "MediaFrameMulticaster.h"
 #include "MediaFramePipeline.h"
 #include "SsrcGenerator.h"
 #include "VideoQualitySwitch.h"
+#include "rtputils.h"
+
+using namespace std::chrono_literals;
 
 using namespace owt_base;
 
@@ -62,26 +76,26 @@ TEST(MediaPipelineTest, DeliverFramesAndFeedback) {
     EXPECT_TRUE(audioDest.hasAudioSource());
     EXPECT_TRUE(dataDest.hasDataSource());
 
-    uint8_t dummy[16] = {1, 2, 3, 4};
+    std::array<uint8_t, 16> dummy{1, 2, 3, 4};
 
     Frame vf{};
     vf.format = FRAME_FORMAT_VP8;
-    vf.payload = dummy;
-    vf.length = sizeof(dummy);
+    vf.payload = dummy.data();
+    vf.length = static_cast<uint32_t>(dummy.size());
     vf.timeStamp = 9000;
     src.push(vf);
 
     Frame af{};
     af.format = FRAME_FORMAT_OPUS;
-    af.payload = dummy;
-    af.length = sizeof(dummy);
+    af.payload = dummy.data();
+    af.length = static_cast<uint32_t>(dummy.size());
     af.timeStamp = 960;
     src.push(af);
 
     Frame df{};
     df.format = FRAME_FORMAT_DATA;
-    df.payload = dummy;
-    df.length = sizeof(dummy);
+    df.payload = dummy.data();
+    df.length = static_cast<uint32_t>(dummy.size());
     df.timeStamp = 123;
     src.push(df);
 
@@ -126,11 +140,11 @@ TEST(MediaPipelineTest, MulticasterForwardsFramesAndCoalescesKeyFrame) {
     mc.addVideoDestination(&d1);
     mc.addVideoDestination(&d2);
 
-    uint8_t payload[8] = {};
+    std::array<uint8_t, 8> payload{};
     Frame f{};
     f.format = FRAME_FORMAT_H264;
-    f.payload = payload;
-    f.length = sizeof(payload);
+    f.payload = payload.data();
+    f.length = static_cast<uint32_t>(payload.size());
     f.timeStamp = 3000;
     src.push(f);
 
@@ -195,11 +209,6 @@ TEST(SelectorTest, AudioRankerAndVideoQualitySwitchConstruct) {
     SUCCEED();
 }
 
-#include <arpa/inet.h>
-#include <thread>
-#include "JobTimer.h"
-#include "rtputils.h"
-
 TEST(JobTimerTest, DoesNotFireBeforeStartAndStopsCleanly) {
     class CountingListener : public JobTimerListener {
     public:
@@ -210,14 +219,14 @@ TEST(JobTimerTest, DoesNotFireBeforeStartAndStopsCleanly) {
     CountingListener listener;
     {
         JobTimer timer(50, &listener);
-        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        std::this_thread::sleep_for(60ms);
         EXPECT_EQ(listener.count.load(), 0);
         timer.start();
-        std::this_thread::sleep_for(std::chrono::milliseconds(90));
+        std::this_thread::sleep_for(90ms);
         EXPECT_GE(listener.count.load(), 1);
         timer.stop();
         const int afterStop = listener.count.load();
-        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        std::this_thread::sleep_for(60ms);
         EXPECT_EQ(listener.count.load(), afterStop);
     }
 
@@ -228,7 +237,7 @@ TEST(JobTimerTest, DoesNotFireBeforeStartAndStopsCleanly) {
         listeners.push_back(std::make_unique<CountingListener>());
         shared->addListener(listeners.back().get());
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::this_thread::sleep_for(50ms);
     for (auto& l : listeners) {
         shared->removeListener(l.get());
     }
@@ -245,11 +254,11 @@ TEST(MediaPipelineTest, DestinationAutoDetachReentrancyAndNullGuard) {
         TestFrameDest dest;
         src1.addVideoDestination(&dest);
         src1.addVideoDestination(&dest); // duplicate ignored
-        uint8_t dummy[4] = {};
+        std::array<uint8_t, 4> dummy{};
         Frame vf{};
         vf.format = FRAME_FORMAT_H264;
-        vf.payload = dummy;
-        vf.length = sizeof(dummy);
+        vf.payload = dummy.data();
+        vf.length = static_cast<uint32_t>(dummy.size());
         src1.push(vf);
         EXPECT_EQ(dest.frameCount, 1);
 
@@ -259,11 +268,11 @@ TEST(MediaPipelineTest, DestinationAutoDetachReentrancyAndNullGuard) {
         EXPECT_TRUE(dest.hasVideoSource());
     } // dest auto-detaches from src2
 
-    uint8_t dummy[4] = {};
+    std::array<uint8_t, 4> dummy{};
     Frame vf{};
     vf.format = FRAME_FORMAT_H264;
-    vf.payload = dummy;
-    vf.length = sizeof(dummy);
+    vf.payload = dummy.data();
+    vf.length = static_cast<uint32_t>(dummy.size());
     src1.push(vf);
     src2.push(vf);
 
@@ -314,12 +323,11 @@ TEST(SelectorTest, AudioRankerConcurrentUpdateRemoveDestroy) {
         AudioRanker ranker(&visitor, true, 0);
         ranker.addOutput(&out1);
         ranker.addInput(&a1, "s1", "u1");
-        std::thread t([&]() {
+        std::jthread t([&]() {
             for (int i = 0; i < 50; ++i) {
                 ranker.updateInput("s1", i % 100);
             }
         });
-        t.join();
         ranker.removeInput("s1");
     }
     SUCCEED();
@@ -347,8 +355,8 @@ TEST(RtpUtilsTest, RedHeaderLengthRtpExtAndSpanBoundsChecks) {
     auto hdrLen = parseRtpHeaderLength(pkt);
     ASSERT_TRUE(hdrLen.has_value());
     EXPECT_EQ(*hdrLen, 28u);
-    EXPECT_FALSE(parseRtpHeaderLength(std::span<const uint8_t>(pkt.data(), 10)).has_value());
-    EXPECT_FALSE(parseRtpHeaderLength(std::span<const uint8_t>(pkt.data(), 20)).has_value());
+    EXPECT_FALSE(parseRtpHeaderLength(std::span<const uint8_t>(pkt).first(10)).has_value());
+    EXPECT_FALSE(parseRtpHeaderLength(std::span<const uint8_t>(pkt).first(20)).has_value());
 
     std::vector<uint8_t> sdes = {0x81, RTCP_SDES_PT, 0x00, 0x01};
     std::vector<uint8_t> bye = {0x81, RTCP_BYE, 0x00, 0x01};

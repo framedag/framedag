@@ -73,14 +73,14 @@ TEST(WebRtcAgentGrpcTest, FullRpcLifecycleAndNotifications) {
             if (notif.name() == "onTransportProgress") {
                 owt::webrtc_agent::TransportProgressData data;
                 if (notif.data().UnpackTo(&data) && data.status().type() == "answer") {
-                    std::lock_guard<std::mutex> lock(mtx);
+                    std::scoped_lock lock(mtx);
                     gotAnswer = true;
                     cv.notify_all();
                 }
             } else if (notif.name() == "onTrackUpdate") {
                 owt::webrtc_agent::TrackUpdateData data;
                 if (notif.data().UnpackTo(&data) && data.type() == "TRACK_ADDED") {
-                    std::lock_guard<std::mutex> lock(mtx);
+                    std::scoped_lock lock(mtx);
                     gotTrackAdded = true;
                     cv.notify_all();
                 }

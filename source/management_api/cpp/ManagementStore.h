@@ -79,17 +79,19 @@ public:
 
     ManagementStore(const ManagementStore&) = delete;
     ManagementStore& operator=(const ManagementStore&) = delete;
+    ManagementStore(ManagementStore&&) = delete;
+    ManagementStore& operator=(ManagementStore&&) = delete;
 
     bool open(const std::string& dbPath);
     void close();
 
     // Admin Users
-    bool hasAnyAdminUser() const;
-    std::optional<AdminUserRecord> ensureAdminUser(const std::string& username,
+    [[nodiscard]] bool hasAnyAdminUser() const;
+    [[nodiscard]] std::optional<AdminUserRecord> ensureAdminUser(const std::string& username,
                                                    const std::string& rawPassword,
                                                    const std::string& role = "admin");
-    std::optional<AdminUserRecord> getAdminByUsername(const std::string& username) const;
-    std::optional<AdminUserRecord> getAdminById(const std::string& id) const;
+    [[nodiscard]] std::optional<AdminUserRecord> getAdminByUsername(const std::string& username) const;
+    [[nodiscard]] std::optional<AdminUserRecord> getAdminById(const std::string& id) const;
 
     // Refresh Sessions (HttpOnly cookie rotation)
     std::optional<RefreshSessionRecord> createRefreshSession(const std::string& userId,
@@ -105,8 +107,8 @@ public:
 
     // Prefixed Scoped API Keys (owt_sk_<id>.<secret>)
     std::optional<ApiKeyRecord> insertApiKey(const ApiKeyRecord& rec);
-    std::optional<ApiKeyRecord> getApiKeyById(const std::string& id) const;
-    std::vector<ApiKeyRecord> listApiKeys() const;
+    [[nodiscard]] std::optional<ApiKeyRecord> getApiKeyById(const std::string& id) const;
+    [[nodiscard]] std::vector<ApiKeyRecord> listApiKeys() const;
     void touchApiKeyLastUsed(const std::string& id);
     bool revokeApiKey(const std::string& id, int64_t nowSec);
     bool deleteApiKey(const std::string& id);
@@ -117,14 +119,14 @@ public:
                         const std::string& action,
                         const std::string& resource,
                         int statusCode);
-    std::vector<AuditLogRecord> listAuditLogs(int limit = 100) const;
+    [[nodiscard]] std::vector<AuditLogRecord> listAuditLogs(int limit = 100) const;
 
     // Rooms CRUD (cluster-wide for authorized principals)
     std::optional<nlohmann::json> createRoom(const std::string& ownerId,
                                              const std::string& name,
                                              const nlohmann::json& options = nlohmann::json::object());
-    std::optional<nlohmann::json> getRoomById(const std::string& roomId) const;
-    std::vector<nlohmann::json> listRooms(int page = 1, int perPage = 50) const;
+    [[nodiscard]] std::optional<nlohmann::json> getRoomById(const std::string& roomId) const;
+    [[nodiscard]] std::vector<nlohmann::json> listRooms(int page = 1, int perPage = 50) const;
     std::optional<nlohmann::json> updateRoom(const std::string& roomId,
                                              const nlohmann::json& updates);
     bool deleteRoom(const std::string& roomId);

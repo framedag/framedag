@@ -24,7 +24,7 @@ std::shared_ptr<I420Buffer> I420BufferManager::getFreeBuffer(uint32_t width, uin
     const int w = static_cast<int>(width);
     const int h = static_cast<int>(height);
 
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     for (auto& buf : m_pool) {
         if (buf.use_count() == 1 && buf->width() == w && buf->height() == h) {
             return buf;
@@ -55,7 +55,7 @@ std::shared_ptr<I420Buffer> I420BufferManager::getFreeBuffer(uint32_t width, uin
 
 size_t I420BufferManager::poolSize() const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     return m_pool.size();
 }
 

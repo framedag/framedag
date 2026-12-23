@@ -46,13 +46,13 @@ public:
         if (pt >= 192 && pt <= 223) {
             return;
         }
-        std::lock_guard<std::mutex> lock(mutex);
+        std::scoped_lock lock(mutex);
         rtpPackets.emplace_back(reinterpret_cast<uint8_t*>(data),
                                 reinterpret_cast<uint8_t*>(data) + len);
     }
 
     std::vector<std::vector<uint8_t>> takeAll() {
-        std::lock_guard<std::mutex> lock(mutex);
+        std::scoped_lock lock(mutex);
         std::vector<std::vector<uint8_t>> out;
         out.swap(rtpPackets);
         return out;
@@ -70,7 +70,7 @@ public:
 class FrameWaiter : public AdapterFrameListener, public AdapterStatsListener {
 public:
     void onAdapterFrame(const Frame& frame) override {
-        std::lock_guard<std::mutex> lock(mutex);
+        std::scoped_lock lock(mutex);
         CapturedFrame cf;
         cf.format = frame.format;
         cf.width = frame.additionalInfo.video.width;
@@ -83,7 +83,7 @@ public:
     }
 
     void onAdapterStats(const AdapterStats& stat) override {
-        std::lock_guard<std::mutex> lock(mutex);
+        std::scoped_lock lock(mutex);
         statsCount++;
         lastStats = stat;
     }
@@ -196,7 +196,7 @@ TEST(RtcAdapterTest, VideoSendReceiveAndDecodeRoundTrip) {
     decoder.addVideoDestination(&decodedSink);
 
     {
-        std::lock_guard<std::mutex> lock(frameWaiter.mutex);
+        std::scoped_lock lock(frameWaiter.mutex);
         ASSERT_FALSE(frameWaiter.frames.empty());
         EXPECT_EQ(frameWaiter.frames.front().format, FRAME_FORMAT_VP8);
         EXPECT_TRUE(frameWaiter.frames.front().isKeyFrame);

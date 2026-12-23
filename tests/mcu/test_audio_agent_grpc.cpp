@@ -121,7 +121,7 @@ TEST(AudioAgentGrpcTest, FullRpcLifecycleTcpMixingAndVad)
             if (notif.name() == "onAudioActiveness") {
                 owt::audio_agent::AudioActivenessData data;
                 if (notif.data().UnpackTo(&data)) {
-                    std::lock_guard<std::mutex> lock(vadMutex);
+                    std::scoped_lock lock(vadMutex);
                     vadStreamId = data.activeaudioid();
                     gotVadNotif.store(true, std::memory_order_release);
                     vadCv.notify_all();
@@ -195,7 +195,7 @@ TEST(AudioAgentGrpcTest, FullRpcLifecycleTcpMixingAndVad)
         void onFrame(const owt_base::Frame& frame) override
         {
             if (frame.format == owt_base::FRAME_FORMAT_OPUS && frame.payload && frame.length > 0) {
-                std::lock_guard<std::mutex> lock(m_mutex);
+                std::scoped_lock lock(m_mutex);
                 if (m_buf.empty()) {
                     m_buf.assign(frame.payload, frame.payload + frame.length);
                     m_cv.notify_all();

@@ -12,7 +12,9 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -27,10 +29,10 @@
 
 namespace owt_video {
 
-std::vector<std::string> supportedVideoDecodeCodecs();
-std::vector<std::string> supportedVideoEncodeCodecs();
-owt_base::FrameFormat parseVideoCodec(const std::string& codec);
-uint32_t parseBitrateKbps(const std::string& bitrateSpec,
+[[nodiscard]] std::vector<std::string> supportedVideoDecodeCodecs();
+[[nodiscard]] std::vector<std::string> supportedVideoEncodeCodecs();
+[[nodiscard]] owt_base::FrameFormat parseVideoCodec(std::string_view codec);
+[[nodiscard]] uint32_t parseBitrateKbps(std::string_view bitrateSpec,
                           uint32_t width,
                           uint32_t height,
                           uint32_t framerate);
@@ -79,11 +81,11 @@ public:
                    DecodedFrameCallback onDecoded);
     ~VideoInputNode() override;
 
-    const std::string& streamId() const { return m_streamId; }
-    const std::string& codec() const { return m_codec; }
+    [[nodiscard]] const std::string& streamId() const noexcept { return m_streamId; }
+    [[nodiscard]] const std::string& codec() const noexcept { return m_codec; }
 
     void setActive(bool active);
-    bool isActive() const { return m_active.load(std::memory_order_acquire); }
+    [[nodiscard]] bool isActive() const noexcept { return m_active.load(std::memory_order_acquire); }
 
     void requestKeyFrameUpstream();
 
@@ -119,8 +121,8 @@ public:
     void onFeedback(const owt_base::FeedbackMsg& msg) override;
 
     void setEncoderStreamId(int32_t id) { m_encoderStreamId.store(id, std::memory_order_release); }
-    int32_t encoderStreamId() const { return m_encoderStreamId.load(std::memory_order_acquire); }
-    owt_base::FFmpegFrameEncoder* encoder() const { return m_encoder.get(); }
+    [[nodiscard]] int32_t encoderStreamId() const noexcept { return m_encoderStreamId.load(std::memory_order_acquire); }
+    [[nodiscard]] owt_base::FFmpegFrameEncoder* encoder() const noexcept { return m_encoder.get(); }
 
 private:
     std::shared_ptr<owt_base::FFmpegFrameEncoder> m_encoder;
@@ -136,8 +138,10 @@ public:
 
     VideoMixerEngine(const VideoMixerEngine&) = delete;
     VideoMixerEngine& operator=(const VideoMixerEngine&) = delete;
+    VideoMixerEngine(VideoMixerEngine&&) = delete;
+    VideoMixerEngine& operator=(VideoMixerEngine&&) = delete;
 
-    bool init(const VideoMixerInitParams& params, LayoutChangeCallback layoutCb = nullptr);
+    [[nodiscard]] bool init(const VideoMixerInitParams& params, LayoutChangeCallback layoutCb = nullptr);
     void deinit();
 
     void start();
@@ -161,7 +165,7 @@ public:
     bool forceKeyFrame(const std::string& streamId);
     owt_base::FrameSource* getOutputSource(const std::string& streamId);
 
-    SoftVideoCompositor* compositor() { return m_compositor.get(); }
+    [[nodiscard]] SoftVideoCompositor* compositor() noexcept { return m_compositor.get(); }
 
 private:
     struct OutputEntry {

@@ -158,7 +158,7 @@ public:
                              owt::conference_agent::CascadesReply* response) override;
 
     bool registerWithCluster(const std::string& roomId, std::string& errorOut);
-    CascadeBridge* cascadeBridge() { return m_cascadeBridge.get(); }
+    [[nodiscard]] CascadeBridge* cascadeBridge() noexcept { return m_cascadeBridge.get(); }
     void registerExternalStreamForCascade(const std::string& streamId,
                                           const std::string& internalIp,
                                           int32_t internalPort,

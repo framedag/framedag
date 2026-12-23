@@ -11,7 +11,7 @@
 
 namespace rtc_adapter {
 
-std::unique_ptr<webrtc::TaskQueueFactory> createStaticTaskQueueFactory();
+[[nodiscard]] std::unique_ptr<webrtc::TaskQueueFactory> createStaticTaskQueueFactory();
 
 } // namespace rtc_adapter
 

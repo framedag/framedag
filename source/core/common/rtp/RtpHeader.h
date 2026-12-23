@@ -6,7 +6,6 @@
 #define RTPHEADER_H_
 
 #include <cstdint>
-#include <cstring>
 #include <netinet/in.h>
 
 class RTPHeader {
@@ -66,10 +65,10 @@ public:
         if (!extension_) {
             return base;
         }
-        uint16_t netExtLen = 0;
         const auto* bytes = reinterpret_cast<const uint8_t*>(this);
-        std::memcpy(&netExtLen, bytes + base + 2, sizeof(netExtLen));
-        return base + 4 + static_cast<int>(ntohs(netExtLen)) * 4;
+        const uint16_t extWords = static_cast<uint16_t>(
+            (static_cast<uint16_t>(bytes[base + 2]) << 8) | bytes[base + 3]);
+        return base + 4 + static_cast<int>(extWords) * 4;
     }
 
 private:

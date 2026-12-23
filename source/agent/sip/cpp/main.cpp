@@ -8,16 +8,20 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include <grpcpp/grpcpp.h>
 
 #include <ClusterWorkerClient.h>
+#include <CliParse.h>
 #include <Metrics.h>
 
 #include "SipGatewayService.h"
 
 namespace {
+
+using namespace std::chrono_literals;
 
 std::atomic<bool> g_stopRequested{false};
 
@@ -54,18 +58,18 @@ int main(int argc, char** argv)
     uint16_t metricsPort = 0;
 
     for (int i = 1; i < argc; ++i) {
-        std::string arg = argv[i];
+        const std::string_view arg = argv[i];
         if (arg == "--help" || arg == "-h") {
             printUsage(argv[0]);
             return 0;
         } else if (arg == "--ip" && i + 1 < argc) {
             cfg.grpcIp = argv[++i];
         } else if ((arg == "--port" || arg == "--grpc-port") && i + 1 < argc) {
-            cfg.grpcPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+            cfg.grpcPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.grpcPort);
         } else if (arg == "--sip-ip" && i + 1 < argc) {
             cfg.sipIp = argv[++i];
         } else if (arg == "--sip-port" && i + 1 < argc) {
-            cfg.sipPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+            cfg.sipPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.sipPort);
         } else if (arg == "--internal-ip" && i + 1 < argc) {
             cfg.internalIp = argv[++i];
         } else if (arg == "--tls-cert" && i + 1 < argc) {
@@ -79,7 +83,7 @@ int main(int argc, char** argv)
         } else if (arg == "--worker-id" && i + 1 < argc) {
             workerId = argv[++i];
         } else if (arg == "--metrics-port" && i + 1 < argc) {
-            metricsPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+            metricsPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
         } else {
             std::cerr << "Unknown option: " << arg << "\n";
             printUsage(argv[0]);
@@ -127,9 +131,9 @@ int main(int argc, char** argv)
     }
 
     std::cout << "owt_sip_gateway listening on " << serverAddress
-              << " (SIP UDP " << cfg.sipIp << ":" << service.sipListeningPort() << ")" << std::endl;
+              << " (SIP UDP " << cfg.sipIp << ":" << service.sipListeningPort() << ")" << '\n';
     while (!g_stopRequested.load(std::memory_order_acquire)) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::this_thread::sleep_for(100ms);
     }
 
     if (workerClient) workerClient->stop();

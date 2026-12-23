@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <shared_mutex>
 #include <string>
 #include <vector>

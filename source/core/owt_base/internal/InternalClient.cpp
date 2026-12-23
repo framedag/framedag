@@ -4,6 +4,7 @@
 
 #include "InternalClient.h"
 
+#include <array>
 #include <cstring>
 
 namespace owt_base {
@@ -51,7 +52,7 @@ InternalClient::~InternalClient()
 {
     m_ready.store(false, std::memory_order_release);
     {
-        std::lock_guard<std::mutex> lock(m_listenerMutex);
+        std::scoped_lock lock(m_listenerMutex);
         m_listener = nullptr;
     }
     if (m_client) {
@@ -75,10 +76,10 @@ void InternalClient::onFeedback(const FeedbackMsg& msg)
     if (!m_client) {
         return;
     }
-    uint8_t sendBuffer[1 + sizeof(FeedbackMsg)];
+    std::array<uint8_t, 1 + sizeof(FeedbackMsg)> sendBuffer{};
     sendBuffer[0] = TDT_FEEDBACK_MSG;
-    std::memcpy(sendBuffer + 1, &msg, sizeof(FeedbackMsg));
-    m_client->sendData(sendBuffer, static_cast<uint32_t>(sizeof(sendBuffer)));
+    std::memcpy(sendBuffer.data() + 1, &msg, sizeof(FeedbackMsg));
+    m_client->sendData(sendBuffer);
 }
 
 void InternalClient::onConnected()
@@ -97,7 +98,7 @@ void InternalClient::onConnected()
 
     Listener* listener = nullptr;
     {
-        std::lock_guard<std::mutex> lock(m_listenerMutex);
+        std::scoped_lock lock(m_listenerMutex);
         listener = m_listener;
     }
     if (listener) {
@@ -105,37 +106,37 @@ void InternalClient::onConnected()
     }
 }
 
-void InternalClient::onData(uint8_t* buf, uint32_t len)
+void InternalClient::onData(std::span<const uint8_t> bytes)
 {
-    if (!buf || len <= 1) {
+    if (bytes.size() <= 1) {
         return;
     }
-    switch (buf[0]) {
+    switch (bytes[0]) {
         case TDT_MEDIA_FRAME: {
-            if (len < 1 + sizeof(Frame)) {
+            if (bytes.size() < 1 + sizeof(Frame)) {
                 return;
             }
             Frame frame{};
-            std::memcpy(&frame, buf + 1, sizeof(Frame));
-            const uint32_t payloadLen = len - static_cast<uint32_t>(1 + sizeof(Frame));
-            if (frame.length > payloadLen) {
+            std::memcpy(&frame, bytes.data() + 1, sizeof(Frame));
+            const auto payload = bytes.subspan(1 + sizeof(Frame));
+            if (frame.length > payload.size()) {
                 return;
             }
-            frame.payload = payloadLen > 0 ? (buf + 1 + sizeof(Frame)) : nullptr;
+            frame.payload = payload.empty() ? nullptr : const_cast<uint8_t*>(payload.data());
             deliverFrame(frame);
             break;
         }
         case TDT_MEDIA_METADATA: {
-            if (len < 1 + sizeof(MetaData)) {
+            if (bytes.size() < 1 + sizeof(MetaData)) {
                 return;
             }
             MetaData metadata{};
-            std::memcpy(&metadata, buf + 1, sizeof(MetaData));
-            const uint32_t payloadLen = len - static_cast<uint32_t>(1 + sizeof(MetaData));
-            if (metadata.length > payloadLen) {
+            std::memcpy(&metadata, bytes.data() + 1, sizeof(MetaData));
+            const auto payload = bytes.subspan(1 + sizeof(MetaData));
+            if (metadata.length > payload.size()) {
                 return;
             }
-            metadata.payload = payloadLen > 0 ? (buf + 1 + sizeof(MetaData)) : nullptr;
+            metadata.payload = payload.empty() ? nullptr : const_cast<uint8_t*>(payload.data());
             deliverMetaData(metadata);
             break;
         }
@@ -149,7 +150,7 @@ void InternalClient::onDisconnected()
     m_ready.store(false, std::memory_order_release);
     Listener* listener = nullptr;
     {
-        std::lock_guard<std::mutex> lock(m_listenerMutex);
+        std::scoped_lock lock(m_listenerMutex);
         listener = m_listener;
     }
     if (listener) {

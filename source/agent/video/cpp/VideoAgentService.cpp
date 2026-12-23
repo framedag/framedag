@@ -48,9 +48,9 @@ void VideoAgentService::shutdown()
         return;
     }
     {
-        std::lock_guard<std::mutex> lock(m_notifyMutex);
+        std::scoped_lock lock(m_notifyMutex);
         for (auto& q : m_listeners) {
-            std::lock_guard<std::mutex> qlock(q->mutex);
+            std::scoped_lock qlock(q->mutex);
             q->closed = true;
             q->cv.notify_all();
         }
@@ -60,7 +60,7 @@ void VideoAgentService::shutdown()
     std::unordered_map<std::string, LinkState> links;
     std::vector<std::string> outputIds;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         links.swap(m_links);
         outputIds.swap(m_outputIds);
         m_subscriptions.clear();
@@ -104,9 +104,9 @@ void VideoAgentService::detachLink(LinkState& link)
 
 void VideoAgentService::broadcastNotification(const owt::ProgressNotification& notification)
 {
-    std::lock_guard<std::mutex> lock(m_notifyMutex);
+    std::scoped_lock lock(m_notifyMutex);
     for (auto& q : m_listeners) {
-        std::lock_guard<std::mutex> qlock(q->mutex);
+        std::scoped_lock qlock(q->mutex);
         if (!q->closed) {
             q->items.push(notification);
             q->cv.notify_one();
@@ -194,9 +194,10 @@ grpc::Status VideoAgentService::Init(grpc::ServerContext* /*context*/,
         }
     }
 
-    m_mixer->init(params, [this](const owt::video_agent::VideoLayoutChangeData& data) {
-        emitLayoutChange(data);
-    });
+    [[maybe_unused]] const bool initialized =
+        m_mixer->init(params, [this](const owt::video_agent::VideoLayoutChangeData& data) {
+            emitLayoutChange(data);
+        });
 
     auto* codecs = response->mutable_codecs();
     for (const auto& c : supportedVideoDecodeCodecs()) {
@@ -215,7 +216,7 @@ grpc::Status VideoAgentService::Deinit(grpc::ServerContext* /*context*/,
     std::unordered_map<std::string, LinkState> links;
     std::vector<std::string> outputIds;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         links.swap(m_links);
         outputIds.swap(m_outputIds);
         m_subscriptions.clear();
@@ -261,7 +262,7 @@ void VideoAgentService::removeInputInternal(const std::string& id)
 {
     LinkState link;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_links.find(id);
         if (it != m_links.end()) {
             link = std::move(it->second);
@@ -332,7 +333,7 @@ grpc::Status VideoAgentService::Generate(grpc::ServerContext* /*context*/,
         m_internalServer->addSource(out->streamId, src);
     }
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_outputIds.push_back(out->streamId);
     }
 
@@ -354,9 +355,8 @@ void VideoAgentService::removeOutputInternal(const std::string& id)
         m_internalServer->removeSource(id);
     }
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        m_outputIds.erase(std::remove(m_outputIds.begin(), m_outputIds.end(), id),
-                          m_outputIds.end());
+        std::scoped_lock lock(m_mutex);
+        std::erase(m_outputIds, id);
     }
     m_mixer->degenerateOutput(id);
 }
@@ -442,7 +442,7 @@ grpc::Status VideoAgentService::ListenToNotifications(
 {
     auto q = std::make_shared<NotificationQueue>();
     {
-        std::lock_guard<std::mutex> lock(m_notifyMutex);
+        std::scoped_lock lock(m_notifyMutex);
         if (m_shuttingDown.load(std::memory_order_acquire)) {
             return grpc::Status::OK;
         }
@@ -472,9 +472,8 @@ grpc::Status VideoAgentService::ListenToNotifications(
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_notifyMutex);
-        m_listeners.erase(std::remove(m_listeners.begin(), m_listeners.end(), q),
-                          m_listeners.end());
+        std::scoped_lock lock(m_notifyMutex);
+        std::erase(m_listeners, q);
     }
     return grpc::Status::OK;
 }
@@ -521,7 +520,7 @@ grpc::Status VideoAgentService::Subscribe(grpc::ServerContext* /*context*/,
         fromId = request->media().video().from();
     }
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_subscriptions[subId] = fromId;
     }
     response->set_id(subId);
@@ -533,7 +532,7 @@ grpc::Status VideoAgentService::Unsubscribe(grpc::ServerContext* /*context*/,
                                             owt::SimpleReply* response)
 {
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_subscriptions.erase(request->id());
     }
     response->set_message("ok");
@@ -579,7 +578,7 @@ grpc::Status VideoAgentService::Linkup(grpc::ServerContext* /*context*/,
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_links.find(inputId);
         if (it != m_links.end()) {
             oldLink = std::move(it->second);
@@ -600,7 +599,7 @@ grpc::Status VideoAgentService::Cutoff(grpc::ServerContext* /*context*/,
 {
     LinkState link;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_links.find(request->id());
         if (it != m_links.end()) {
             link = std::move(it->second);

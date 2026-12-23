@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <array>
 #include <memory>
 #include <string>
 
@@ -59,9 +60,9 @@ using SwsContextPtr = std::unique_ptr<SwsContext, SwsContextDeleter>;
 
 [[nodiscard]] inline std::string ffmpegErrorString(int errNum)
 {
-    char errBuf[AV_ERROR_MAX_STRING_SIZE]{};
-    av_strerror(errNum, errBuf, sizeof(errBuf));
-    return std::string(errBuf);
+    std::array<char, AV_ERROR_MAX_STRING_SIZE> errBuf{};
+    av_strerror(errNum, errBuf.data(), errBuf.size());
+    return std::string(errBuf.data());
 }
 
 } // namespace owt_base

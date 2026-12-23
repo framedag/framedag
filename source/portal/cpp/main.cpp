@@ -8,12 +8,17 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <thread>
+
+#include <CliParse.h>
 
 #include "PortalConfig.h"
 #include "PortalServer.h"
 
 namespace {
+
+using namespace std::chrono_literals;
 
 std::atomic<bool> g_stopRequested{false};
 
@@ -50,7 +55,7 @@ int main(int argc, char** argv)
     }
 
     for (int i = 1; i < argc; ++i) {
-        std::string arg = argv[i];
+        const std::string_view arg = argv[i];
         if (arg == "--help" || arg == "-h") {
             printUsage(argv[0]);
             return 0;
@@ -59,7 +64,7 @@ int main(int argc, char** argv)
         } else if (arg == "--ip" && i + 1 < argc) {
             cfg.wsIp = argv[++i];
         } else if (arg == "--port" && i + 1 < argc) {
-            cfg.wsPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+            cfg.wsPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.wsPort);
         } else if (arg == "--cluster" && i + 1 < argc) {
             cfg.clusterManagerAddress = argv[++i];
         } else if (arg == "--conference" && i + 1 < argc) {
@@ -97,9 +102,9 @@ int main(int argc, char** argv)
 
     std::cout << "owt_portal listening on "
               << (server.isTlsEnabled() ? "wss://" : "ws://")
-              << cfg.wsIp << ":" << server.listeningPort() << std::endl;
+              << cfg.wsIp << ":" << server.listeningPort() << '\n';
     while (!g_stopRequested.load(std::memory_order_acquire)) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::this_thread::sleep_for(100ms);
     }
 
     server.stop();

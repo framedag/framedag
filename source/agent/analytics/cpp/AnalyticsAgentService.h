@@ -40,6 +40,11 @@ public:
     explicit AnalyticsAgentService(AnalyticsAgentConfig config = {});
     ~AnalyticsAgentService() override;
 
+    AnalyticsAgentService(const AnalyticsAgentService&) = delete;
+    AnalyticsAgentService& operator=(const AnalyticsAgentService&) = delete;
+    AnalyticsAgentService(AnalyticsAgentService&&) = delete;
+    AnalyticsAgentService& operator=(AnalyticsAgentService&&) = delete;
+
     void shutdown();
 
     grpc::Status StartAnalysis(

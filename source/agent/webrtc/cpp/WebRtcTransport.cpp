@@ -6,7 +6,8 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstring>
+#include <span>
+#include <string_view>
 #include <vector>
 
 #include <SsrcGenerator.h>
@@ -24,6 +25,14 @@ uint32_t readU32Be(const uint8_t* p)
            (static_cast<uint32_t>(p[1]) << 16) |
            (static_cast<uint32_t>(p[2]) << 8) |
            static_cast<uint32_t>(p[3]);
+}
+
+template <size_t N>
+void copyCString(char (&dst)[N], std::string_view src) noexcept
+{
+    const size_t count = std::min(src.size(), N - 1);
+    std::copy_n(src.data(), count, dst);
+    dst[count] = '\0';
 }
 
 bool isRtcpPacketBytes(const uint8_t* data, size_t len)
@@ -197,7 +206,7 @@ public:
 
     ~InboundVideoTrack() override
     {
-        std::lock_guard<std::mutex> lock(m_layerMutex);
+        std::scoped_lock lock(m_layerMutex);
         for (auto& [ssrc, layer] : m_layers) {
             (void)ssrc;
             if (m_adapter && layer.receiver) {
@@ -214,7 +223,7 @@ public:
     {
         uint32_t targetSsrc = 0;
         {
-            std::lock_guard<std::mutex> lock(m_layerMutex);
+            std::scoped_lock lock(m_layerMutex);
             m_preferredRid = rid;
             for (const auto& [ssrc, layer] : m_layers) {
                 if (layer.rid == rid) {
@@ -231,7 +240,7 @@ public:
 
     void setPreferredLayers(int spatialId, int temporalId)
     {
-        std::lock_guard<std::mutex> lock(m_layerMutex);
+        std::scoped_lock lock(m_layerMutex);
         m_preferredSpatialId = spatialId;
         m_preferredTemporalId = temporalId;
         for (auto& [ssrc, layer] : m_layers) {
@@ -244,7 +253,7 @@ public:
 
     uint32_t activeSsrc() const
     {
-        std::lock_guard<std::mutex> lock(m_layerMutex);
+        std::scoped_lock lock(m_layerMutex);
         return m_activeSsrc;
     }
 
@@ -270,7 +279,7 @@ public:
             msg.cmd == owt_base::REQUEST_KEY_FRAME) {
             uint32_t targetSsrc = 0;
             {
-                std::lock_guard<std::mutex> lock(m_layerMutex);
+                std::scoped_lock lock(m_layerMutex);
                 targetSsrc = m_activeSsrc;
                 if (targetSsrc != 0) {
                     auto it = m_layers.find(targetSsrc);
@@ -311,7 +320,8 @@ public:
     void onAdapterData(char* data, int len) override
     {
         if (m_parent && data && len > 0) {
-            m_parent->sendRawRtcp(reinterpret_cast<const uint8_t*>(data), static_cast<size_t>(len));
+            m_parent->sendRawRtcp(std::span<const uint8_t>(
+                reinterpret_cast<const uint8_t*>(data), static_cast<size_t>(len)));
         }
     }
 
@@ -339,7 +349,7 @@ private:
 
     bool shouldForwardSsrc(uint32_t ssrc) const
     {
-        std::lock_guard<std::mutex> lock(m_layerMutex);
+        std::scoped_lock lock(m_layerMutex);
         return m_activeSsrc == 0 || m_activeSsrc == ssrc;
     }
 
@@ -348,7 +358,7 @@ private:
         if (!m_adapter || ssrc == 0) {
             return nullptr;
         }
-        std::lock_guard<std::mutex> lock(m_layerMutex);
+        std::scoped_lock lock(m_layerMutex);
         auto it = m_layers.find(ssrc);
         if (it != m_layers.end()) {
             if (!rid.empty() && it->second.rid.empty()) {
@@ -394,7 +404,7 @@ private:
         }
         uint8_t pli[12];
         buildRtcpPli(pli, 1u, mediaSsrc);
-        m_parent->sendRawRtcp(pli, sizeof(pli));
+        m_parent->sendRawRtcp(pli);
     }
 
     WebRtcTransport* m_parent;
@@ -476,7 +486,7 @@ public:
         rtc_adapter::RtcAdapter::Config cfg{};
         cfg.transport_cc = transportCcExtId;
         cfg.mid_ext = midExtId;
-        std::strncpy(cfg.mid, mid.c_str(), sizeof(cfg.mid) - 1);
+        copyCString(cfg.mid, mid);
         cfg.bandwidth_estimation = false;
         cfg.rtp_listener = this;
         cfg.feedback_listener = this;
@@ -515,11 +525,11 @@ public:
             return;
         }
         auto* bytes = reinterpret_cast<const uint8_t*>(data);
-        const size_t sz = static_cast<size_t>(len);
-        if (isRtcpPacketBytes(bytes, sz)) {
-            m_parent->sendRawRtcp(bytes, sz);
+        const std::span<const uint8_t> span(bytes, static_cast<size_t>(len));
+        if (isRtcpPacketBytes(bytes, span.size())) {
+            m_parent->sendRawRtcp(span);
         } else {
-            m_parent->sendRawRtp(bytes, sz, m_internalPt, m_negotiatedPt);
+            m_parent->sendRawRtp(span, m_internalPt, m_negotiatedPt);
         }
     }
 
@@ -553,7 +563,7 @@ public:
     {
         rtc_adapter::RtcAdapter::Config cfg{};
         cfg.mid_ext = midExtId;
-        std::strncpy(cfg.mid, mid.c_str(), sizeof(cfg.mid) - 1);
+        copyCString(cfg.mid, mid);
         cfg.rtp_listener = this;
         m_sender = m_adapter->createAudioSender(cfg);
     }
@@ -590,11 +600,11 @@ public:
             return;
         }
         auto* bytes = reinterpret_cast<const uint8_t*>(data);
-        const size_t sz = static_cast<size_t>(len);
-        if (isRtcpPacketBytes(bytes, sz)) {
-            m_parent->sendRawRtcp(bytes, sz);
+        const std::span<const uint8_t> span(bytes, static_cast<size_t>(len));
+        if (isRtcpPacketBytes(bytes, span.size())) {
+            m_parent->sendRawRtcp(span);
         } else {
-            m_parent->sendRawRtp(bytes, sz, m_internalPt, m_negotiatedPt);
+            m_parent->sendRawRtp(span, m_internalPt, m_negotiatedPt);
         }
     }
 
@@ -647,9 +657,9 @@ WebRtcTransport::WebRtcTransport(Config config, Callbacks callbacks)
     , m_rtcAdapter(rtc_adapter::RtcAdapterFactory::CreateUnique())
 {
     DtlsSrtpTransport::Callbacks dtlsCbs;
-    dtlsCbs.sendPacket = [this](const uint8_t* data, size_t len) {
+    dtlsCbs.sendPacket = [this](std::span<const uint8_t> data) {
         if (m_ice) {
-            m_ice->sendPacket(data, len);
+            m_ice->sendPacket(data);
         }
     };
     dtlsCbs.onReady = [this]() {
@@ -662,11 +672,11 @@ WebRtcTransport::WebRtcTransport(Config config, Callbacks callbacks)
             m_callbacks.onTransportFailed(reason);
         }
     };
-    dtlsCbs.onRtp = [this](const uint8_t* data, size_t len) {
-        onDecryptedRtp(data, len);
+    dtlsCbs.onRtp = [this](std::span<const uint8_t> data) {
+        onDecryptedRtp(data);
     };
-    dtlsCbs.onRtcp = [this](const uint8_t* data, size_t len) {
-        onDecryptedRtcp(data, len);
+    dtlsCbs.onRtcp = [this](std::span<const uint8_t> data) {
+        onDecryptedRtcp(data);
     };
 
     m_dtls = std::make_unique<DtlsSrtpTransport>(DtlsSrtpTransport::Role::Server, m_cert, std::move(dtlsCbs));
@@ -704,9 +714,9 @@ bool WebRtcTransport::ensureIceStarted(bool controlling)
     iceCbs.onStateChanged = [this](IceState state) {
         onIceStateChanged(state);
     };
-    iceCbs.onDataReceived = [this](const uint8_t* data, size_t len) {
+    iceCbs.onDataReceived = [this](std::span<const uint8_t> data) {
         if (m_dtls) {
-            m_dtls->onIncomingPacket(data, len);
+            m_dtls->onIncomingPacket(data);
         }
     };
 
@@ -719,7 +729,7 @@ void WebRtcTransport::onIceStateChanged(IceState state)
     bool shouldStartDtls = false;
     bool failed = false;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (m_closed) {
             return;
         }
@@ -744,7 +754,7 @@ void WebRtcTransport::maybeStartDtls()
 {
     bool shouldStart = false;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (!m_closed && m_iceConnected && m_remoteDescSet && !m_dtlsStarted) {
             m_dtlsStarted = true;
             shouldStart = true;
@@ -765,7 +775,7 @@ std::string WebRtcTransport::createOffer(const std::vector<LocalTrackOffer>& tra
     std::vector<TrackInfo> addedInfos;
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         for (size_t i = 0; i < prepared.size(); ++i) {
             auto& t = prepared[i];
             if (t.mid.empty()) {
@@ -814,7 +824,7 @@ std::string WebRtcTransport::createOffer(const std::vector<LocalTrackOffer>& tra
 
     auto generated = SdpEngine::generateOffer(params);
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         for (const auto& nt : generated.tracks) {
             TrackInfo info;
             info.trackId = nt.mid;
@@ -868,7 +878,7 @@ bool WebRtcTransport::processSignalingAnswer(const std::string& answerSdp)
 
     std::vector<TrackInfo> addedInbound;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         for (const auto& rm : parsed->media) {
             if (rm.direction == MediaDirection::SendOnly || rm.direction == MediaDirection::SendRecv) {
                 if (rm.codecs.empty()) {
@@ -890,7 +900,7 @@ bool WebRtcTransport::processSignalingAnswer(const std::string& answerSdp)
                         ridExtId = ext.id;
                     }
                 }
-                if (rm.kind == MediaKind::Video && !m_inboundVideo.count(tid)) {
+                if (rm.kind == MediaKind::Video && !m_inboundVideo.contains(tid)) {
                     auto in = std::make_unique<InboundVideoTrack>(
                         this, tid, m_rtcAdapter.get(), remoteSsrc, codec.payloadType,
                         format, tccExtId, ridExtId, rm.rids);
@@ -899,7 +909,7 @@ bool WebRtcTransport::processSignalingAnswer(const std::string& answerSdp)
                     }
                     m_videoByPt[codec.payloadType] = in.get();
                     m_inboundVideo.emplace(tid, std::move(in));
-                } else if (rm.kind == MediaKind::Audio && !m_inboundAudio.count(tid)) {
+                } else if (rm.kind == MediaKind::Audio && !m_inboundAudio.contains(tid)) {
                     auto in = std::make_unique<InboundAudioTrack>(format, codec.payloadType);
                     if (remoteSsrc != 0) {
                         m_audioBySsrc[remoteSsrc] = in.get();
@@ -992,7 +1002,7 @@ bool WebRtcTransport::processSignalingOffer(const std::string& offerSdp, std::st
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         for (auto& [mid, track] : newOutVideo) {
             m_outboundVideo.emplace(mid, std::move(track));
         }
@@ -1004,7 +1014,7 @@ bool WebRtcTransport::processSignalingOffer(const std::string& offerSdp, std::st
     registerTracks(negotiated.tracks, "offer");
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_remoteDescSet = true;
     }
 
@@ -1033,7 +1043,7 @@ void WebRtcTransport::registerTracks(const std::vector<NegotiatedTrack>& tracks,
 {
     std::vector<TrackInfo> added;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         for (const auto& nt : tracks) {
             if (nt.localDirection == MediaDirection::Inactive) {
                 continue;
@@ -1055,7 +1065,7 @@ void WebRtcTransport::registerTracks(const std::vector<NegotiatedTrack>& tracks,
 
             if (nt.localDirection == MediaDirection::RecvOnly ||
                 nt.localDirection == MediaDirection::SendRecv) {
-                if (nt.kind == MediaKind::Video && !m_inboundVideo.count(info.trackId)) {
+                if (nt.kind == MediaKind::Video && !m_inboundVideo.contains(info.trackId)) {
                     auto in = std::make_unique<InboundVideoTrack>(
                         this, info.trackId, m_rtcAdapter.get(), nt.remoteSsrc,
                         nt.negotiatedPayloadType, format, nt.transportCcExtId,
@@ -1067,7 +1077,7 @@ void WebRtcTransport::registerTracks(const std::vector<NegotiatedTrack>& tracks,
                         m_videoByPt[nt.negotiatedPayloadType] = in.get();
                     }
                     m_inboundVideo.emplace(info.trackId, std::move(in));
-                } else if (nt.kind == MediaKind::Audio && !m_inboundAudio.count(info.trackId)) {
+                } else if (nt.kind == MediaKind::Audio && !m_inboundAudio.contains(info.trackId)) {
                     auto in = std::make_unique<InboundAudioTrack>(format, nt.negotiatedPayloadType);
                     if (nt.remoteSsrc != 0) {
                         m_audioBySsrc[nt.remoteSsrc] = in.get();
@@ -1099,17 +1109,19 @@ bool WebRtcTransport::addRemoteCandidate(const std::string& candidateLine)
     return m_ice->addRemoteCandidate(candidateLine);
 }
 
-void WebRtcTransport::onDecryptedRtp(const uint8_t* data, size_t len)
+void WebRtcTransport::onDecryptedRtp(std::span<const uint8_t> data)
 {
-    if (!data || len < 12) {
+    if (data.size() < 12) {
         return;
     }
-    const uint32_t ssrc = readU32Be(data + 8);
-    const int pt = data[1] & 0x7F;
+    const uint8_t* raw = data.data();
+    const size_t len = data.size();
+    const uint32_t ssrc = readU32Be(raw + 8);
+    const int pt = raw[1] & 0x7F;
     InboundVideoTrack* vTrack = nullptr;
     InboundAudioTrack* aTrack = nullptr;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (auto it = m_videoBySsrc.find(ssrc); it != m_videoBySsrc.end()) {
             vTrack = it->second;
         } else if (auto ait = m_audioBySsrc.find(ssrc); ait != m_audioBySsrc.end()) {
@@ -1124,52 +1136,54 @@ void WebRtcTransport::onDecryptedRtp(const uint8_t* data, size_t len)
         }
     }
     if (vTrack) {
-        vTrack->onRtp(data, len);
+        vTrack->onRtp(raw, len);
     } else if (aTrack) {
-        aTrack->onRtp(data, len);
+        aTrack->onRtp(raw, len);
     }
 }
 
-void WebRtcTransport::onDecryptedRtcp(const uint8_t* data, size_t len)
+void WebRtcTransport::onDecryptedRtcp(std::span<const uint8_t> data)
 {
-    if (!data || len < 8) {
+    if (data.size() < 8) {
         return;
     }
-    std::lock_guard<std::mutex> lock(m_mutex);
+    const uint8_t* raw = data.data();
+    const size_t len = data.size();
+    std::scoped_lock lock(m_mutex);
     for (auto& [mid, track] : m_outboundVideo) {
         (void)mid;
-        track->onRtcp(data, len);
+        track->onRtcp(raw, len);
     }
     for (auto& [mid, track] : m_outboundAudio) {
         (void)mid;
-        track->onRtcp(data, len);
+        track->onRtcp(raw, len);
     }
 }
 
-void WebRtcTransport::sendRawRtp(const uint8_t* data, size_t len, int internalPt, int negotiatedPt)
+void WebRtcTransport::sendRawRtp(std::span<const uint8_t> data, int internalPt, int negotiatedPt)
 {
-    if (!m_dtls || !data || len == 0) {
+    if (!m_dtls || data.empty()) {
         return;
     }
     if (internalPt >= 0 && negotiatedPt >= 0 && internalPt != negotiatedPt) {
-        std::vector<uint8_t> buf(data, data + len);
+        std::vector<uint8_t> buf(data.begin(), data.end());
         remapRtpPayloadType(buf.data(), buf.size(), internalPt, negotiatedPt);
-        m_dtls->protectAndSendRtp(buf.data(), buf.size());
+        m_dtls->protectAndSendRtp(buf);
     } else {
-        m_dtls->protectAndSendRtp(data, len);
+        m_dtls->protectAndSendRtp(data);
     }
 }
 
-void WebRtcTransport::sendRawRtcp(const uint8_t* data, size_t len)
+void WebRtcTransport::sendRawRtcp(std::span<const uint8_t> data)
 {
-    if (m_dtls && data && len > 0) {
-        m_dtls->protectAndSendRtcp(data, len);
+    if (m_dtls && !data.empty()) {
+        m_dtls->protectAndSendRtcp(data);
     }
 }
 
 owt_base::FrameSource* WebRtcTransport::getInboundTrackSource(const std::string& trackId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (auto it = m_inboundVideo.find(trackId); it != m_inboundVideo.end()) {
         return it->second.get();
     }
@@ -1181,7 +1195,7 @@ owt_base::FrameSource* WebRtcTransport::getInboundTrackSource(const std::string&
 
 owt_base::FrameDestination* WebRtcTransport::getOutboundTrackDest(const std::string& trackId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (auto it = m_outboundVideo.find(trackId); it != m_outboundVideo.end()) {
         return it->second.get();
     }
@@ -1193,7 +1207,7 @@ owt_base::FrameDestination* WebRtcTransport::getOutboundTrackDest(const std::str
 
 bool WebRtcTransport::setTrackEnabled(const std::string& trackId, bool enabled)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (auto it = m_inboundVideo.find(trackId); it != m_inboundVideo.end()) {
         it->second->setEnabled(enabled);
         return true;
@@ -1215,7 +1229,7 @@ bool WebRtcTransport::setTrackEnabled(const std::string& trackId, bool enabled)
 
 bool WebRtcTransport::setPreferredSimulcastRid(const std::string& trackId, const std::string& rid)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (auto it = m_inboundVideo.find(trackId); it != m_inboundVideo.end()) {
         it->second->setPreferredRid(rid);
         return true;
@@ -1225,7 +1239,7 @@ bool WebRtcTransport::setPreferredSimulcastRid(const std::string& trackId, const
 
 bool WebRtcTransport::setPreferredSvcLayers(const std::string& trackId, int spatialId, int temporalId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (auto it = m_inboundVideo.find(trackId); it != m_inboundVideo.end()) {
         it->second->setPreferredLayers(spatialId, temporalId);
         return true;
@@ -1235,7 +1249,7 @@ bool WebRtcTransport::setPreferredSvcLayers(const std::string& trackId, int spat
 
 std::vector<TrackInfo> WebRtcTransport::getTracks() const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     std::vector<TrackInfo> out;
     out.reserve(m_trackInfos.size());
     for (const auto& [id, info] : m_trackInfos) {
@@ -1248,7 +1262,7 @@ std::vector<TrackInfo> WebRtcTransport::getTracks() const
 void WebRtcTransport::close()
 {
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (m_closed) {
             return;
         }
@@ -1262,7 +1276,7 @@ void WebRtcTransport::close()
         m_dtls->close();
     }
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_videoBySsrc.clear();
         m_audioBySsrc.clear();
         m_videoByPt.clear();

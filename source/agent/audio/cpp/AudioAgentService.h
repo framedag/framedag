@@ -94,7 +94,7 @@ public:
     void onConnected(const std::string& id) override;
     void onDisconnected(const std::string& id) override;
 
-    AudioMixerEngine* mixer() { return m_mixer.get(); }
+    [[nodiscard]] AudioMixerEngine* mixer() noexcept { return m_mixer.get(); }
 
 private:
     struct NotificationQueue {

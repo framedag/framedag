@@ -132,14 +132,14 @@ void TransportServer::startAccept()
                     auto session = std::make_shared<TransportSession>(
                         id, m_service, sslSocket, this);
                     {
-                        std::lock_guard<std::mutex> lock(m_sessionMutex);
+                        std::scoped_lock lock(m_sessionMutex);
                         if (m_isClosed.load(std::memory_order_acquire)) {
                             return;
                         }
                         m_sessions.emplace(id, session);
                     }
                     {
-                        std::lock_guard<std::mutex> lock(m_listenerMutex);
+                        std::scoped_lock lock(m_listenerMutex);
                         if (m_listener) {
                             m_listener->onSessionAdded(static_cast<int>(id));
                         }
@@ -153,14 +153,14 @@ void TransportServer::startAccept()
         const uint32_t id = m_nextSessionId.fetch_add(1, std::memory_order_relaxed);
         auto session = std::make_shared<TransportSession>(id, m_service, std::move(*socket), this);
         {
-            std::lock_guard<std::mutex> lock(m_sessionMutex);
+            std::scoped_lock lock(m_sessionMutex);
             if (m_isClosed.load(std::memory_order_acquire)) {
                 return;
             }
             m_sessions.emplace(id, session);
         }
         {
-            std::lock_guard<std::mutex> lock(m_listenerMutex);
+            std::scoped_lock lock(m_listenerMutex);
             if (m_listener) {
                 m_listener->onSessionAdded(static_cast<int>(id));
             }
@@ -170,18 +170,18 @@ void TransportServer::startAccept()
     });
 }
 
-void TransportServer::sendSessionData(int id, const uint8_t* data, uint32_t len)
+void TransportServer::sendSessionData(int id, std::span<const uint8_t> data)
 {
     std::shared_ptr<TransportSession> session;
     {
-        std::lock_guard<std::mutex> lock(m_sessionMutex);
+        std::scoped_lock lock(m_sessionMutex);
         auto it = m_sessions.find(static_cast<uint32_t>(id));
         if (it != m_sessions.end()) {
             session = it->second;
         }
     }
     if (session) {
-        session->sendData(TransportData(data, len));
+        session->sendData(TransportData(data));
     }
 }
 
@@ -189,7 +189,7 @@ void TransportServer::closeSession(int id)
 {
     std::shared_ptr<TransportSession> session;
     {
-        std::lock_guard<std::mutex> lock(m_sessionMutex);
+        std::scoped_lock lock(m_sessionMutex);
         auto it = m_sessions.find(static_cast<uint32_t>(id));
         if (it != m_sessions.end()) {
             session = it->second;
@@ -209,7 +209,7 @@ void TransportServer::close()
     }
     m_alive->store(false, std::memory_order_release);
     {
-        std::lock_guard<std::mutex> lock(m_listenerMutex);
+        std::scoped_lock lock(m_listenerMutex);
         m_listener = nullptr;
     }
     if (m_service) {
@@ -223,7 +223,7 @@ void TransportServer::close()
     }
     std::unordered_map<uint32_t, std::shared_ptr<TransportSession>> sessions;
     {
-        std::lock_guard<std::mutex> lock(m_sessionMutex);
+        std::scoped_lock lock(m_sessionMutex);
         sessions.swap(m_sessions);
     }
     for (auto& [id, session] : sessions) {
@@ -237,22 +237,22 @@ void TransportServer::onData(uint32_t id, TransportData data)
     if (!m_alive->load(std::memory_order_acquire)) {
         return;
     }
-    std::lock_guard<std::mutex> lock(m_listenerMutex);
+    std::scoped_lock lock(m_listenerMutex);
     if (m_listener) {
-        m_listener->onSessionData(static_cast<int>(id), data.buffer.get(), data.length);
+        m_listener->onSessionData(static_cast<int>(id), data.buffer);
     }
 }
 
 void TransportServer::onClose(uint32_t id)
 {
     {
-        std::lock_guard<std::mutex> lock(m_sessionMutex);
+        std::scoped_lock lock(m_sessionMutex);
         m_sessions.erase(id);
     }
     if (!m_alive->load(std::memory_order_acquire)) {
         return;
     }
-    std::lock_guard<std::mutex> lock(m_listenerMutex);
+    std::scoped_lock lock(m_listenerMutex);
     if (m_listener) {
         m_listener->onSessionRemoved(static_cast<int>(id));
     }

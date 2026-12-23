@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <chrono>
 
+using namespace std::chrono_literals;
+
 namespace owt_cluster {
 
 DEFINE_LOGGER(ClusterWorkerClient, "owt.ClusterWorkerClient");
@@ -66,7 +68,7 @@ bool ClusterWorkerClient::sendJoin(std::string* errorOut)
         return false;
     }
     grpc::ClientContext ctx;
-    ctx.set_deadline(std::chrono::system_clock::now() + std::chrono::seconds(2));
+    ctx.set_deadline(std::chrono::system_clock::now() + 2s);
     owt::cluster_manager::JoinInfo req;
     req.set_id(m_config.workerId);
     req.set_purpose(m_config.purpose);
@@ -94,7 +96,7 @@ bool ClusterWorkerClient::sendKeepAlive()
         return false;
     }
     grpc::ClientContext ctx;
-    ctx.set_deadline(std::chrono::system_clock::now() + std::chrono::seconds(2));
+    ctx.set_deadline(std::chrono::system_clock::now() + 2s);
     owt::cluster_manager::TaskRequest req;
     req.set_id(m_config.workerId);
     owt::SimpleReply rep;
@@ -107,7 +109,7 @@ void ClusterWorkerClient::sendReportLoad(double load)
         return;
     }
     grpc::ClientContext ctx;
-    ctx.set_deadline(std::chrono::system_clock::now() + std::chrono::seconds(2));
+    ctx.set_deadline(std::chrono::system_clock::now() + 2s);
     owt::cluster_manager::ReportRequest req;
     req.set_id(m_config.workerId);
     req.set_load(std::clamp(load, 0.0, 1.0));
@@ -121,7 +123,7 @@ void ClusterWorkerClient::sendQuit()
         return;
     }
     grpc::ClientContext ctx;
-    ctx.set_deadline(std::chrono::system_clock::now() + std::chrono::seconds(2));
+    ctx.set_deadline(std::chrono::system_clock::now() + 2s);
     owt::cluster_manager::TaskRequest req;
     req.set_id(m_config.workerId);
     owt::SimpleReply rep;
@@ -130,7 +132,7 @@ void ClusterWorkerClient::sendQuit()
 
 void ClusterWorkerClient::heartbeatLoop()
 {
-    const auto interval = std::chrono::milliseconds(std::max(20, m_config.heartbeatIntervalMs));
+    const auto interval = std::chrono::milliseconds{std::max(20, m_config.heartbeatIntervalMs)};
     while (m_running.load(std::memory_order_acquire)) {
         {
             std::unique_lock<std::mutex> lock(m_cvMutex);

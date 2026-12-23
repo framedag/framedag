@@ -65,7 +65,7 @@ bool CascadeBridge::ensureServerStarted()
 
 uint16_t CascadeBridge::listeningPort()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!ensureServerStarted()) {
         return 0;
     }
@@ -77,7 +77,7 @@ bool CascadeBridge::exposeLocalSource(const std::string& streamId, owt_base::Fra
     if (!source || streamId.empty()) {
         return false;
     }
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!ensureServerStarted()) {
         return false;
     }
@@ -86,7 +86,7 @@ bool CascadeBridge::exposeLocalSource(const std::string& streamId, owt_base::Fra
 
 void CascadeBridge::unexposeLocalSource(const std::string& streamId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (m_server) {
         m_server->removeSource(streamId);
     }
@@ -113,12 +113,12 @@ bool CascadeBridge::startPull(const std::string& cascadeId,
     pull->relay = std::make_unique<CascadeRelay>();
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (!ensureServerStarted()) {
             errorOut = "Failed to start local cascade InternalServer";
             return false;
         }
-        if (m_pulls.count(cascadeId) > 0) {
+        if (m_pulls.contains(cascadeId)) {
             errorOut = "Cascade session already exists";
             return false;
         }
@@ -134,7 +134,7 @@ bool CascadeBridge::startPull(const std::string& cascadeId,
     pull->client->addVideoDestination(pull->relay.get());
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_pulls[cascadeId] = std::move(pull);
     }
 
@@ -149,7 +149,7 @@ void CascadeBridge::stopPull(const std::string& cascadeId)
     std::unique_ptr<PullSession> pull;
     owt_base::InternalServer* server = nullptr;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_pulls.find(cascadeId);
         if (it == m_pulls.end()) {
             return;
@@ -175,7 +175,7 @@ void CascadeBridge::stopAll()
 {
     std::vector<std::unique_ptr<PullSession>> toStop;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         for (auto& [id, pull] : m_pulls) {
             (void)id;
             if (m_server) {
@@ -194,7 +194,7 @@ void CascadeBridge::stopAll()
         pull->client.reset();
         pull->relay.reset();
     }
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     m_server.reset();
 }
 

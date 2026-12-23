@@ -41,10 +41,10 @@ public:
 
     bool start();
     void stop();
-    bool isRecording() const { return m_recording.load(std::memory_order_acquire); }
+    [[nodiscard]] bool isRecording() const noexcept { return m_recording.load(std::memory_order_acquire); }
 
-    uint64_t videoFramesWritten() const { return m_videoFramesWritten.load(std::memory_order_acquire); }
-    uint64_t audioFramesWritten() const { return m_audioFramesWritten.load(std::memory_order_acquire); }
+    [[nodiscard]] uint64_t videoFramesWritten() const noexcept { return m_videoFramesWritten.load(std::memory_order_acquire); }
+    [[nodiscard]] uint64_t audioFramesWritten() const noexcept { return m_audioFramesWritten.load(std::memory_order_acquire); }
 
     void onFrame(const Frame& frame) override;
 

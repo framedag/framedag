@@ -28,6 +28,11 @@ public:
     explicit ClusterManagerService(ClusterManagerConfig config);
     ~ClusterManagerService() override;
 
+    ClusterManagerService(const ClusterManagerService&) = delete;
+    ClusterManagerService& operator=(const ClusterManagerService&) = delete;
+    ClusterManagerService(ClusterManagerService&&) = delete;
+    ClusterManagerService& operator=(ClusterManagerService&&) = delete;
+
     void shutdown();
 
     // All 13 RPCs from owt.cluster_manager.ClusterManager

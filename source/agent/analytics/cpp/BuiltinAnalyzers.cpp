@@ -7,6 +7,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <mutex>
+#include <ranges>
 
 #include <nlohmann/json.hpp>
 
@@ -136,15 +138,13 @@ std::optional<AnalysisResult> AudioEnergyAnalyzer::analyze(const int16_t* pcm48k
 
 void registerBuiltinAnalyzers()
 {
-    static bool registered = false;
-    if (registered) {
-        return;
-    }
-    registered = true;
-    AnalyticsPluginRegistry::instance().registerVideoAnalyzer(
-        "motion", [] { return std::make_unique<MotionDetectorAnalyzer>(); });
-    AnalyticsPluginRegistry::instance().registerAudioAnalyzer(
-        "audio-energy", [] { return std::make_unique<AudioEnergyAnalyzer>(); });
+    static std::once_flag once;
+    std::call_once(once, [] {
+        AnalyticsPluginRegistry::instance().registerVideoAnalyzer(
+            "motion", [] { return std::make_unique<MotionDetectorAnalyzer>(); });
+        AnalyticsPluginRegistry::instance().registerAudioAnalyzer(
+            "audio-energy", [] { return std::make_unique<AudioEnergyAnalyzer>(); });
+    });
 }
 
 } // namespace owt_analytics

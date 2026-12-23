@@ -89,7 +89,7 @@ struct JobTimer::State : std::enable_shared_from_this<JobTimer::State> {
     {
         JobTimerListener* target = nullptr;
         {
-            std::lock_guard<std::mutex> lock(mutex);
+            std::scoped_lock lock(mutex);
             if (ec || stopped || !started || !listener) {
                 return;
             }
@@ -101,7 +101,7 @@ struct JobTimer::State : std::enable_shared_from_this<JobTimer::State> {
         target->onTimeout();
 
         {
-            std::lock_guard<std::mutex> lock(mutex);
+            std::scoped_lock lock(mutex);
             inCallback = false;
             callbackThreadId = std::thread::id{};
             if (!stopped && started && listener) {
@@ -126,7 +126,7 @@ JobTimer::~JobTimer()
 
 void JobTimer::start()
 {
-    std::lock_guard<std::mutex> lock(m_state->mutex);
+    std::scoped_lock lock(m_state->mutex);
     if (m_state->stopped || m_state->started) {
         return;
     }
@@ -164,7 +164,7 @@ void SharedJobTimer::addListener(JobTimerListener* listener)
     if (!listener) {
         return;
     }
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     m_listeners.insert(listener);
 }
 
@@ -185,7 +185,7 @@ void SharedJobTimer::onTimeout()
 {
     std::vector<JobTimerListener*> snapshot;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (m_listeners.empty()) {
             return;
         }
@@ -199,7 +199,7 @@ void SharedJobTimer::onTimeout()
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_inCallback = false;
         m_callbackThreadId = std::thread::id{};
     }
@@ -211,7 +211,7 @@ std::shared_ptr<SharedJobTimer> SharedJobTimer::GetSharedFrequencyTimer(unsigned
     static std::mutex timersMutex;
     static std::unordered_map<unsigned int, std::weak_ptr<SharedJobTimer>> sharedTimers;
 
-    std::lock_guard<std::mutex> lock(timersMutex);
+    std::scoped_lock lock(timersMutex);
     if (auto it = sharedTimers.find(frequency); it != sharedTimers.end()) {
         if (auto existing = it->second.lock()) {
             return existing;

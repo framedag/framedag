@@ -30,8 +30,8 @@ struct SipMessage {
     std::string body;
 
     std::string getHeader(std::string_view name) const;
-    void setHeader(const std::string& name, const std::string& value);
-    void addHeader(const std::string& name, const std::string& value);
+    void setHeader(std::string_view name, std::string_view value);
+    void addHeader(std::string_view name, std::string_view value);
 };
 
 struct SipSdpInfo {

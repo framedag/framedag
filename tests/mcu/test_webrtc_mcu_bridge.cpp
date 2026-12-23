@@ -9,6 +9,8 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <numbers>
+#include <span>
 #include <thread>
 #include <vector>
 
@@ -25,16 +27,16 @@
 #include "VideoAgentService.h"
 #include "WebRtcAgentService.h"
 
-namespace {
+using namespace std::chrono_literals;
 
-constexpr double kPi = 3.14159265358979323846;
+namespace {
 
 std::vector<uint8_t> makeOpusPacket(owt_audio::AudioEncoder& enc)
 {
     std::vector<int16_t> pcm(static_cast<size_t>(owt_audio::kMixInterleavedSamples));
     for (int i = 0; i < owt_audio::kMixSamplesPerChannel; ++i) {
         const double t = static_cast<double>(i) / static_cast<double>(owt_audio::kMixSampleRate);
-        const auto s = static_cast<int16_t>(9000.0 * std::sin(2.0 * kPi * 523.25 * t));
+        const auto s = static_cast<int16_t>(9000.0 * std::sin(2.0 * std::numbers::pi * 523.25 * t));
         pcm[static_cast<size_t>(i) * 2] = s;
         pcm[static_cast<size_t>(i) * 2 + 1] = s;
     }
@@ -79,20 +81,20 @@ std::vector<uint8_t> makeVp8Keyframe(int w, int h, uint8_t yVal)
 
 class MediaSource final : public owt_base::FrameSource {
 public:
-    void pushAudio(std::vector<uint8_t>& pkt, uint32_t ts)
+    void pushAudio(std::span<const uint8_t> pkt, uint32_t ts)
     {
         owt_base::Frame f{};
         f.format = owt_base::FRAME_FORMAT_OPUS;
-        f.payload = pkt.data();
+        f.payload = const_cast<uint8_t*>(pkt.data());
         f.length = static_cast<uint32_t>(pkt.size());
         f.timeStamp = ts;
         deliverFrame(f);
     }
-    void pushVideo(std::vector<uint8_t>& pkt, uint32_t ts, uint16_t w, uint16_t h)
+    void pushVideo(std::span<const uint8_t> pkt, uint32_t ts, uint16_t w, uint16_t h)
     {
         owt_base::Frame f{};
         f.format = owt_base::FRAME_FORMAT_VP8;
-        f.payload = pkt.data();
+        f.payload = const_cast<uint8_t*>(pkt.data());
         f.length = static_cast<uint32_t>(pkt.size());
         f.timeStamp = ts;
         f.additionalInfo.video.width = w;
@@ -308,7 +310,7 @@ TEST(WebRtcMcuBridgeTest, CrossAgentInternalTcpForwarding)
     aClient.addAudioDestination(&aSink);
     vClient.addVideoDestination(&vSink);
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    std::this_thread::sleep_for(80ms);
 
     owt_audio::AudioEncoder opusEnc;
     ASSERT_TRUE(opusEnc.init(owt_base::FRAME_FORMAT_OPUS));
@@ -318,12 +320,12 @@ TEST(WebRtcMcuBridgeTest, CrossAgentInternalTcpForwarding)
     for (int i = 0; i < 6; ++i) {
         auto opus = makeOpusPacket(opusEnc);
         mediaSrc.pushAudio(opus, static_cast<uint32_t>(i * 960));
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::this_thread::sleep_for(20ms);
     }
 
     {
         std::unique_lock<std::mutex> lock(rxMutex);
-        ASSERT_TRUE(rxCv.wait_for(lock, std::chrono::seconds(5), [&] {
+        ASSERT_TRUE(rxCv.wait_for(lock, 5s, [&] {
             return audioPkts.load(std::memory_order_acquire) >= 1 &&
                    videoPkts.load(std::memory_order_acquire) >= 1;
         })) << "audioPkts=" << audioPkts.load() << " videoPkts=" << videoPkts.load();

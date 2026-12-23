@@ -5,10 +5,11 @@
 #include "PortalServer.h"
 #include "WhipWhepHandler.h"
 
+#include <charconv>
 #include <chrono>
-#include <cstdlib>
 #include <deque>
 #include <optional>
+#include <string_view>
 
 #include <boost/asio/dispatch.hpp>
 #include <boost/asio/strand.hpp>
@@ -39,17 +40,19 @@ namespace websocket = beast::websocket;
 using tcp = boost::asio::ip::tcp;
 using json = nlohmann::json;
 
-bool splitHostPort(const std::string& addr, std::string& hostOut, uint16_t& portOut)
+bool splitHostPort(std::string_view addr, std::string& hostOut, uint16_t& portOut)
 {
     const size_t colon = addr.rfind(':');
-    if (colon == std::string::npos || colon == 0 || colon + 1 >= addr.size()) {
+    if (colon == std::string_view::npos || colon == 0 || colon + 1 >= addr.size()) {
         return false;
     }
-    hostOut = addr.substr(0, colon);
-    const int p = std::atoi(addr.substr(colon + 1).c_str());
-    if (p <= 0 || p > 65535) {
+    const std::string_view portPart = addr.substr(colon + 1);
+    int p = 0;
+    const auto [ptr, ec] = std::from_chars(portPart.data(), portPart.data() + portPart.size(), p);
+    if (ec != std::errc{} || ptr != portPart.data() + portPart.size() || p <= 0 || p > 65535) {
         return false;
     }
+    hostOut = std::string(addr.substr(0, colon));
     portOut = static_cast<uint16_t>(p);
     return true;
 }
@@ -318,14 +321,14 @@ private:
             (void)reader->Finish();
         });
 
-        std::lock_guard<std::mutex> lock(m_stateMutex);
+        std::scoped_lock lock(m_stateMutex);
         m_notifyCtx = std::move(ctx);
         m_notifyThread = std::move(t);
     }
 
     void cancelNotificationContext()
     {
-        std::lock_guard<std::mutex> lock(m_stateMutex);
+        std::scoped_lock lock(m_stateMutex);
         if (m_notifyCtx) {
             m_notifyCtx->TryCancel();
         }
@@ -335,7 +338,7 @@ private:
     {
         std::thread toJoin;
         {
-            std::lock_guard<std::mutex> lock(m_stateMutex);
+            std::scoped_lock lock(m_stateMutex);
             if (m_notifyCtx) {
                 m_notifyCtx->TryCancel();
             }
@@ -346,7 +349,7 @@ private:
         if (toJoin.joinable() && toJoin.get_id() != std::this_thread::get_id()) {
             toJoin.join();
         }
-        std::lock_guard<std::mutex> lock(m_stateMutex);
+        std::scoped_lock lock(m_stateMutex);
         m_notifyCtx.reset();
     }
 
@@ -363,7 +366,7 @@ private:
         std::string confEp;
         std::string pid;
         {
-            std::lock_guard<std::mutex> lock(m_stateMutex);
+            std::scoped_lock lock(m_stateMutex);
             if (!m_loggedIn) {
                 return;
             }
@@ -407,7 +410,7 @@ private:
         } else if (event == "refreshReconnectionTicket") {
             std::string pid, roomId, user, role, confEp;
             {
-                std::lock_guard<std::mutex> lock(m_stateMutex);
+                std::scoped_lock lock(m_stateMutex);
                 if (!m_loggedIn) {
                     sendError(reqId, "not logged in");
                     return;
@@ -444,7 +447,7 @@ private:
     void handleLogin(const json& reqId, const json& data)
     {
         {
-            std::lock_guard<std::mutex> lock(m_stateMutex);
+            std::scoped_lock lock(m_stateMutex);
             if (m_loggedIn) {
                 sendError(reqId, "already logged in");
                 return;
@@ -487,7 +490,7 @@ private:
         }
 
         {
-            std::lock_guard<std::mutex> lock(m_stateMutex);
+            std::scoped_lock lock(m_stateMutex);
             m_loggedIn = true;
             m_participantId = pid;
             m_roomId = roomId;
@@ -510,7 +513,7 @@ private:
     void handleRelogin(const json& reqId, const json& data)
     {
         {
-            std::lock_guard<std::mutex> lock(m_stateMutex);
+            std::scoped_lock lock(m_stateMutex);
             if (m_loggedIn) {
                 sendError(reqId, "already logged in");
                 return;
@@ -558,7 +561,7 @@ private:
         }
 
         {
-            std::lock_guard<std::mutex> lock(m_stateMutex);
+            std::scoped_lock lock(m_stateMutex);
             m_loggedIn = true;
             m_participantId = pid;
             m_roomId = rec->roomId;
@@ -582,7 +585,7 @@ private:
 
     bool getSessionInfo(std::string& pidOut, std::string& confEpOut)
     {
-        std::lock_guard<std::mutex> lock(m_stateMutex);
+        std::scoped_lock lock(m_stateMutex);
         if (!m_loggedIn) {
             return false;
         }
@@ -1094,7 +1097,7 @@ bool PortalServer::start()
         jwksOpts.jwksUri = m_config.jwksUri;
     } else if (!m_config.managementApiAddress.empty()) {
         std::string addr = m_config.managementApiAddress;
-        if (addr.rfind("http://", 0) != 0 && addr.rfind("https://", 0) != 0) {
+        if (!addr.starts_with("http://") && !addr.starts_with("https://")) {
             addr = (m_config.managementApiTls ? "https://" : "http://") + addr;
         }
         while (!addr.empty() && addr.back() == '/') addr.pop_back();
@@ -1157,7 +1160,7 @@ void PortalServer::stop()
 
     std::vector<std::shared_ptr<WsSession>> active;
     {
-        std::lock_guard<std::mutex> lock(m_sessionMutex);
+        std::scoped_lock lock(m_sessionMutex);
         for (auto& w : m_sessions) {
             if (auto s = w.lock()) {
                 active.push_back(std::move(s));
@@ -1201,17 +1204,14 @@ void PortalServer::doAccept()
 
 void PortalServer::registerSession(const std::shared_ptr<WsSession>& session)
 {
-    std::lock_guard<std::mutex> lock(m_sessionMutex);
+    std::scoped_lock lock(m_sessionMutex);
     m_sessions.push_back(session);
 }
 
 void PortalServer::cleanupClosedSessions()
 {
-    std::lock_guard<std::mutex> lock(m_sessionMutex);
-    m_sessions.erase(
-        std::remove_if(m_sessions.begin(), m_sessions.end(),
-                       [](const std::weak_ptr<WsSession>& w) { return w.expired(); }),
-        m_sessions.end());
+    std::scoped_lock lock(m_sessionMutex);
+    std::erase_if(m_sessions, [](const std::weak_ptr<WsSession>& w) { return w.expired(); });
 }
 
 std::string PortalServer::nextParticipantId()
@@ -1226,7 +1226,7 @@ std::string PortalServer::nextSessionId(const std::string& prefix)
 
 std::shared_ptr<grpc::Channel> PortalServer::getOrCreateChannel(const std::string& endpoint)
 {
-    std::lock_guard<std::mutex> lock(m_grpcMutex);
+    std::scoped_lock lock(m_grpcMutex);
     auto it = m_channels.find(endpoint);
     if (it != m_channels.end()) {
         return it->second;
@@ -1241,7 +1241,7 @@ owt::cluster_manager::ClusterManager::Stub* PortalServer::clusterStub()
     if (m_config.clusterManagerAddress.empty()) {
         return nullptr;
     }
-    std::lock_guard<std::mutex> lock(m_grpcMutex);
+    std::scoped_lock lock(m_grpcMutex);
     if (!m_clusterStub) {
         auto ch = grpc::CreateChannel(
             m_config.clusterManagerAddress, grpc::InsecureChannelCredentials());
@@ -1275,7 +1275,7 @@ bool PortalServer::registerWithCluster(std::string& errorOut)
     wc.ssl = (m_sslCtx != nullptr);
     wc.maxLoad = 1.0;
     wc.loadProvider = [this]() {
-        std::lock_guard<std::mutex> lock(m_sessionMutex);
+        std::scoped_lock lock(m_sessionMutex);
         const double load = static_cast<double>(m_sessions.size()) / 1000.0;
         return load > 1.0 ? 1.0 : load;
     };
@@ -1363,10 +1363,10 @@ bool PortalServer::verifyToken(const std::string& token,
     if (!m_config.managementApiAddress.empty() && m_config.enforceOneTimeToken) {
         std::string addr = m_config.managementApiAddress;
         bool useTls = m_config.managementApiTls;
-        if (addr.rfind("https://", 0) == 0) {
+        if (addr.starts_with("https://")) {
             useTls = true;
             addr = addr.substr(8);
-        } else if (addr.rfind("http://", 0) == 0) {
+        } else if (addr.starts_with("http://")) {
             addr = addr.substr(7);
         }
         std::string host;
@@ -1494,7 +1494,7 @@ void PortalServer::saveTicketSession(const std::string& participantId,
     rec.role = role;
     rec.confEndpoint = confEndpoint;
     rec.expiresAtMs = nowMs + static_cast<int64_t>(m_config.reconnectionTicketLifetimeSec) * 1000;
-    std::lock_guard<std::mutex> lock(m_ticketMutex);
+    std::scoped_lock lock(m_ticketMutex);
     m_ticketSessions[participantId] = std::move(rec);
 }
 
@@ -1503,7 +1503,7 @@ std::optional<PortalServer::TicketSessionRecord> PortalServer::lookupTicketSessi
 {
     const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
-    std::lock_guard<std::mutex> lock(m_ticketMutex);
+    std::scoped_lock lock(m_ticketMutex);
     auto it = m_ticketSessions.find(participantId);
     if (it == m_ticketSessions.end() || nowMs > it->second.expiresAtMs) {
         return std::nullopt;

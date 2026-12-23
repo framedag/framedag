@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace owt_conference {
@@ -29,7 +30,7 @@ struct ConferenceAgentConfig {
     std::string workerId = "conference-1";
     std::vector<std::string> defaultMixViews = {"common"};
 
-    static ConferenceAgentConfig loadFromToml(const std::string& path);
+    [[nodiscard]] static ConferenceAgentConfig loadFromToml(std::string_view path);
 };
 
 } // namespace owt_conference

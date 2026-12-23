@@ -63,7 +63,7 @@ void StreamingAgentService::shutdown()
     std::vector<std::shared_ptr<OutSession>> outs;
     std::vector<std::shared_ptr<InSession>> ins;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         for (auto& [id, s] : m_outSessions) {
             (void)id;
             outs.push_back(s);
@@ -201,7 +201,7 @@ grpc::Status StreamingAgentService::StartStreamingOut(
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_outSessions[id] = sess;
     }
 
@@ -220,7 +220,7 @@ grpc::Status StreamingAgentService::StopStreamingOut(
 {
     std::shared_ptr<OutSession> sess;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_outSessions.find(request->id());
         if (it == m_outSessions.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "Streaming-out session not found");
@@ -273,7 +273,7 @@ grpc::Status StreamingAgentService::StartStreamingIn(
 
     m_internalServer->addSource(id, sess->demuxer.get());
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_inSessions[id] = sess;
     }
 
@@ -294,7 +294,7 @@ grpc::Status StreamingAgentService::StopStreamingIn(
 {
     std::shared_ptr<InSession> sess;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_inSessions.find(request->id());
         if (it == m_inSessions.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "Streaming-in session not found");
@@ -328,7 +328,7 @@ grpc::Status StreamingAgentService::ListSessions(
     const owt::Empty* /*request*/,
     owt::streaming_agent::StreamingSessionList* response)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     for (const auto& [id, s] : m_outSessions) {
         (void)id;
         *response->add_sessions() = toProto(*s);

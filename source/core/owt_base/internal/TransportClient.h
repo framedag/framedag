@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 
 #include <boost/asio/ip/tcp.hpp>
@@ -30,7 +31,7 @@ public:
     public:
         virtual ~Listener() = default;
         virtual void onConnected() = 0;
-        virtual void onData(uint8_t* data, uint32_t len) = 0;
+        virtual void onData(std::span<const uint8_t> data) = 0;
         virtual void onDisconnected() = 0;
     };
 
@@ -45,7 +46,7 @@ public:
     void enableSecure();
     bool enableSecure(const std::string& caFile, bool verifyPeer = false);
     void createConnection(const std::string& ip, unsigned int port);
-    void sendData(const uint8_t* data, uint32_t len);
+    void sendData(std::span<const uint8_t> data);
     void close();
 
     // TransportSession::Listener

@@ -70,7 +70,7 @@ void RecordingAgentService::shutdown()
 {
     std::vector<std::shared_ptr<RecordingSession>> toStop;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         for (auto& [id, sess] : m_sessions) {
             if (sess->status == "recording") {
                 sess->status = "stopped";
@@ -154,7 +154,7 @@ grpc::Status RecordingAgentService::StartRecording(
                                : request->id();
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_sessions.find(id);
         if (it != m_sessions.end() && it->second->status == "recording") {
             return grpc::Status(grpc::StatusCode::ALREADY_EXISTS, "Recording session already exists");
@@ -207,7 +207,7 @@ grpc::Status RecordingAgentService::StartRecording(
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_sessions[id] = session;
     }
 
@@ -230,7 +230,7 @@ grpc::Status RecordingAgentService::StopRecording(
     std::shared_ptr<RecordingSession> session;
     bool alreadyStopped = false;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_sessions.find(request->id());
         if (it == m_sessions.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "Recording session not found");
@@ -277,7 +277,7 @@ grpc::Status RecordingAgentService::GetRecording(
     const owt::IdRequest* request,
     owt::recording_agent::RecordingInfo* response)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_sessions.find(request->id());
     if (it == m_sessions.end()) {
         return grpc::Status(grpc::StatusCode::NOT_FOUND, "Recording session not found");
@@ -291,7 +291,7 @@ grpc::Status RecordingAgentService::ListRecordings(
     const owt::Empty* /*request*/,
     owt::recording_agent::RecordingList* response)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     for (const auto& [id, sess] : m_sessions) {
         (void)id;
         *response->add_recordings() = toProto(*sess);

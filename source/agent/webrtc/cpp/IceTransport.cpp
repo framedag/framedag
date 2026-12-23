@@ -47,17 +47,18 @@ public:
             [](gpointer userData) -> gboolean {
                 auto* ptr = static_cast<std::shared_ptr<TaskData>*>(userData);
                 auto task = *ptr;
-                delete ptr;
                 task->fn();
                 {
-                    std::lock_guard<std::mutex> lock(task->mtx);
+                    std::scoped_lock lock(task->mtx);
                     task->done = true;
                 }
                 task->cv.notify_one();
                 return G_SOURCE_REMOVE;
             },
             holder,
-            nullptr);
+            [](gpointer userData) {
+                delete static_cast<std::shared_ptr<TaskData>*>(userData);
+            });
         g_source_attach(source, m_context);
         g_source_unref(source);
 
@@ -76,7 +77,7 @@ private:
         m_thread = std::thread([this, &readyMtx, &readyCv, &ready]() {
             g_main_context_push_thread_default(m_context);
             {
-                std::lock_guard<std::mutex> lock(readyMtx);
+                std::scoped_lock lock(readyMtx);
                 ready = true;
             }
             readyCv.notify_one();
@@ -114,7 +115,7 @@ std::string stripAttributePrefix(const std::string& sdpLine)
     while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) {
         line.pop_back();
     }
-    if (line.rfind("a=", 0) == 0) {
+    if (line.starts_with("a=")) {
         return line.substr(2);
     }
     return line;
@@ -126,7 +127,7 @@ std::string ensureAttributePrefix(const std::string& candidateLine)
     while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) {
         line.pop_back();
     }
-    if (line.rfind("a=", 0) == 0) {
+    if (line.starts_with("a=")) {
         return line;
     }
     return "a=" + line;
@@ -171,7 +172,7 @@ bool IceTransport::start()
         NiceAgent* agentPtr = nullptr;
         guint sid = 0;
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::scoped_lock lock(m_mutex);
             if (m_agent) {
                 ok = true;
                 return;
@@ -246,7 +247,7 @@ bool IceTransport::start()
             }
 
             {
-                std::lock_guard<std::mutex> candLock(m_candMutex);
+                std::scoped_lock candLock(m_candMutex);
                 m_emittedCandidates.clear();
             }
 
@@ -284,7 +285,7 @@ bool IceTransport::start()
         if (!nice_agent_gather_candidates(agentPtr, sid)) {
             ELOG_ERROR("nice_agent_gather_candidates failed");
             m_alive.store(false, std::memory_order_release);
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::scoped_lock lock(m_mutex);
             if (m_agent) {
                 nice_agent_attach_recv(m_agent, m_streamId, 1, NiceMainLoop::instance().context(), nullptr, nullptr);
                 g_object_unref(m_agent);
@@ -302,13 +303,13 @@ bool IceTransport::start()
 void IceTransport::close()
 {
     if (!m_alive.exchange(false, std::memory_order_acq_rel)) {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (!m_agent) {
             return;
         }
     }
     NiceMainLoop::instance().runSync([this]() {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (m_agent) {
             if (m_streamId != 0) {
                 nice_agent_attach_recv(
@@ -326,13 +327,13 @@ void IceTransport::close()
 
 std::string IceTransport::getLocalUfrag() const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     return m_localUfrag;
 }
 
 std::string IceTransport::getLocalPwd() const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     return m_localPwd;
 }
 
@@ -340,7 +341,7 @@ bool IceTransport::setRemoteCredentials(const std::string& ufrag, const std::str
 {
     bool ok = false;
     NiceMainLoop::instance().runSync([&]() {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (!m_agent || m_streamId == 0) {
             return;
         }
@@ -359,7 +360,7 @@ bool IceTransport::addRemoteCandidate(const std::string& candidateSdp)
     if (trimmed.empty() || trimmed.find("end-of-candidates") != std::string::npos) {
         bool ok = false;
         NiceMainLoop::instance().runSync([&]() {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::scoped_lock lock(m_mutex);
             if (!m_agent || m_streamId == 0) {
                 return;
             }
@@ -371,7 +372,7 @@ bool IceTransport::addRemoteCandidate(const std::string& candidateSdp)
     const std::string sdpLine = ensureAttributePrefix(trimmed);
     bool ok = false;
     NiceMainLoop::instance().runSync([&]() {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (!m_agent || m_streamId == 0) {
             return;
         }
@@ -390,15 +391,15 @@ bool IceTransport::addRemoteCandidate(const std::string& candidateSdp)
     return ok;
 }
 
-int IceTransport::sendPacket(const uint8_t* data, size_t len)
+int IceTransport::sendPacket(std::span<const uint8_t> data)
 {
-    if (!data || len == 0 || !m_alive.load(std::memory_order_acquire)) {
+    if (data.empty() || !m_alive.load(std::memory_order_acquire)) {
         return -1;
     }
     NiceAgent* agent = nullptr;
     guint streamId = 0;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         agent = m_agent;
         streamId = m_streamId;
         if (!agent || streamId == 0) {
@@ -407,7 +408,8 @@ int IceTransport::sendPacket(const uint8_t* data, size_t len)
         g_object_ref(agent);
     }
     const int sent = nice_agent_send(
-        agent, streamId, 1, static_cast<guint>(len), reinterpret_cast<const gchar*>(data));
+        agent, streamId, 1, static_cast<guint>(data.size()),
+        reinterpret_cast<const gchar*>(data.data()));
     g_object_unref(agent);
     return sent;
 }
@@ -437,7 +439,7 @@ void IceTransport::emitCandidate(const std::string& candidateSdp)
         return;
     }
     {
-        std::lock_guard<std::mutex> lock(m_candMutex);
+        std::scoped_lock lock(m_candMutex);
         if (!m_emittedCandidates.insert(stripped).second) {
             return;
         }
@@ -507,13 +509,13 @@ void IceTransport::onRecv(NiceAgent* /*agent*/,
     if (!self || !self->m_alive.load(std::memory_order_acquire) || !buf || len == 0) {
         return;
     }
-    self->handleRecv(reinterpret_cast<const uint8_t*>(buf), static_cast<size_t>(len));
+    self->handleRecv(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(buf), static_cast<size_t>(len)));
 }
 
-void IceTransport::handleRecv(const uint8_t* data, size_t len)
+void IceTransport::handleRecv(std::span<const uint8_t> data)
 {
     if (m_callbacks.onDataReceived) {
-        m_callbacks.onDataReceived(data, len);
+        m_callbacks.onDataReceived(data);
     }
 }
 

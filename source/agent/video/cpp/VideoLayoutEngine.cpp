@@ -7,12 +7,14 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <ranges>
+#include <string_view>
 
 namespace owt_video {
 
-FitPolicy parseFitPolicy(const std::string& policy)
+FitPolicy parseFitPolicy(std::string_view policy)
 {
-    std::string lower = policy;
+    std::string lower(policy);
     std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });
@@ -113,10 +115,10 @@ void VideoLayoutEngine::rebuildAutoLayout()
     // Preserve previous assignments where possible.
     std::vector<std::string> unassigned = m_streams;
     for (auto& r : m_activeRegions) {
-        auto oldIt = std::find_if(oldRegions.begin(), oldRegions.end(),
-                                  [&](const RegionSpec& o) { return o.id == r.id; });
+        auto oldIt = std::ranges::find_if(oldRegions,
+                                          [&](const RegionSpec& o) { return o.id == r.id; });
         if (oldIt != oldRegions.end() && !oldIt->streamId.empty()) {
-            auto uIt = std::find(unassigned.begin(), unassigned.end(), oldIt->streamId);
+            auto uIt = std::ranges::find(unassigned, oldIt->streamId);
             if (uIt != unassigned.end()) {
                 r.streamId = *uIt;
                 unassigned.erase(uIt);
@@ -139,7 +141,7 @@ bool VideoLayoutEngine::addStream(const std::string& streamId)
     if (streamId.empty()) {
         return false;
     }
-    if (std::find(m_streams.begin(), m_streams.end(), streamId) != m_streams.end()) {
+    if (std::ranges::find(m_streams, streamId) != m_streams.end()) {
         return true;
     }
     if (static_cast<int>(m_streams.size()) >= m_maxInput) {
@@ -163,7 +165,7 @@ bool VideoLayoutEngine::addStream(const std::string& streamId)
 
 bool VideoLayoutEngine::removeStream(const std::string& streamId)
 {
-    auto it = std::find(m_streams.begin(), m_streams.end(), streamId);
+    auto it = std::ranges::find(m_streams, streamId);
     if (it == m_streams.end()) {
         return false;
     }
@@ -191,16 +193,16 @@ std::optional<std::string> VideoLayoutEngine::getRegion(const std::string& strea
 
 bool VideoLayoutEngine::setRegion(const std::string& streamId, const std::string& regionId)
 {
-    if (std::find(m_streams.begin(), m_streams.end(), streamId) == m_streams.end()) {
+    if (std::ranges::find(m_streams, streamId) == m_streams.end()) {
         return false;
     }
-    auto targetIt = std::find_if(m_activeRegions.begin(), m_activeRegions.end(),
-                                 [&](const RegionSpec& r) { return r.id == regionId; });
+    auto targetIt = std::ranges::find_if(
+        m_activeRegions, [&](const RegionSpec& r) { return r.id == regionId; });
     if (targetIt == m_activeRegions.end()) {
         return false;
     }
-    auto srcIt = std::find_if(m_activeRegions.begin(), m_activeRegions.end(),
-                              [&](const RegionSpec& r) { return r.streamId == streamId; });
+    auto srcIt = std::ranges::find_if(
+        m_activeRegions, [&](const RegionSpec& r) { return r.streamId == streamId; });
     if (srcIt == targetIt) {
         return true;
     }
@@ -217,8 +219,8 @@ bool VideoLayoutEngine::setPrimary(const std::string& streamId)
     if (m_activeRegions.empty()) {
         return false;
     }
-    auto primaryIt = std::find_if(m_activeRegions.begin(), m_activeRegions.end(),
-                                  [](const RegionSpec& r) { return r.id == "1"; });
+    auto primaryIt = std::ranges::find_if(
+        m_activeRegions, [](const RegionSpec& r) { return r.id == "1"; });
     const std::string targetRegionId = (primaryIt != m_activeRegions.end())
                                            ? primaryIt->id
                                            : m_activeRegions.front().id;

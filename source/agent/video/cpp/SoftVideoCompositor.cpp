@@ -53,7 +53,7 @@ void SoftVideoCompositor::configure(uint32_t width,
                                     RgbColor bgColor,
                                     FitPolicy fitPolicy)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     m_width = std::max<uint32_t>(2, width & ~1u);
     m_height = std::max<uint32_t>(2, height & ~1u);
     m_fps = std::clamp<uint32_t>(fps, 1, 60);
@@ -86,7 +86,7 @@ void SoftVideoCompositor::pushInputFrame(const std::string& streamId,
     if (streamId.empty() || !buffer) {
         return;
     }
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto& slot = m_inputs[streamId];
     if (slot.active) {
         slot.latestFrame = std::move(buffer);
@@ -95,7 +95,7 @@ void SoftVideoCompositor::pushInputFrame(const std::string& streamId,
 
 void SoftVideoCompositor::setInputActive(const std::string& streamId, bool active)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto& slot = m_inputs[streamId];
     slot.active = active;
     if (!active) {
@@ -105,13 +105,13 @@ void SoftVideoCompositor::setInputActive(const std::string& streamId, bool activ
 
 void SoftVideoCompositor::removeInput(const std::string& streamId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     m_inputs.erase(streamId);
 }
 
 void SoftVideoCompositor::updateLayout(std::vector<RegionSpec> regions)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     m_layout = std::move(regions);
 }
 
@@ -129,7 +129,7 @@ std::shared_ptr<owt_base::I420Buffer> SoftVideoCompositor::composeOnce(uint32_t 
     std::vector<DrawJob> jobs;
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         rootW = static_cast<int>(std::max<uint32_t>(2, m_width & ~1u));
         rootH = static_cast<int>(std::max<uint32_t>(2, m_height & ~1u));
         bg = m_bgColor;
@@ -257,7 +257,7 @@ void SoftVideoCompositor::renderLoop()
     while (m_running.load(std::memory_order_acquire)) {
         uint32_t fps = 30;
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::scoped_lock lock(m_mutex);
             fps = std::max<uint32_t>(1, m_fps);
         }
         const auto interval = std::chrono::microseconds(1000000 / fps);

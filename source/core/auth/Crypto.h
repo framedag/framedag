@@ -13,24 +13,24 @@
 
 namespace owt_auth {
 
-std::string base64Encode(std::string_view input);
-std::optional<std::string> base64Decode(std::string_view input);
-std::string base64UrlEncode(std::string_view input);
-std::string base64UrlEncode(const std::vector<uint8_t>& input);
-std::optional<std::string> base64UrlDecode(std::string_view input);
+[[nodiscard]] std::string base64Encode(std::string_view input);
+[[nodiscard]] std::optional<std::string> base64Decode(std::string_view input);
+[[nodiscard]] std::string base64UrlEncode(std::string_view input);
+[[nodiscard]] std::string base64UrlEncode(const std::vector<uint8_t>& input);
+[[nodiscard]] std::optional<std::string> base64UrlDecode(std::string_view input);
 
-std::vector<uint8_t> randomBytes(size_t count);
-std::string randomHex(size_t byteCount);
-std::string randomBase64Url(size_t byteCount);
+[[nodiscard]] std::vector<uint8_t> randomBytes(size_t count);
+[[nodiscard]] std::string randomHex(size_t byteCount);
+[[nodiscard]] std::string randomBase64Url(size_t byteCount);
 
-std::string sha256Hex(std::string_view input);
-std::string hmacSha256Raw(std::string_view key, std::string_view message);
-bool constantTimeEquals(std::string_view a, std::string_view b);
+[[nodiscard]] std::string sha256Hex(std::string_view input);
+[[nodiscard]] std::string hmacSha256Raw(std::string_view key, std::string_view message);
+[[nodiscard]] bool constantTimeEquals(std::string_view a, std::string_view b);
 
 // Password hashing via OpenSSL EVP_PBE_scrypt (N=16384, r=8, p=1, dkLen=32)
 // Format: scrypt$16384$8$1$<salt_b64u>$<dk_b64u>
-std::string hashPasswordScrypt(std::string_view password);
-bool verifyPasswordScrypt(std::string_view password, std::string_view encodedHash);
+[[nodiscard]] std::string hashPasswordScrypt(std::string_view password);
+[[nodiscard]] bool verifyPasswordScrypt(std::string_view password, std::string_view encodedHash);
 
 // Prefixed scoped API Key format: owt_sk_<id>.<secret>
 struct GeneratedApiKey {
@@ -47,9 +47,9 @@ struct ParsedApiKey {
     std::string secret;
 };
 
-GeneratedApiKey generateApiKey(const std::string& preferredId = "");
-std::optional<ParsedApiKey> parseApiKey(std::string_view token);
-bool isApiKeyFormat(std::string_view token);
+[[nodiscard]] GeneratedApiKey generateApiKey(const std::string& preferredId = "");
+[[nodiscard]] std::optional<ParsedApiKey> parseApiKey(std::string_view token);
+[[nodiscard]] bool isApiKeyFormat(std::string_view token);
 
 } // namespace owt_auth
 

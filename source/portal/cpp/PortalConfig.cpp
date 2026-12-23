@@ -8,7 +8,7 @@
 
 namespace owt_portal {
 
-PortalConfig PortalConfig::loadFromToml(const std::string& path)
+PortalConfig PortalConfig::loadFromToml(std::string_view path)
 {
     PortalConfig cfg;
     auto tbl = toml::parse_file(path);

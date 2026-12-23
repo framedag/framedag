@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <unordered_map>
 
@@ -31,7 +32,7 @@ public:
     public:
         virtual ~Listener() = default;
         virtual void onSessionAdded(int id) = 0;
-        virtual void onSessionData(int id, uint8_t* data, uint32_t len) = 0;
+        virtual void onSessionData(int id, std::span<const uint8_t> data) = 0;
         virtual void onSessionRemoved(int id) = 0;
     };
 
@@ -47,7 +48,7 @@ public:
     bool enableSecure(const std::string& certFile, const std::string& keyFile);
     [[nodiscard]] unsigned int getListeningPort() const noexcept;
     void listenTo(unsigned int minPort, unsigned int maxPort);
-    void sendSessionData(int id, const uint8_t* data, uint32_t len);
+    void sendSessionData(int id, std::span<const uint8_t> data);
     void closeSession(int id);
     void close();
 

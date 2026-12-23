@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <ranges>
+#include <string_view>
 
 #include <opus/opus.h>
 
@@ -28,12 +30,13 @@ namespace {
 constexpr int kG711SampleRate = 8000;
 constexpr int kG711Ratio = kMixSampleRate / kG711SampleRate; // 6
 
-std::string toLower(std::string s)
+std::string toLower(std::string_view s)
 {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+    std::string out(s);
+    std::ranges::transform(out, out.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });
-    return s;
+    return out;
 }
 
 // ITU-T G.711 mu-law conversion
@@ -167,7 +170,7 @@ void downsample48kStereoTo8kMono(const int16_t* pcm48kStereo,
 
 } // namespace
 
-owt_base::FrameFormat parseAudioCodec(const std::string& codec)
+owt_base::FrameFormat parseAudioCodec(std::string_view codec)
 {
     const std::string lower = toLower(codec);
     if (lower == "opus" || lower == "opus_48000_2") {
@@ -234,6 +237,7 @@ std::vector<std::string> supportedAudioCodecs()
         "pcma",
         "pcm_48000_2",
     };
+    codecs.reserve(8);
     if (avcodec_find_decoder(AV_CODEC_ID_ADPCM_G722) &&
         avcodec_find_encoder(AV_CODEC_ID_ADPCM_G722)) {
         codecs.emplace_back("g722_16000_1");

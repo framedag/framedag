@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -34,14 +35,14 @@ public:
     void start();
     void stop();
 
-    uint16_t localAudioPort() const { return m_localAudioPort; }
-    uint16_t localVideoPort() const { return m_localVideoPort; }
+    [[nodiscard]] uint16_t localAudioPort() const noexcept { return m_localAudioPort; }
+    [[nodiscard]] uint16_t localVideoPort() const noexcept { return m_localVideoPort; }
 
     // FrameDestination (outbound room -> SIP peer)
     void onFrame(const owt_base::Frame& frame) override;
 
-    uint64_t packetsIn() const { return m_packetsIn.load(std::memory_order_acquire); }
-    uint64_t packetsOut() const { return m_packetsOut.load(std::memory_order_acquire); }
+    [[nodiscard]] uint64_t packetsIn() const noexcept { return m_packetsIn.load(std::memory_order_acquire); }
+    [[nodiscard]] uint64_t packetsOut() const noexcept { return m_packetsOut.load(std::memory_order_acquire); }
 
 private:
     void receiveLoop(boost::asio::ip::udp::socket& sock, bool isVideo);
@@ -52,8 +53,7 @@ private:
                        uint32_t ts,
                        uint32_t ssrc,
                        bool marker,
-                       const uint8_t* payload,
-                       size_t payloadLen);
+                       std::span<const uint8_t> payload);
 
     std::string m_localIp;
     boost::asio::io_context m_ioc;

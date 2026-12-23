@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -53,7 +54,7 @@ public:
         std::function<void(const std::string& candidateSdp)> onLocalCandidate;
         std::function<void()> onGatheringDone;
         std::function<void(IceState state)> onStateChanged;
-        std::function<void(const uint8_t* data, size_t len)> onDataReceived;
+        std::function<void(std::span<const uint8_t> data)> onDataReceived;
     };
 
     IceTransport(Config config, Callbacks callbacks);
@@ -69,7 +70,7 @@ public:
     std::string getLocalPwd() const;
     bool setRemoteCredentials(const std::string& ufrag, const std::string& pwd);
     bool addRemoteCandidate(const std::string& candidateSdp);
-    int sendPacket(const uint8_t* data, size_t len);
+    int sendPacket(std::span<const uint8_t> data);
     IceState state() const { return m_state.load(std::memory_order_acquire); }
 
 private:
@@ -94,7 +95,7 @@ private:
     void emitCandidate(const std::string& candidateSdp);
     void handleGatheringDone();
     void handleStateChanged(NiceComponentState niceState);
-    void handleRecv(const uint8_t* data, size_t len);
+    void handleRecv(std::span<const uint8_t> data);
 
     Config m_config;
     Callbacks m_callbacks;

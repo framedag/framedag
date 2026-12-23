@@ -53,25 +53,25 @@ public:
         const size_t n = frame.length / sizeof(int16_t);
         std::vector<int16_t> pcm(n);
         std::memcpy(pcm.data(), frame.payload, n * sizeof(int16_t));
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_frames.push_back(std::move(pcm));
     }
 
     size_t count() const
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         return m_frames.size();
     }
 
     std::vector<int16_t> lastFrame() const
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         return m_frames.empty() ? std::vector<int16_t>{} : m_frames.back();
     }
 
     void clear()
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_frames.clear();
     }
 
@@ -120,7 +120,7 @@ TEST(AudioMixerEngineTest, MixMinusAndMuteAndVad)
         "test-room",
         "mix-1",
         [&](const std::string& streamId, const std::string& owner, const std::string& /*codec*/) {
-            std::lock_guard<std::mutex> lock(vadMutex);
+            std::scoped_lock lock(vadMutex);
             lastVadStream = streamId;
             lastVadOwner = owner;
             vadCount.fetch_add(1, std::memory_order_release);
@@ -194,7 +194,7 @@ TEST(AudioMixerEngineTest, MixMinusAndMuteAndVad)
     }
     EXPECT_GE(vadCount.load(std::memory_order_acquire), 1);
     {
-        std::lock_guard<std::mutex> lock(vadMutex);
+        std::scoped_lock lock(vadMutex);
         EXPECT_EQ(lastVadStream, "inB");
         EXPECT_EQ(lastVadOwner, "bob");
     }

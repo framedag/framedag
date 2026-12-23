@@ -91,13 +91,13 @@ public:
     const webrtc::Environment& env() const override { return m_runtime.env; }
     std::shared_ptr<webrtc::Call> call() override
     {
-        std::lock_guard<std::mutex> lock(m_stateMutex);
+        std::scoped_lock lock(m_stateMutex);
         return m_call;
     }
     webrtc::TaskQueueBase* taskQueue() override { return m_runtime.callQueue.get(); }
     ControllerSendPtr rtpTransportController() override
     {
-        std::lock_guard<std::mutex> lock(m_stateMutex);
+        std::scoped_lock lock(m_stateMutex);
         return m_transportControllerSend;
     }
     uint32_t estimatedBandwidth(uint32_t ssrc) override;
@@ -141,7 +141,7 @@ RtcAdapterImpl::~RtcAdapterImpl()
     ControllerSendPtr ctrl;
     CallPtr callPtr;
     {
-        std::lock_guard<std::mutex> lock(m_stateMutex);
+        std::scoped_lock lock(m_stateMutex);
         ctrl = std::move(m_transportControllerSend);
         callPtr = std::move(m_call);
     }
@@ -174,7 +174,7 @@ void RtcAdapterImpl::initCall()
             webrtc::CallConfig callConfig(m_runtime.env, m_runtime.callQueue.get());
             std::shared_ptr<webrtc::Call> created(webrtc::Call::Create(std::move(callConfig)));
             {
-                std::lock_guard<std::mutex> lock(m_stateMutex);
+                std::scoped_lock lock(m_stateMutex);
                 m_call = std::move(created);
             }
             done.Set();
@@ -203,7 +203,7 @@ void RtcAdapterImpl::initRtpTransportController()
             auto ctrl = std::make_shared<webrtc::RtpTransportControllerSend>(config);
             ctrl->RegisterTargetTransferRateObserver(this);
             {
-                std::lock_guard<std::mutex> lock(m_stateMutex);
+                std::scoped_lock lock(m_stateMutex);
                 m_transportControllerSend = std::move(ctrl);
             }
             done.Set();
@@ -216,13 +216,13 @@ void RtcAdapterImpl::OnTargetTransferRate(webrtc::TargetTransferRate msg)
 {
     const uint32_t target_bitrate_bps = static_cast<uint32_t>(msg.target_rate.bps());
     RTC_LOG(LS_INFO) << "OnTargetTransferRate(bps): " << target_bitrate_bps;
-    std::lock_guard<std::mutex> guard(m_bitrateMutex);
+    std::scoped_lock guard(m_bitrateMutex);
     m_estimatedBandwidth = target_bitrate_bps;
 }
 
 void RtcAdapterImpl::registerVideoSender(uint32_t ssrc)
 {
-    std::lock_guard<std::mutex> guard(m_bitrateMutex);
+    std::scoped_lock guard(m_bitrateMutex);
     m_sendBitrate[ssrc] = 0;
     m_adjustBitrate[ssrc] = false;
     m_allocBitrate[ssrc] = 0;
@@ -230,7 +230,7 @@ void RtcAdapterImpl::registerVideoSender(uint32_t ssrc)
 
 void RtcAdapterImpl::deregisterVideoSender(uint32_t ssrc)
 {
-    std::lock_guard<std::mutex> guard(m_bitrateMutex);
+    std::scoped_lock guard(m_bitrateMutex);
     m_sendBitrate.erase(ssrc);
     m_adjustBitrate.erase(ssrc);
     m_allocBitrate.erase(ssrc);
@@ -241,8 +241,8 @@ void RtcAdapterImpl::notifyBitrate(uint32_t total_bitrate_bps,
                                    bool adjustable,
                                    uint32_t ssrc)
 {
-    std::lock_guard<std::mutex> guard(m_bitrateMutex);
-    if (m_sendBitrate.count(ssrc) == 0) {
+    std::scoped_lock guard(m_bitrateMutex);
+    if (!m_sendBitrate.contains(ssrc)) {
         return;
     }
     m_sendBitrate[ssrc] = total_bitrate_bps;
@@ -283,7 +283,7 @@ void RtcAdapterImpl::notifyBitrate(uint32_t total_bitrate_bps,
 
 uint32_t RtcAdapterImpl::estimatedBandwidth(uint32_t ssrc)
 {
-    std::lock_guard<std::mutex> guard(m_bitrateMutex);
+    std::scoped_lock guard(m_bitrateMutex);
     auto it = m_allocBitrate.find(ssrc);
     return it != m_allocBitrate.end() ? it->second : 0;
 }
@@ -291,12 +291,12 @@ uint32_t RtcAdapterImpl::estimatedBandwidth(uint32_t ssrc)
 VideoReceiveAdapter* RtcAdapterImpl::createVideoReceiver(const Config& config)
 {
     initCall();
-    return new VideoReceiveAdapterImpl(this, config);
+    return std::make_unique<VideoReceiveAdapterImpl>(this, config).release();
 }
 
 void RtcAdapterImpl::destroyVideoReceiver(VideoReceiveAdapter* video_recv_adapter)
 {
-    delete video_recv_adapter;
+    std::unique_ptr<VideoReceiveAdapter> owner(video_recv_adapter);
 }
 
 VideoSendAdapter* RtcAdapterImpl::createVideoSender(const Config& config)
@@ -304,12 +304,12 @@ VideoSendAdapter* RtcAdapterImpl::createVideoSender(const Config& config)
     if (config.bandwidth_estimation) {
         initRtpTransportController();
     }
-    return new VideoSendAdapterImpl(this, config, this);
+    return std::make_unique<VideoSendAdapterImpl>(this, config, this).release();
 }
 
 void RtcAdapterImpl::destroyVideoSender(VideoSendAdapter* video_send_adapter)
 {
-    delete video_send_adapter;
+    std::unique_ptr<VideoSendAdapter> owner(video_send_adapter);
 }
 
 AudioReceiveAdapter* RtcAdapterImpl::createAudioReceiver(const Config& /*config*/)
@@ -321,22 +321,22 @@ void RtcAdapterImpl::destroyAudioReceiver(AudioReceiveAdapter* /*audio_recv_adap
 
 AudioSendAdapter* RtcAdapterImpl::createAudioSender(const Config& config)
 {
-    return new AudioSendAdapterImpl(this, config);
+    return std::make_unique<AudioSendAdapterImpl>(this, config).release();
 }
 
 void RtcAdapterImpl::destroyAudioSender(AudioSendAdapter* audio_send_adapter)
 {
-    delete audio_send_adapter;
+    std::unique_ptr<AudioSendAdapter> owner(audio_send_adapter);
 }
 
 RtcAdapter* RtcAdapterFactory::CreateRtcAdapter()
 {
-    return new RtcAdapterImpl();
+    return std::make_unique<RtcAdapterImpl>().release();
 }
 
 void RtcAdapterFactory::DestroyRtcAdapter(RtcAdapter* adapter)
 {
-    delete adapter;
+    std::unique_ptr<RtcAdapter> owner(adapter);
 }
 
 } // namespace rtc_adapter

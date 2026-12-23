@@ -64,9 +64,9 @@ public:
     std::shared_ptr<owt_base::I420Buffer> composeOnce(uint32_t timestamp90k,
                                                       bool deliver = true);
 
-    uint32_t width() const { return m_width; }
-    uint32_t height() const { return m_height; }
-    uint32_t fps() const { return m_fps; }
+    [[nodiscard]] uint32_t width() const noexcept { return m_width; }
+    [[nodiscard]] uint32_t height() const noexcept { return m_height; }
+    [[nodiscard]] uint32_t fps() const noexcept { return m_fps; }
 
 private:
     struct InputSlot {

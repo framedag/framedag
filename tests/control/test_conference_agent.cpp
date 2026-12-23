@@ -70,7 +70,7 @@ TEST(ConferenceAgentTest, RoomStateOamAndNotifications)
         auto reader = stub->ListenToNotifications(&listenCtx, lreq);
         owt::conference_agent::SignalingNotification n;
         while (reader->Read(&n)) {
-            std::lock_guard<std::mutex> lock(notifMutex);
+            std::scoped_lock lock(notifMutex);
             if (n.name() == "participant") {
                 auto j = json::parse(n.data(), nullptr, false);
                 if (!j.is_discarded() && j.value("action", "") == "join") ++gotJoin;
@@ -287,7 +287,7 @@ TEST(ConferenceAgentTest, FullOrchestrationWithClusterWebRtcAndMcu)
                 auto j = json::parse(n.data(), nullptr, false);
                 if (!j.is_discarded() && j.contains("signaling") &&
                     j["signaling"].value("type", "") == "answer") {
-                    std::lock_guard<std::mutex> lock(sdpMutex);
+                    std::scoped_lock lock(sdpMutex);
                     gotAnswer = true;
                     sdpCv.notify_all();
                 }

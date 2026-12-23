@@ -44,12 +44,14 @@ public:
 
     ClusterWorkerClient(const ClusterWorkerClient&) = delete;
     ClusterWorkerClient& operator=(const ClusterWorkerClient&) = delete;
+    ClusterWorkerClient(ClusterWorkerClient&&) = delete;
+    ClusterWorkerClient& operator=(ClusterWorkerClient&&) = delete;
 
     bool start(std::string* errorOut = nullptr);
     void stop();
 
-    bool isJoined() const { return m_joined.load(std::memory_order_acquire); }
-    uint64_t rejoinCount() const { return m_rejoinCount.load(std::memory_order_acquire); }
+    [[nodiscard]] bool isJoined() const noexcept { return m_joined.load(std::memory_order_acquire); }
+    [[nodiscard]] uint64_t rejoinCount() const noexcept { return m_rejoinCount.load(std::memory_order_acquire); }
 
 private:
     bool sendJoin(std::string* errorOut);

@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace owt_portal {
 
@@ -30,7 +31,7 @@ struct PortalConfig {
     std::string tlsCertFile;
     std::string tlsKeyFile;
 
-    static PortalConfig loadFromToml(const std::string& path);
+    [[nodiscard]] static PortalConfig loadFromToml(std::string_view path);
 };
 
 } // namespace owt_portal

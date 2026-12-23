@@ -5,6 +5,7 @@
 #ifndef RTCP_H_
 #define RTCP_H_
 
+#include <array>
 #include <cstdint>
 #include <netinet/in.h>
 
@@ -51,7 +52,7 @@ public:
     constexpr ReportBlock() noexcept
         : sourceSsrc_(0)
         , fractionLost_(0)
-        , cumulativeLost_{0, 0, 0}
+        , cumulativeLost_{}
         , highestSeqNumber_(0)
         , jitter_(0)
         , lsr_(0)
@@ -94,7 +95,7 @@ public:
 private:
     uint32_t sourceSsrc_;
     uint8_t fractionLost_;
-    uint8_t cumulativeLost_[3];
+    std::array<uint8_t, 3> cumulativeLost_{};
     uint32_t highestSeqNumber_;
     uint32_t jitter_;
     uint32_t lsr_;

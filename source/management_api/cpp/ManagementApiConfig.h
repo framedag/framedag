@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace owt_mgmt {
@@ -54,7 +55,7 @@ struct ManagementApiConfig {
     std::string tlsKeyFile;
     std::string demoDir;
 
-    static ManagementApiConfig loadFromToml(const std::string& path);
+    [[nodiscard]] static ManagementApiConfig loadFromToml(std::string_view path);
 };
 
 } // namespace owt_mgmt

@@ -5,6 +5,7 @@
 #include "AudioUtilitiesNew.h"
 
 #include <array>
+#include <ranges>
 
 #include "rtputils.h"
 
@@ -33,10 +34,11 @@ constexpr std::array<AudioCodecInsMap, 9> kCodecInsDB{{
 
 std::optional<CodecInst> findAudioCodecInst(FrameFormat format) noexcept
 {
-    for (const auto& entry : kCodecInsDB) {
-        if (entry.format == format) {
-            return entry.codec;
-        }
+    const auto it = std::ranges::find_if(kCodecInsDB, [format](const auto& entry) {
+        return entry.format == format;
+    });
+    if (it != kCodecInsDB.end()) {
+        return it->codec;
     }
     return std::nullopt;
 }
@@ -60,12 +62,10 @@ int getAudioPltype(FrameFormat format) noexcept
 
 FrameFormat getAudioFrameFormat(int pltype) noexcept
 {
-    for (const auto& entry : kCodecInsDB) {
-        if (entry.codec.pltype == pltype) {
-            return entry.format;
-        }
-    }
-    return FRAME_FORMAT_UNKNOWN;
+    const auto it = std::ranges::find_if(kCodecInsDB, [pltype](const auto& entry) {
+        return entry.codec.pltype == pltype;
+    });
+    return it != kCodecInsDB.end() ? it->format : FRAME_FORMAT_UNKNOWN;
 }
 
 int32_t getAudioSampleRate(FrameFormat format) noexcept

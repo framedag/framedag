@@ -65,7 +65,7 @@ std::string inferMuxerFormat(const std::string& url, const std::string& override
         return f;
     }
     const std::string lurl = toLower(url);
-    if (lurl.rfind("rtmp://", 0) == 0 || lurl.rfind("rtmps://", 0) == 0) return "flv";
+    if (lurl.starts_with("rtmp://") || lurl.starts_with("rtmps://")) return "flv";
     if (lurl.find(".m3u8") != std::string::npos) return "hls";
     if (lurl.find(".flv") != std::string::npos) return "flv";
     if (lurl.find(".ts") != std::string::npos) return "mpegts";
@@ -173,7 +173,7 @@ StreamingMuxer::~StreamingMuxer()
 
 bool StreamingMuxer::start()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (m_running.load(std::memory_order_acquire)) {
         return true;
     }
@@ -204,7 +204,7 @@ bool StreamingMuxer::start()
 
 void StreamingMuxer::stop()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_running.exchange(false, std::memory_order_acq_rel)) {
         return;
     }
@@ -258,7 +258,7 @@ void StreamingMuxer::onFrame(const owt_base::Frame& frame)
                           : (frame.format == owt_base::FRAME_FORMAT_OPUS ? 2u : 1u);
     }
 
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_running.load(std::memory_order_acquire)) {
         return;
     }

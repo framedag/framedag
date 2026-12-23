@@ -5,6 +5,7 @@
 #ifndef RTPHEADEREXT_H_
 #define RTPHEADEREXT_H_
 
+#include <array>
 #include <cstdint>
 
 class RTPExtensionTransmissionTimeOffset {
@@ -14,7 +15,7 @@ public:
     constexpr RTPExtensionTransmissionTimeOffset() noexcept
         : length_(2)
         , id_(2)
-        , payload_{0, 0, 0}
+        , payload_{}
     {
     }
 
@@ -49,7 +50,7 @@ public:
 private:
     uint8_t length_ : 4;
     uint8_t id_ : 4;
-    uint8_t payload_[3];
+    std::array<uint8_t, 3> payload_{};
 };
 
 static_assert(sizeof(RTPExtensionTransmissionTimeOffset) == 4,

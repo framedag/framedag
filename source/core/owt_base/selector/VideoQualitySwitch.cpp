@@ -52,7 +52,7 @@ VideoQualitySwitch::~VideoQualitySwitch()
 {
     int activeIdx = -1;
     {
-        std::lock_guard<std::mutex> lock(m_switchMutex);
+        std::scoped_lock lock(m_switchMutex);
         activeIdx = m_current;
         m_current = -1;
     }
@@ -100,7 +100,7 @@ void VideoQualitySwitch::setTargetBitrate(uint32_t targetBps)
     bool requestKeyFrame = false;
 
     {
-        std::lock_guard<std::mutex> lock(m_switchMutex);
+        std::scoped_lock lock(m_switchMutex);
         const uint64_t tsNow = steadyNowMs();
         if (m_lastUpdateTime > 0 && tsNow >= m_lastUpdateTime &&
             (tsNow - m_lastUpdateTime) < kMinimalUpdatePeriodMs) {
@@ -170,7 +170,7 @@ void VideoQualitySwitch::BitrateCounter::onFrame(const Frame& frame)
     constexpr uint64_t kBucketIntervalMs = kBitrateCountPeriodMs / kBucketNum;
     const uint64_t bits = static_cast<uint64_t>(frame.length) * 8ULL;
 
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (m_timeFrames.empty() || (tsNow >= m_timeFrames.back().timeStamp &&
                                  (tsNow - m_timeFrames.back().timeStamp) >= kBucketIntervalMs)) {
         m_timeFrames.push_back(Bucket{.timeStamp = tsNow, .totalBits = 0});
@@ -186,7 +186,7 @@ void VideoQualitySwitch::BitrateCounter::onFrame(const Frame& frame)
 
 uint32_t VideoQualitySwitch::BitrateCounter::bitrate() const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (m_timeFrames.empty()) {
         return 0;
     }

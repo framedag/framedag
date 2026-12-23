@@ -8,6 +8,7 @@
 #include <atomic>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 #include <boost/beast/http.hpp>
@@ -28,7 +29,7 @@ public:
     static HttpResponse optionsResponse(unsigned version);
 
     // Blocking call (performs gRPC + waits for SDP Answer); run on worker thread, not io_context.
-    HttpResponse handleRequest(const HttpRequest& req);
+    [[nodiscard]] HttpResponse handleRequest(const HttpRequest& req);
 
 private:
     struct WhipWhepResource {

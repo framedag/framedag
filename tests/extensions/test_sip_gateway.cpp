@@ -2,11 +2,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstring>
 #include <memory>
 #include <poll.h>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -20,6 +22,8 @@
 #include <SipMessage.h>
 #include <internal/InternalClient.h>
 #include <internal/InternalServer.h>
+
+using namespace std::chrono_literals;
 
 using namespace owt_sip;
 using udp = boost::asio::ip::udp;
@@ -64,7 +68,7 @@ std::string startGrpcServer(grpc::Service* svc, std::unique_ptr<grpc::Server>& o
     return "127.0.0.1:" + std::to_string(port);
 }
 
-std::vector<uint8_t> makeRtpPacket(uint8_t pt, uint16_t seq, uint32_t ts, const std::vector<uint8_t>& payload)
+std::vector<uint8_t> makeRtpPacket(uint8_t pt, uint16_t seq, uint32_t ts, std::span<const uint8_t> payload)
 {
     std::vector<uint8_t> pkt(12 + payload.size());
     pkt[0] = 0x80;
@@ -115,10 +119,10 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         opt.setHeader("CSeq", "1 OPTIONS");
         const std::string raw = serializeSipMessage(opt);
         cli.send_to(boost::asio::buffer(raw), gwEp);
-        char buf[4096];
+        std::array<char, 4096> buf{};
         udp::endpoint from;
         const size_t n = cli.receive_from(boost::asio::buffer(buf), from);
-        auto rep = parseSipMessage(std::string_view(buf, n));
+        auto rep = parseSipMessage(std::string_view(buf.data(), n));
         ASSERT_TRUE(rep.has_value());
         EXPECT_EQ(rep->statusCode, 200);
     }
@@ -137,7 +141,7 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         uint16_t gwAudioPort = 0;
 
         std::thread uasThread([&] {
-            char buf[8192];
+            std::array<char, 8192> buf{};
             udp::endpoint from;
             while (!sawBye.load()) {
                 struct pollfd pfd{};
@@ -150,7 +154,7 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
                 boost::system::error_code ec;
                 const size_t n = uasSig.receive_from(boost::asio::buffer(buf), from, 0, ec);
                 if (ec) continue;
-                auto msg = parseSipMessage(std::string_view(buf, n));
+                auto msg = parseSipMessage(std::string_view(buf.data(), n));
                 if (!msg || !msg->isRequest) continue;
                 if (msg->method == "INVITE") {
                     sawInvite.store(true);
@@ -190,7 +194,7 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
 
         std::atomic<bool> stopRtp{false};
         std::thread rtpRx([&] {
-            char buf[2048];
+            std::array<char, 2048> buf{};
             udp::endpoint from;
             while (!stopRtp.load()) {
                 struct pollfd pfd{};
@@ -226,7 +230,7 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         ASSERT_TRUE(stub->MakeCall(&mctx, mreq, &mrep).ok());
         EXPECT_EQ(mrep.status(), "established");
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        std::this_thread::sleep_for(150ms);
 
         // Send outbound audio from room -> GW -> UAS
         std::vector<uint8_t> pcmu(160, 0x7F);
@@ -237,7 +241,7 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
             af.length = static_cast<uint32_t>(pcmu.size());
             af.timeStamp = static_cast<uint32_t>(i * 160);
             roomAudioSrc.onFrame(af);
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            std::this_thread::sleep_for(10ms);
         }
 
         // Send inbound RTP from UAS -> GW -> InternalServer
@@ -246,16 +250,16 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         owt_base::InternalClient inCli(mrep.inboundstreamid(), "tcp", mrep.internalip(),
                                        static_cast<unsigned int>(mrep.internalport()), &cliListener);
         inCli.addAudioDestination(&inDest);
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::this_thread::sleep_for(100ms);
         ASSERT_GT(gwAudioPort, 0u);
         for (int i = 0; i < 5; ++i) {
             auto pkt = makeRtpPacket(0, static_cast<uint16_t>(i + 1), static_cast<uint32_t>(i * 160), pcmu);
             uasAudio.send_to(boost::asio::buffer(pkt), udp::endpoint(loopback, gwAudioPort));
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            std::this_thread::sleep_for(10ms);
         }
 
         for (int i = 0; i < 20 && (rtpFromGw.load() == 0 || inDest.count.load() == 0); ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            std::this_thread::sleep_for(20ms);
         }
         EXPECT_TRUE(sawInvite.load());
         EXPECT_TRUE(sawAck.load());
@@ -270,7 +274,7 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         ASSERT_TRUE(stub->EndCall(&ectx, ereq, &erep).ok());
 
         for (int i = 0; i < 20 && !sawBye.load(); ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            std::this_thread::sleep_for(20ms);
         }
         EXPECT_TRUE(sawBye.load());
 
@@ -303,11 +307,11 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         uac.send_to(boost::asio::buffer(rawInv), gwEp);
 
         bool got200 = false;
-        char buf[8192];
+        std::array<char, 8192> buf{};
         udp::endpoint from;
         for (int i = 0; i < 4 && !got200; ++i) {
             const size_t n = uac.receive_from(boost::asio::buffer(buf), from);
-            auto rep = parseSipMessage(std::string_view(buf, n));
+            auto rep = parseSipMessage(std::string_view(buf.data(), n));
             if (rep && !rep->isRequest && rep->statusCode == 200) {
                 got200 = true;
             }
@@ -326,7 +330,7 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         const std::string rawBye = serializeSipMessage(bye);
         uac.send_to(boost::asio::buffer(rawBye), gwEp);
         const size_t n = uac.receive_from(boost::asio::buffer(buf), from);
-        auto byeRep = parseSipMessage(std::string_view(buf, n));
+        auto byeRep = parseSipMessage(std::string_view(buf.data(), n));
         ASSERT_TRUE(byeRep.has_value());
         EXPECT_EQ(byeRep->statusCode, 200);
     }

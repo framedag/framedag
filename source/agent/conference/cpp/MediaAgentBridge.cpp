@@ -23,7 +23,7 @@ void MediaAgentBridge::stopAllListeners()
     m_stopping.store(true, std::memory_order_release);
     std::unordered_map<std::string, std::unique_ptr<StreamListener>> listeners;
     {
-        std::lock_guard<std::mutex> lock(m_listenerMutex);
+        std::scoped_lock lock(m_listenerMutex);
         listeners.swap(m_listeners);
     }
     for (auto& [key, l] : listeners) {
@@ -42,7 +42,7 @@ void MediaAgentBridge::stopAllListeners()
 
 std::shared_ptr<grpc::Channel> MediaAgentBridge::getOrCreateChannel(const std::string& endpoint)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_channels.find(endpoint);
     if (it != m_channels.end()) {
         return it->second;
@@ -57,7 +57,7 @@ owt::cluster_manager::ClusterManager::Stub* MediaAgentBridge::clusterStub()
     if (m_config.clusterManagerAddress.empty()) {
         return nullptr;
     }
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_clusterStub) {
         auto ch = grpc::CreateChannel(
             m_config.clusterManagerAddress, grpc::InsecureChannelCredentials());
@@ -809,8 +809,8 @@ void MediaAgentBridge::startWebRtcListener(const std::string& endpoint,
                                            ProgressCallback cb)
 {
     const std::string key = "webrtc:" + endpoint;
-    std::lock_guard<std::mutex> lock(m_listenerMutex);
-    if (m_stopping.load(std::memory_order_acquire) || m_listeners.count(key) > 0) {
+    std::scoped_lock lock(m_listenerMutex);
+    if (m_stopping.load(std::memory_order_acquire) || m_listeners.contains(key)) {
         return;
     }
     auto listener = std::make_unique<StreamListener>();
@@ -838,8 +838,8 @@ void MediaAgentBridge::startAudioListener(const std::string& endpoint,
                                           ProgressCallback cb)
 {
     const std::string key = "audio:" + endpoint;
-    std::lock_guard<std::mutex> lock(m_listenerMutex);
-    if (m_stopping.load(std::memory_order_acquire) || m_listeners.count(key) > 0) {
+    std::scoped_lock lock(m_listenerMutex);
+    if (m_stopping.load(std::memory_order_acquire) || m_listeners.contains(key)) {
         return;
     }
     auto listener = std::make_unique<StreamListener>();
@@ -867,8 +867,8 @@ void MediaAgentBridge::startVideoListener(const std::string& endpoint,
                                           ProgressCallback cb)
 {
     const std::string key = "video:" + endpoint;
-    std::lock_guard<std::mutex> lock(m_listenerMutex);
-    if (m_stopping.load(std::memory_order_acquire) || m_listeners.count(key) > 0) {
+    std::scoped_lock lock(m_listenerMutex);
+    if (m_stopping.load(std::memory_order_acquire) || m_listeners.contains(key)) {
         return;
     }
     auto listener = std::make_unique<StreamListener>();

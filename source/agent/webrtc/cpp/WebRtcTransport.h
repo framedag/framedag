@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -104,10 +105,10 @@ private:
     void maybeStartDtls();
     void registerTracks(const std::vector<NegotiatedTrack>& tracks, const std::string& operationId);
     void onIceStateChanged(IceState state);
-    void onDecryptedRtp(const uint8_t* data, size_t len);
-    void onDecryptedRtcp(const uint8_t* data, size_t len);
-    void sendRawRtp(const uint8_t* data, size_t len, int internalPt, int negotiatedPt);
-    void sendRawRtcp(const uint8_t* data, size_t len);
+    void onDecryptedRtp(std::span<const uint8_t> data);
+    void onDecryptedRtcp(std::span<const uint8_t> data);
+    void sendRawRtp(std::span<const uint8_t> data, int internalPt, int negotiatedPt);
+    void sendRawRtcp(std::span<const uint8_t> data);
 
     static owt_base::FrameFormat codecNameToFormat(const std::string& name);
     static int formatToInternalPt(owt_base::FrameFormat format);

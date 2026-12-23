@@ -11,6 +11,8 @@
 
 #include "ClusterManagerService.h"
 
+using namespace std::chrono_literals;
+
 TEST(ClusterManagerTest, JoinScheduleStrategiesAndTaskLifecycle)
 {
     owt_cluster::ClusterManagerConfig cfg;
@@ -240,7 +242,7 @@ TEST(ClusterManagerTest, HeartbeatTimeoutEvictsDeadWorker)
     }
 
     // Stop heartbeating and wait > 3 watchdog ticks.
-    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    std::this_thread::sleep_for(250ms);
 
     {
         grpc::ClientContext ctx;

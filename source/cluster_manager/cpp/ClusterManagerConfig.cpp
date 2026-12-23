@@ -8,7 +8,7 @@
 
 namespace owt_cluster {
 
-ClusterManagerConfig ClusterManagerConfig::loadFromToml(const std::string& path)
+ClusterManagerConfig ClusterManagerConfig::loadFromToml(std::string_view path)
 {
     ClusterManagerConfig cfg;
     auto tbl = toml::parse_file(path);

@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -22,7 +23,7 @@ class MockSource : public FrameSource {
 public:
     void push(const Frame& f) { deliverFrame(f); }
     void onFeedback(const FeedbackMsg& msg) override {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::scoped_lock lock(mtx);
         feedbackCmds.push_back(msg.cmd);
         cv.notify_all();
     }
@@ -43,7 +44,7 @@ public:
 class MockDest : public FrameDestination {
 public:
     void onFrame(const Frame& f) override {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::scoped_lock lock(mtx);
         received.assign(f.payload, f.payload + f.length);
         receivedFormat = f.format;
         receivedTs = f.timeStamp;
@@ -63,7 +64,7 @@ public:
 class ServerListener : public InternalServer::Listener {
 public:
     void onConnected(const std::string& id) override {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::scoped_lock lock(mtx);
         connectedId = id;
         cv.notify_all();
     }
@@ -175,9 +176,9 @@ TEST(InternalTransportTest, OversizedLengthHeaderClosesSessionAndRapidClientClos
     class CountingServerListener : public TransportServer::Listener {
     public:
         void onSessionAdded(int) override { added.fetch_add(1); }
-        void onSessionData(int, uint8_t*, uint32_t) override { dataHits.fetch_add(1); }
+        void onSessionData(int, std::span<const uint8_t>) override { dataHits.fetch_add(1); }
         void onSessionRemoved(int) override {
-            std::lock_guard<std::mutex> lock(mtx);
+            std::scoped_lock lock(mtx);
             removed.fetch_add(1);
             cv.notify_all();
         }

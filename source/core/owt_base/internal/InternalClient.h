@@ -8,6 +8,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 
 #include <logger.h>
@@ -58,7 +59,7 @@ public:
 
     // TransportClient::Listener
     void onConnected() override;
-    void onData(uint8_t* data, uint32_t len) override;
+    void onData(std::span<const uint8_t> data) override;
     void onDisconnected() override;
 
 private:

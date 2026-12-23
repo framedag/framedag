@@ -58,7 +58,7 @@ void FFmpegFrameDecoder::resetLocked()
 
 bool FFmpegFrameDecoder::init(FrameFormat format)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     resetLocked();
 
     const AVCodecID codecId = toAVCodecId(format);
@@ -109,7 +109,7 @@ void FFmpegFrameDecoder::onFrame(const Frame& frame)
 
     std::vector<DecodedOutput> outputs;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (!m_decCtx || !m_decFrame || !m_packet || !m_bufferManager) {
             return;
         }

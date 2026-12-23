@@ -103,7 +103,7 @@ public:
     void onConnected(const std::string& id) override;
     void onDisconnected(const std::string& id) override;
 
-    VideoMixerEngine* mixer() { return m_mixer.get(); }
+    [[nodiscard]] VideoMixerEngine* mixer() noexcept { return m_mixer.get(); }
 
 private:
     struct NotificationQueue {

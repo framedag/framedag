@@ -84,7 +84,7 @@ struct AnalyticsAgentService::SessionPipeline final : public owt_base::FrameDest
         if (!frame.payload || frame.length == 0) {
             return;
         }
-        std::lock_guard<std::mutex> lock(mutex);
+        std::scoped_lock lock(mutex);
 
         // Video frames
         if (videoAnalyzer &&
@@ -174,9 +174,9 @@ void AnalyticsAgentService::shutdown()
 {
     m_shuttingDown.store(true, std::memory_order_release);
     {
-        std::lock_guard<std::mutex> lock(m_eventMutex);
+        std::scoped_lock lock(m_eventMutex);
         for (auto& q : m_listeners) {
-            std::lock_guard<std::mutex> qlock(q->mutex);
+            std::scoped_lock qlock(q->mutex);
             q->closed = true;
             q->cv.notify_all();
         }
@@ -184,7 +184,7 @@ void AnalyticsAgentService::shutdown()
 
     std::vector<std::shared_ptr<AnalysisSession>> toStop;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         for (auto& [id, sess] : m_sessions) {
             (void)id;
             toStop.push_back(sess);
@@ -221,10 +221,10 @@ void AnalyticsAgentService::emitEvent(const std::string& sessionId,
     owt_base::MetricsRegistry::instance().incrementCounter(
         "owt_analytics_events_emitted_total", 1.0, "Total analytics events emitted");
 
-    std::lock_guard<std::mutex> lock(m_eventMutex);
+    std::scoped_lock lock(m_eventMutex);
     for (auto& q : m_listeners) {
         if (q->filterId == "*" || q->filterId == sessionId) {
-            std::lock_guard<std::mutex> qlock(q->mutex);
+            std::scoped_lock qlock(q->mutex);
             q->items.push(ev);
             q->cv.notify_one();
         }
@@ -302,7 +302,7 @@ grpc::Status AnalyticsAgentService::StartAnalysis(
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_sessions[id] = sess;
     }
 
@@ -324,7 +324,7 @@ grpc::Status AnalyticsAgentService::StopAnalysis(
 {
     std::shared_ptr<AnalysisSession> sess;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_sessions.find(request->id());
         if (it == m_sessions.end()) {
             return grpc::Status(grpc::StatusCode::NOT_FOUND, "Analysis session not found");
@@ -355,7 +355,7 @@ grpc::Status AnalyticsAgentService::ListAnalyses(
     const owt::Empty* /*request*/,
     owt::analytics_agent::AnalysisList* response)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     for (const auto& [id, sess] : m_sessions) {
         (void)id;
         auto* info = response->add_sessions();
@@ -376,7 +376,7 @@ grpc::Status AnalyticsAgentService::ListenToEvents(
     auto q = std::make_shared<EventQueue>();
     q->filterId = request->id().empty() ? "*" : request->id();
     {
-        std::lock_guard<std::mutex> lock(m_eventMutex);
+        std::scoped_lock lock(m_eventMutex);
         if (m_shuttingDown.load(std::memory_order_acquire)) {
             return grpc::Status::OK;
         }
@@ -406,9 +406,8 @@ grpc::Status AnalyticsAgentService::ListenToEvents(
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_eventMutex);
-        m_listeners.erase(std::remove(m_listeners.begin(), m_listeners.end(), q),
-                          m_listeners.end());
+        std::scoped_lock lock(m_eventMutex);
+        std::erase(m_listeners, q);
     }
     return grpc::Status::OK;
 }

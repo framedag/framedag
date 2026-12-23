@@ -155,25 +155,25 @@ public:
     };
 
     [[nodiscard]] std::unique_ptr<VideoReceiveAdapter, VideoReceiveDeleter>
-    makeVideoReceiver(const Config& cfg)
+    makeVideoReceiver(const Config& cfg) noexcept
     {
         return {createVideoReceiver(cfg), VideoReceiveDeleter{this}};
     }
 
     [[nodiscard]] std::unique_ptr<VideoSendAdapter, VideoSendDeleter>
-    makeVideoSender(const Config& cfg)
+    makeVideoSender(const Config& cfg) noexcept
     {
         return {createVideoSender(cfg), VideoSendDeleter{this}};
     }
 
     [[nodiscard]] std::unique_ptr<AudioReceiveAdapter, AudioReceiveDeleter>
-    makeAudioReceiver(const Config& cfg)
+    makeAudioReceiver(const Config& cfg) noexcept
     {
         return {createAudioReceiver(cfg), AudioReceiveDeleter{this}};
     }
 
     [[nodiscard]] std::unique_ptr<AudioSendAdapter, AudioSendDeleter>
-    makeAudioSender(const Config& cfg)
+    makeAudioSender(const Config& cfg) noexcept
     {
         return {createAudioSender(cfg), AudioSendDeleter{this}};
     }
@@ -202,7 +202,7 @@ public:
         }
     };
 
-    [[nodiscard]] static std::unique_ptr<RtcAdapter, Deleter> CreateUnique()
+    [[nodiscard]] static std::unique_ptr<RtcAdapter, Deleter> CreateUnique() noexcept
     {
         return std::unique_ptr<RtcAdapter, Deleter>(CreateRtcAdapter());
     }

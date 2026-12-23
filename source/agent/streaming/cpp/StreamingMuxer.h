@@ -38,15 +38,17 @@ public:
 
     StreamingMuxer(const StreamingMuxer&) = delete;
     StreamingMuxer& operator=(const StreamingMuxer&) = delete;
+    StreamingMuxer(StreamingMuxer&&) = delete;
+    StreamingMuxer& operator=(StreamingMuxer&&) = delete;
 
     bool start();
     void stop();
 
     void onFrame(const owt_base::Frame& frame) override;
 
-    bool isRunning() const { return m_running.load(std::memory_order_acquire); }
-    uint64_t packetsWritten() const { return m_packetsWritten.load(std::memory_order_acquire); }
-    std::string resolvedFormat() const { return m_resolvedFormat; }
+    [[nodiscard]] bool isRunning() const noexcept { return m_running.load(std::memory_order_acquire); }
+    [[nodiscard]] uint64_t packetsWritten() const noexcept { return m_packetsWritten.load(std::memory_order_acquire); }
+    [[nodiscard]] std::string resolvedFormat() const { return m_resolvedFormat; }
 
 private:
     struct PendingFrame {

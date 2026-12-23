@@ -33,17 +33,17 @@ struct HttpJsonResult {
     std::string error;
 };
 
-HttpJsonResult httpGetJson(const std::string& url,
+[[nodiscard]] HttpJsonResult httpGetJson(const std::string& url,
                            int timeoutMs = 4000,
                            bool tlsVerify = true);
 
-HttpJsonResult httpPostFormJson(
+[[nodiscard]] HttpJsonResult httpPostFormJson(
     const std::string& url,
     const std::vector<std::pair<std::string, std::string>>& formFields,
     int timeoutMs = 4000,
     bool tlsVerify = true);
 
-std::optional<OidcDiscoveryDoc> fetchOidcDiscovery(const std::string& issuer,
+[[nodiscard]] std::optional<OidcDiscoveryDoc> fetchOidcDiscovery(const std::string& issuer,
                                                    int timeoutMs = 4000,
                                                    bool tlsVerify = true,
                                                    std::string* errorOut = nullptr);
@@ -62,11 +62,11 @@ public:
 
     explicit JwksClient(Options opts);
 
-    bool refresh(bool force, std::string& errorOut);
-    std::optional<nlohmann::json> getJwks(std::string& errorOut);
-    std::optional<OidcDiscoveryDoc> discovery(std::string& errorOut);
+    [[nodiscard]] bool refresh(bool force, std::string& errorOut);
+    [[nodiscard]] std::optional<nlohmann::json> getJwks(std::string& errorOut);
+    [[nodiscard]] std::optional<OidcDiscoveryDoc> discovery(std::string& errorOut);
 
-    bool verifyJwt(std::string_view token,
+    [[nodiscard]] bool verifyJwt(std::string_view token,
                    const JwtVerifyOptions& opts,
                    nlohmann::json& payloadOut,
                    std::string& errorOut);

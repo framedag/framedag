@@ -20,12 +20,12 @@ struct Ed25519KeyPair {
     std::string publicPem;
     std::string publicRaw32;
 
-    nlohmann::json toPublicJwk() const;
+    [[nodiscard]] nlohmann::json toPublicJwk() const;
 
-    static Ed25519KeyPair generate(const std::string& kid = "");
-    static std::optional<Ed25519KeyPair> fromPrivatePem(const std::string& pem,
+    [[nodiscard]] static Ed25519KeyPair generate(const std::string& kid = "");
+    [[nodiscard]] static std::optional<Ed25519KeyPair> fromPrivatePem(const std::string& pem,
                                                         const std::string& kid = "");
-    static Ed25519KeyPair loadOrGenerate(const std::string& path);
+    [[nodiscard]] static Ed25519KeyPair loadOrGenerate(const std::string& path);
 };
 
 struct DecodedJwt {
@@ -44,37 +44,37 @@ struct JwtVerifyOptions {
     int64_t nowEpochSec = 0; // 0 = current wall clock
 };
 
-std::string signJwtEd25519(const nlohmann::json& payload, const Ed25519KeyPair& keyPair);
-std::string signJwtHs256(const nlohmann::json& payload,
+[[nodiscard]] std::string signJwtEd25519(const nlohmann::json& payload, const Ed25519KeyPair& keyPair);
+[[nodiscard]] std::string signJwtHs256(const nlohmann::json& payload,
                          std::string_view secret,
                          const std::string& kid = "");
 
-std::optional<DecodedJwt> decodeJwtUnverified(std::string_view token);
+[[nodiscard]] std::optional<DecodedJwt> decodeJwtUnverified(std::string_view token);
 
-bool validateJwtClaims(const nlohmann::json& payload,
+[[nodiscard]] bool validateJwtClaims(const nlohmann::json& payload,
                        const JwtVerifyOptions& opts,
                        std::string& errorOut);
 
-bool verifyJwtWithJwk(std::string_view token,
+[[nodiscard]] bool verifyJwtWithJwk(std::string_view token,
                       const nlohmann::json& jwk,
                       const JwtVerifyOptions& opts,
                       nlohmann::json& payloadOut,
                       std::string& errorOut);
 
-bool verifyJwtWithJwks(std::string_view token,
+[[nodiscard]] bool verifyJwtWithJwks(std::string_view token,
                        const nlohmann::json& jwks,
                        const JwtVerifyOptions& opts,
                        nlohmann::json& payloadOut,
                        std::string& errorOut);
 
-bool verifyJwtHs256(std::string_view token,
+[[nodiscard]] bool verifyJwtHs256(std::string_view token,
                     std::string_view secret,
                     const JwtVerifyOptions& opts,
                     nlohmann::json& payloadOut,
                     std::string& errorOut);
 
 // Helper for tests to extract RSA/EC JWK from generated PEM/EVP keys.
-std::optional<nlohmann::json> publicJwkFromPem(const std::string& pem,
+[[nodiscard]] std::optional<nlohmann::json> publicJwkFromPem(const std::string& pem,
                                                const std::string& kid = "",
                                                const std::string& alg = "");
 

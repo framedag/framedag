@@ -53,7 +53,7 @@ public:
 
     [[nodiscard]] uint32_t create()
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         while (true) {
             const uint32_t ssrc = m_random.Rand(1u, 0xfffffffeu);
             if (m_used.insert(ssrc).second) {
@@ -64,7 +64,7 @@ public:
 
     void release(uint32_t ssrc)
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_used.erase(ssrc);
     }
 

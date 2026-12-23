@@ -37,12 +37,12 @@ public:
     AudioInputNode(std::string streamId, std::string ownerId, std::string codec);
     ~AudioInputNode() override = default;
 
-    const std::string& streamId() const { return m_streamId; }
-    const std::string& ownerId() const { return m_ownerId; }
-    const std::string& codec() const { return m_codec; }
+    [[nodiscard]] const std::string& streamId() const noexcept { return m_streamId; }
+    [[nodiscard]] const std::string& ownerId() const noexcept { return m_ownerId; }
+    [[nodiscard]] const std::string& codec() const noexcept { return m_codec; }
 
     void setActive(bool active);
-    bool isActive() const { return m_active.load(std::memory_order_acquire); }
+    [[nodiscard]] bool isActive() const noexcept { return m_active.load(std::memory_order_acquire); }
 
     // FrameDestination
     void onFrame(const owt_base::Frame& frame) override;
@@ -50,7 +50,7 @@ public:
     // Pops one 20ms interleaved 48kHz stereo PCM frame.
     bool popFrame(std::array<int16_t, kMixInterleavedSamples>& out, double& outRms);
 
-    double lastRms() const { return m_lastRms.load(std::memory_order_acquire); }
+    [[nodiscard]] double lastRms() const noexcept { return m_lastRms.load(std::memory_order_acquire); }
 
 private:
     static constexpr size_t kMaxQueuedFrames = 10; // 200ms bounded jitter buffer
@@ -85,6 +85,8 @@ public:
 
     AudioMixerEngine(const AudioMixerEngine&) = delete;
     AudioMixerEngine& operator=(const AudioMixerEngine&) = delete;
+    AudioMixerEngine(AudioMixerEngine&&) = delete;
+    AudioMixerEngine& operator=(AudioMixerEngine&&) = delete;
 
     bool init(const std::string& domain,
               const std::string& label,

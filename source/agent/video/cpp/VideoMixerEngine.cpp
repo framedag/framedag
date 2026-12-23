@@ -5,8 +5,11 @@
 #include "VideoMixerEngine.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <charconv>
 #include <cstdlib>
+#include <string_view>
 
 namespace owt_video {
 
@@ -15,21 +18,22 @@ DEFINE_LOGGER(VideoMixerEngine, "owt.VideoMixerEngine");
 
 namespace {
 
-std::string toLower(std::string s)
+std::string toLower(std::string_view s)
 {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+    std::string out(s);
+    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });
-    return s;
+    return out;
 }
 
-const std::pair<const char*, owt_base::FrameFormat> kVideoCodecTable[] = {
+constexpr std::array<std::pair<std::string_view, owt_base::FrameFormat>, 5> kVideoCodecTable{{
     {"vp8", owt_base::FRAME_FORMAT_VP8},
     {"vp9", owt_base::FRAME_FORMAT_VP9},
     {"h264", owt_base::FRAME_FORMAT_H264},
     {"h265", owt_base::FRAME_FORMAT_H265},
     {"av1", owt_base::FRAME_FORMAT_AV1},
-};
+}};
 
 } // namespace
 
@@ -55,7 +59,7 @@ std::vector<std::string> supportedVideoEncodeCodecs()
     return out;
 }
 
-owt_base::FrameFormat parseVideoCodec(const std::string& codec)
+owt_base::FrameFormat parseVideoCodec(std::string_view codec)
 {
     const std::string lower = toLower(codec);
     if (lower == "vp8") {
@@ -79,7 +83,7 @@ owt_base::FrameFormat parseVideoCodec(const std::string& codec)
     return owt_base::FRAME_FORMAT_UNKNOWN;
 }
 
-uint32_t parseBitrateKbps(const std::string& bitrateSpec,
+uint32_t parseBitrateKbps(std::string_view bitrateSpec,
                           uint32_t width,
                           uint32_t height,
                           uint32_t framerate)
@@ -93,13 +97,14 @@ uint32_t parseBitrateKbps(const std::string& bitrateSpec,
     if (bitrateSpec.empty() || bitrateSpec == "unspecified") {
         return static_cast<uint32_t>(baseKbps);
     }
+    const std::string spec(bitrateSpec);
     if (bitrateSpec[0] == 'x' || bitrateSpec[0] == 'X') {
-        const double factor = std::strtod(bitrateSpec.c_str() + 1, nullptr);
+        const double factor = std::strtod(spec.c_str() + 1, nullptr);
         if (factor > 0.0) {
             return static_cast<uint32_t>(std::clamp(baseKbps * factor, 100.0, 16000.0));
         }
     }
-    const double val = std::strtod(bitrateSpec.c_str(), nullptr);
+    const double val = std::strtod(spec.c_str(), nullptr);
     if (val > 0.0) {
         return static_cast<uint32_t>(std::clamp(val, 100.0, 16000.0));
     }
@@ -134,7 +139,7 @@ VideoInputNode::VideoInputNode(std::string streamId,
 
 VideoInputNode::~VideoInputNode()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (m_decoder && m_decodedSink) {
         m_decoder->removeVideoDestination(m_decodedSink.get());
     }
@@ -172,7 +177,7 @@ void VideoInputNode::onFrame(const owt_base::Frame& frame)
         return;
     }
 
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_decoder || m_decoderFormat != frame.format) {
         if (m_decoder && m_decodedSink) {
             m_decoder->removeVideoDestination(m_decodedSink.get());
@@ -241,7 +246,7 @@ bool VideoMixerEngine::init(const VideoMixerInitParams& params, LayoutChangeCall
 {
     stop();
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_params = params;
         m_layoutCb = std::move(layoutCb);
         m_layoutEngine.reset();
@@ -257,7 +262,7 @@ bool VideoMixerEngine::init(const VideoMixerInitParams& params, LayoutChangeCall
 void VideoMixerEngine::deinit()
 {
     stop();
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     for (auto& [fmt, enc] : m_encoders) {
         (void)fmt;
         if (enc && m_compositor) {
@@ -304,7 +309,7 @@ std::shared_ptr<VideoInputNode> VideoMixerEngine::addInput(const std::string& st
     owt::video_agent::VideoLayoutChangeData layoutMsg;
     LayoutChangeCallback cb;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_inputs.find(streamId);
         if (it != m_inputs.end()) {
             return it->second;
@@ -334,7 +339,7 @@ std::shared_ptr<VideoInputNode> VideoMixerEngine::addInput(const std::string& st
 
 std::shared_ptr<VideoInputNode> VideoMixerEngine::getInput(const std::string& streamId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_inputs.find(streamId);
     return (it != m_inputs.end()) ? it->second : nullptr;
 }
@@ -345,11 +350,11 @@ bool VideoMixerEngine::removeInput(const std::string& streamId)
     LayoutChangeCallback cb;
     bool removed = false;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         removed = m_inputs.erase(streamId) > 0;
         if (removed) {
             m_compositor->removeInput(streamId);
-            m_layoutEngine.removeStream(streamId);
+            [[maybe_unused]] const bool layoutRemoved = m_layoutEngine.removeStream(streamId);
             m_compositor->updateLayout(m_layoutEngine.currentLayout());
             layoutMsg = m_layoutEngine.toProto(m_params.owner, m_params.label, m_params.domain);
             cb = m_layoutCb;
@@ -365,7 +370,7 @@ bool VideoMixerEngine::setInputActive(const std::string& streamId, bool active)
 {
     std::shared_ptr<VideoInputNode> node;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_inputs.find(streamId);
         if (it == m_inputs.end()) {
             return false;
@@ -379,7 +384,7 @@ bool VideoMixerEngine::setInputActive(const std::string& streamId, bool active)
 
 std::optional<std::string> VideoMixerEngine::getRegion(const std::string& streamId) const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     return m_layoutEngine.getRegion(streamId);
 }
 
@@ -388,7 +393,7 @@ bool VideoMixerEngine::setRegion(const std::string& streamId, const std::string&
     owt::video_agent::VideoLayoutChangeData layoutMsg;
     LayoutChangeCallback cb;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (!m_layoutEngine.setRegion(streamId, regionId)) {
             return false;
         }
@@ -405,7 +410,7 @@ bool VideoMixerEngine::setPrimary(const std::string& streamId)
     owt::video_agent::VideoLayoutChangeData layoutMsg;
     LayoutChangeCallback cb;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (!m_layoutEngine.setPrimary(streamId)) {
             return false;
         }
@@ -429,7 +434,7 @@ owt::video_agent::VideoLayoutChangeData VideoMixerEngine::setLayout(
     owt::video_agent::VideoLayoutChangeData layoutMsg;
     LayoutChangeCallback cb;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_layoutEngine.setLayout(regions);
         m_compositor->updateLayout(m_layoutEngine.currentLayout());
         layoutMsg = m_layoutEngine.toProto(m_params.owner, m_params.label, m_params.domain);
@@ -450,7 +455,7 @@ std::optional<GeneratedOutput> VideoMixerEngine::generateOutput(
         return std::nullopt;
     }
 
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     GenerateOutputParams resolved = params;
     resolved.width = params.width > 0 ? (params.width & ~1u) : m_params.width;
     resolved.height = params.height > 0 ? (params.height & ~1u) : m_params.height;
@@ -512,7 +517,7 @@ std::optional<GeneratedOutput> VideoMixerEngine::generateOutput(
 
 bool VideoMixerEngine::degenerateOutput(const std::string& streamId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_outputs.find(streamId);
     if (it == m_outputs.end()) {
         return false;
@@ -534,7 +539,7 @@ bool VideoMixerEngine::degenerateOutput(const std::string& streamId)
 
 bool VideoMixerEngine::forceKeyFrame(const std::string& streamId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_outputs.find(streamId);
     if (it != m_outputs.end()) {
         auto encIt = m_encoders.find(it->second.format);
@@ -554,7 +559,7 @@ bool VideoMixerEngine::forceKeyFrame(const std::string& streamId)
 
 owt_base::FrameSource* VideoMixerEngine::getOutputSource(const std::string& streamId)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     auto it = m_outputs.find(streamId);
     if (it == m_outputs.end() || !it->second.proxy) {
         return nullptr;

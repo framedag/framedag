@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace owt_cluster {
@@ -21,7 +22,7 @@ struct ClusterManagerConfig {
         {"general", "least-used"},
     };
 
-    static ClusterManagerConfig loadFromToml(const std::string& path);
+    [[nodiscard]] static ClusterManagerConfig loadFromToml(std::string_view path);
 };
 
 } // namespace owt_cluster

@@ -39,30 +39,30 @@ class ClusterScheduler {
 public:
     explicit ClusterScheduler(ClusterManagerConfig config);
 
-    int join(const std::string& id,
+    [[nodiscard]] int join(const std::string& id,
              const std::string& purpose,
              const owt::cluster_manager::WorkerInfo& info);
     bool quit(const std::string& id);
-    bool keepAlive(const std::string& id);
-    bool reportLoad(const std::string& id, double load);
-    bool reportState(const std::string& id, int state);
-    bool pickUpTasks(const std::string& id, const std::vector<std::string>& tasks);
-    bool layDownTask(const std::string& id, const std::string& task);
+    [[nodiscard]] bool keepAlive(const std::string& id);
+    [[nodiscard]] bool reportLoad(const std::string& id, double load);
+    [[nodiscard]] bool reportState(const std::string& id, int state);
+    [[nodiscard]] bool pickUpTasks(const std::string& id, const std::vector<std::string>& tasks);
+    [[nodiscard]] bool layDownTask(const std::string& id, const std::string& task);
 
-    std::optional<owt::cluster_manager::JoinInfo> schedule(
+    [[nodiscard]] std::optional<owt::cluster_manager::JoinInfo> schedule(
         const std::string& purpose,
         const std::string& task,
         const owt::cluster_manager::Preference& pref,
         int reserveTimeMs);
-    bool unschedule(const std::string& workerId, const std::string& task);
+    [[nodiscard]] bool unschedule(const std::string& workerId, const std::string& task);
 
-    std::optional<owt::cluster_manager::JoinInfo> getWorkerAttr(const std::string& id) const;
-    std::vector<std::string> getWorkers(const std::string& purpose) const;
-    std::vector<std::string> getTasks(const std::string& workerId) const;
-    std::optional<std::string> getScheduled(const std::string& purpose,
+    [[nodiscard]] std::optional<owt::cluster_manager::JoinInfo> getWorkerAttr(const std::string& id) const;
+    [[nodiscard]] std::vector<std::string> getWorkers(const std::string& purpose) const;
+    [[nodiscard]] std::vector<std::string> getTasks(const std::string& workerId) const;
+    [[nodiscard]] std::optional<std::string> getScheduled(const std::string& purpose,
                                             const std::string& task) const;
 
-    std::vector<std::string> checkAliveTick();
+    [[nodiscard]] std::vector<std::string> checkAliveTick();
 
 private:
     struct StrategyState {

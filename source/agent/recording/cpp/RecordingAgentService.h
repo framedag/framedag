@@ -36,6 +36,11 @@ public:
     explicit RecordingAgentService(RecordingAgentConfig config = {});
     ~RecordingAgentService() override;
 
+    RecordingAgentService(const RecordingAgentService&) = delete;
+    RecordingAgentService& operator=(const RecordingAgentService&) = delete;
+    RecordingAgentService(RecordingAgentService&&) = delete;
+    RecordingAgentService& operator=(RecordingAgentService&&) = delete;
+
     void shutdown();
 
     grpc::Status StartRecording(

@@ -8,16 +8,20 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include <grpcpp/grpcpp.h>
 
+#include <CliParse.h>
 #include <Metrics.h>
 
 #include "ClusterManagerConfig.h"
 #include "ClusterManagerService.h"
 
 namespace {
+
+using namespace std::chrono_literals;
 
 std::atomic<bool> g_stopRequested{false};
 
@@ -45,7 +49,7 @@ int main(int argc, char** argv)
     uint16_t metricsPort = 0;
 
     for (int i = 1; i < argc; ++i) {
-        std::string arg = argv[i];
+        const std::string_view arg = argv[i];
         if (arg == "--help" || arg == "-h") {
             printUsage(argv[0]);
             return 0;
@@ -54,11 +58,11 @@ int main(int argc, char** argv)
         } else if (arg == "--ip" && i + 1 < argc) {
             cfg.grpcIp = argv[++i];
         } else if (arg == "--grpc-port" && i + 1 < argc) {
-            cfg.grpcPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+            cfg.grpcPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.grpcPort);
         } else if (arg == "--check-alive-ms" && i + 1 < argc) {
-            cfg.checkAlivePeriodMs = std::stoi(argv[++i]);
+            cfg.checkAlivePeriodMs = owt_common::parseNumber<int>(argv[++i]).value_or(cfg.checkAlivePeriodMs);
         } else if (arg == "--metrics-port" && i + 1 < argc) {
-            metricsPort = static_cast<uint16_t>(std::stoi(argv[++i]));
+            metricsPort = owt_common::parseNumber<uint16_t>(argv[++i]).value_or(0);
         } else {
             std::cerr << "Unknown option: " << arg << "\n";
             printUsage(argv[0]);
@@ -88,9 +92,9 @@ int main(int argc, char** argv)
         metricsServer->start();
     }
 
-    std::cout << "owt_cluster_manager listening on " << serverAddress << std::endl;
+    std::cout << "owt_cluster_manager listening on " << serverAddress << '\n';
     while (!g_stopRequested.load(std::memory_order_acquire)) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::this_thread::sleep_for(100ms);
     }
 
     if (metricsServer) metricsServer->stop();

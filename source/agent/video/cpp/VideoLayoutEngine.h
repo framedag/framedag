@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "video_agent.pb.h"
@@ -18,8 +19,8 @@ struct Rational {
     int32_t num = 0;
     int32_t den = 1;
 
-    double toDouble() const { return den != 0 ? static_cast<double>(num) / static_cast<double>(den) : 0.0; }
-    std::string toString() const { return std::to_string(num) + "/" + std::to_string(den); }
+    [[nodiscard]] double toDouble() const noexcept { return den != 0 ? static_cast<double>(num) / static_cast<double>(den) : 0.0; }
+    [[nodiscard]] std::string toString() const { return std::to_string(num) + "/" + std::to_string(den); }
 };
 
 struct RegionSpec {
@@ -37,7 +38,7 @@ enum class FitPolicy {
     Letterbox
 };
 
-FitPolicy parseFitPolicy(const std::string& policy);
+[[nodiscard]] FitPolicy parseFitPolicy(std::string_view policy);
 
 class VideoLayoutEngine {
 public:
@@ -48,19 +49,19 @@ public:
                    std::vector<std::vector<RegionSpec>> templates = {});
     void reset();
 
-    bool addStream(const std::string& streamId);
-    bool removeStream(const std::string& streamId);
+    [[nodiscard]] bool addStream(const std::string& streamId);
+    [[nodiscard]] bool removeStream(const std::string& streamId);
 
-    std::optional<std::string> getRegion(const std::string& streamId) const;
-    bool setRegion(const std::string& streamId, const std::string& regionId);
-    bool setPrimary(const std::string& streamId);
+    [[nodiscard]] std::optional<std::string> getRegion(const std::string& streamId) const;
+    [[nodiscard]] bool setRegion(const std::string& streamId, const std::string& regionId);
+    [[nodiscard]] bool setPrimary(const std::string& streamId);
 
     // Pins a custom layout (if empty, reverts to automatic template/grid mode).
     std::vector<RegionSpec> setLayout(const std::vector<RegionSpec>& customRegions);
 
-    std::vector<RegionSpec> currentLayout() const { return m_activeRegions; }
-    FitPolicy fitPolicy() const { return m_fitPolicy; }
-    int maxInput() const { return m_maxInput; }
+    [[nodiscard]] const std::vector<RegionSpec>& currentLayout() const noexcept { return m_activeRegions; }
+    [[nodiscard]] FitPolicy fitPolicy() const noexcept { return m_fitPolicy; }
+    [[nodiscard]] int maxInput() const noexcept { return m_maxInput; }
 
     owt::video_agent::VideoLayoutChangeData toProto(const std::string& owner,
                                                     const std::string& label,

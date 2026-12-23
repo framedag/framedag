@@ -161,33 +161,33 @@ DtlsSrtpTransport::~DtlsSrtpTransport()
     close();
 }
 
-void DtlsSrtpTransport::setRemoteFingerprint(const std::string& fingerprintSha256)
+void DtlsSrtpTransport::setRemoteFingerprint(std::string_view fingerprintSha256)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    m_remoteFingerprint = fingerprintSha256;
+    std::scoped_lock lock(m_mutex);
+    m_remoteFingerprint.assign(fingerprintSha256);
 }
 
 void DtlsSrtpTransport::setRole(Role role)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (m_state.load(std::memory_order_acquire) == State::New) {
         m_role = role;
     }
 }
 
-bool DtlsSrtpTransport::isDtlsPacket(const uint8_t* data, size_t len)
+bool DtlsSrtpTransport::isDtlsPacket(std::span<const uint8_t> data)
 {
-    return data && len >= 1 && data[0] >= 20 && data[0] <= 63;
+    return !data.empty() && data[0] >= 20 && data[0] <= 63;
 }
 
-bool DtlsSrtpTransport::isRtpOrRtcpPacket(const uint8_t* data, size_t len)
+bool DtlsSrtpTransport::isRtpOrRtcpPacket(std::span<const uint8_t> data)
 {
-    return data && len >= 12 && data[0] >= 128 && data[0] <= 191;
+    return data.size() >= 12 && data[0] >= 128 && data[0] <= 191;
 }
 
-bool DtlsSrtpTransport::isRtcpPacket(const uint8_t* data, size_t len)
+bool DtlsSrtpTransport::isRtcpPacket(std::span<const uint8_t> data)
 {
-    if (!isRtpOrRtcpPacket(data, len)) {
+    if (!isRtpOrRtcpPacket(data)) {
         return false;
     }
     const uint8_t pt = data[1];
@@ -262,7 +262,7 @@ bool DtlsSrtpTransport::startHandshake()
     bool becameReady = false;
     std::string failReason;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (!m_alive.load(std::memory_order_acquire) ||
             m_state.load(std::memory_order_acquire) == State::Closed) {
             return false;
@@ -280,7 +280,7 @@ bool DtlsSrtpTransport::startHandshake()
 
     for (const auto& pkt : outPackets) {
         if (m_callbacks.sendPacket) {
-            m_callbacks.sendPacket(pkt.data(), pkt.size());
+            m_callbacks.sendPacket(pkt);
         }
     }
     if (!failReason.empty() && m_callbacks.onFailed) {
@@ -502,7 +502,7 @@ void DtlsSrtpTransport::onRetransmitTimeout()
 {
     std::vector<std::vector<uint8_t>> outPackets;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (!m_alive.load(std::memory_order_acquire) || !m_ssl || SSL_is_init_finished(m_ssl)) {
             return;
         }
@@ -513,23 +513,23 @@ void DtlsSrtpTransport::onRetransmitTimeout()
     }
     for (const auto& pkt : outPackets) {
         if (m_callbacks.sendPacket) {
-            m_callbacks.sendPacket(pkt.data(), pkt.size());
+            m_callbacks.sendPacket(pkt);
         }
     }
 }
 
-void DtlsSrtpTransport::onIncomingPacket(const uint8_t* data, size_t len)
+void DtlsSrtpTransport::onIncomingPacket(std::span<const uint8_t> data)
 {
-    if (!data || len == 0 || !m_alive.load(std::memory_order_acquire)) {
+    if (data.empty() || !m_alive.load(std::memory_order_acquire)) {
         return;
     }
 
-    if (isDtlsPacket(data, len)) {
+    if (isDtlsPacket(data)) {
         std::vector<std::vector<uint8_t>> outPackets;
         bool becameReady = false;
         std::string failReason;
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::scoped_lock lock(m_mutex);
             if (!m_alive.load(std::memory_order_acquire) ||
                 m_state.load(std::memory_order_acquire) == State::Closed) {
                 return;
@@ -541,13 +541,13 @@ void DtlsSrtpTransport::onIncomingPacket(const uint8_t* data, size_t len)
                 if (m_state.load(std::memory_order_acquire) == State::New) {
                     m_state.store(State::Connecting, std::memory_order_release);
                 }
-                BIO_write(m_rbio, data, static_cast<int>(len));
+                BIO_write(m_rbio, data.data(), static_cast<int>(data.size()));
                 driveHandshakeLocked(outPackets, becameReady, failReason);
             }
         }
         for (const auto& pkt : outPackets) {
             if (m_callbacks.sendPacket) {
-                m_callbacks.sendPacket(pkt.data(), pkt.size());
+                m_callbacks.sendPacket(pkt);
             }
         }
         if (!failReason.empty() && m_callbacks.onFailed) {
@@ -560,13 +560,13 @@ void DtlsSrtpTransport::onIncomingPacket(const uint8_t* data, size_t len)
         return;
     }
 
-    if (isRtpOrRtcpPacket(data, len)) {
-        const bool rtcp = isRtcpPacket(data, len);
-        std::vector<uint8_t> buf(data, data + len);
+    if (isRtpOrRtcpPacket(data)) {
+        const bool rtcp = isRtcpPacket(data);
+        std::vector<uint8_t> buf(data.begin(), data.end());
         int outLen = static_cast<int>(buf.size());
         srtp_err_status_t status = srtp_err_status_fail;
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::scoped_lock lock(m_mutex);
             if (!m_srtpIn || !m_alive.load(std::memory_order_acquire)) {
                 return;
             }
@@ -577,28 +577,29 @@ void DtlsSrtpTransport::onIncomingPacket(const uint8_t* data, size_t len)
         if (status != srtp_err_status_ok || outLen <= 0) {
             return;
         }
+        const auto plain = std::span<const uint8_t>(buf.data(), static_cast<size_t>(outLen));
         if (rtcp) {
             if (m_callbacks.onRtcp) {
-                m_callbacks.onRtcp(buf.data(), static_cast<size_t>(outLen));
+                m_callbacks.onRtcp(plain);
             }
         } else {
             if (m_callbacks.onRtp) {
-                m_callbacks.onRtp(buf.data(), static_cast<size_t>(outLen));
+                m_callbacks.onRtp(plain);
             }
         }
     }
 }
 
-bool DtlsSrtpTransport::protectAndSendRtp(const uint8_t* data, size_t len)
+bool DtlsSrtpTransport::protectAndSendRtp(std::span<const uint8_t> data)
 {
-    if (!data || len == 0 || !isReady()) {
+    if (data.empty() || !isReady()) {
         return false;
     }
-    std::vector<uint8_t> buf(len + SRTP_MAX_TRAILER_LEN + 64);
-    std::memcpy(buf.data(), data, len);
-    int outLen = static_cast<int>(len);
+    std::vector<uint8_t> buf(data.size() + SRTP_MAX_TRAILER_LEN + 64);
+    std::memcpy(buf.data(), data.data(), data.size());
+    int outLen = static_cast<int>(data.size());
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (!m_srtpOut || !m_alive.load(std::memory_order_acquire)) {
             return false;
         }
@@ -607,22 +608,22 @@ bool DtlsSrtpTransport::protectAndSendRtp(const uint8_t* data, size_t len)
         }
     }
     if (m_callbacks.sendPacket) {
-        m_callbacks.sendPacket(buf.data(), static_cast<size_t>(outLen));
+        m_callbacks.sendPacket(std::span<const uint8_t>(buf.data(), static_cast<size_t>(outLen)));
         return true;
     }
     return false;
 }
 
-bool DtlsSrtpTransport::protectAndSendRtcp(const uint8_t* data, size_t len)
+bool DtlsSrtpTransport::protectAndSendRtcp(std::span<const uint8_t> data)
 {
-    if (!data || len == 0 || !isReady()) {
+    if (data.empty() || !isReady()) {
         return false;
     }
-    std::vector<uint8_t> buf(len + SRTP_MAX_TRAILER_LEN + 64);
-    std::memcpy(buf.data(), data, len);
-    int outLen = static_cast<int>(len);
+    std::vector<uint8_t> buf(data.size() + SRTP_MAX_TRAILER_LEN + 64);
+    std::memcpy(buf.data(), data.data(), data.size());
+    int outLen = static_cast<int>(data.size());
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (!m_srtpOut || !m_alive.load(std::memory_order_acquire)) {
             return false;
         }
@@ -631,7 +632,7 @@ bool DtlsSrtpTransport::protectAndSendRtcp(const uint8_t* data, size_t len)
         }
     }
     if (m_callbacks.sendPacket) {
-        m_callbacks.sendPacket(buf.data(), static_cast<size_t>(outLen));
+        m_callbacks.sendPacket(std::span<const uint8_t>(buf.data(), static_cast<size_t>(outLen)));
         return true;
     }
     return false;
@@ -664,7 +665,7 @@ void DtlsSrtpTransport::cleanupLocked()
 void DtlsSrtpTransport::close()
 {
     m_alive.store(false, std::memory_order_release);
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     m_state.store(State::Closed, std::memory_order_release);
     cleanupLocked();
 }

@@ -159,7 +159,7 @@ MediaRecorder::~MediaRecorder()
 
 bool MediaRecorder::start()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (m_recording.load(std::memory_order_acquire)) {
         return true;
     }
@@ -184,7 +184,7 @@ bool MediaRecorder::start()
 
 void MediaRecorder::stop()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_recording.exchange(false, std::memory_order_acq_rel)) {
         return;
     }
@@ -239,7 +239,7 @@ void MediaRecorder::onFrame(const Frame& frame)
                           : (frame.format == FRAME_FORMAT_OPUS ? 2u : 1u);
     }
 
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_recording.load(std::memory_order_acquire)) {
         return;
     }

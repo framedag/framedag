@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include <AdapterInternalDefinitions.h>
@@ -95,17 +96,17 @@ private:
     }
 
     RtcAdapter::Config m_config;
-    owt_base::FrameFormat m_format;
-    uint16_t m_width;
-    uint16_t m_height;
+    owt_base::FrameFormat m_format = owt_base::FRAME_FORMAT_UNKNOWN;
+    uint16_t m_width = 0;
+    uint16_t m_height = 0;
 
-    AdapterFrameListener* m_frameListener;
-    AdapterDataListener* m_rtcpListener;
-    AdapterStatsListener* m_statsListener;
+    AdapterFrameListener* m_frameListener = nullptr;
+    AdapterDataListener* m_rtcpListener = nullptr;
+    AdapterStatsListener* m_statsListener = nullptr;
 
     std::shared_ptr<std::atomic<bool>> m_alive;
-    std::atomic<bool> m_isWaitingKeyFrame;
-    CallOwner* m_owner;
+    std::atomic<bool> m_isWaitingKeyFrame{false};
+    CallOwner* m_owner = nullptr;
 
     webrtc::RtpHeaderExtensionMap m_extensions;
     webrtc::VideoReceiveStreamInterface* m_videoRecvStream = nullptr;

@@ -7,6 +7,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <sstream>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -24,29 +25,31 @@ using json = nlohmann::json;
 
 namespace {
 
-std::string stripQuery(const std::string& target, std::string& queryOut)
+using namespace std::chrono_literals;
+
+std::string stripQuery(std::string_view target, std::string& queryOut)
 {
     const size_t q = target.find('?');
-    if (q == std::string::npos) {
+    if (q == std::string_view::npos) {
         queryOut.clear();
-        return target;
+        return std::string(target);
     }
-    queryOut = target.substr(q + 1);
-    return target.substr(0, q);
+    queryOut = std::string(target.substr(q + 1));
+    return std::string(target.substr(0, q));
 }
 
-std::string getQueryParam(const std::string& query, const std::string& key)
+std::string getQueryParam(std::string_view query, std::string_view key)
 {
     size_t pos = 0;
     while (pos < query.size()) {
         const size_t amp = query.find('&', pos);
-        const std::string pair =
-            query.substr(pos, amp == std::string::npos ? std::string::npos : amp - pos);
+        const std::string_view pair =
+            query.substr(pos, amp == std::string_view::npos ? std::string_view::npos : amp - pos);
         const size_t eq = pair.find('=');
-        if (eq != std::string::npos && pair.substr(0, eq) == key) {
-            return pair.substr(eq + 1);
+        if (eq != std::string_view::npos && pair.substr(0, eq) == key) {
+            return std::string(pair.substr(eq + 1));
         }
-        if (amp == std::string::npos) break;
+        if (amp == std::string_view::npos) break;
         pos = amp + 1;
     }
     return {};
@@ -59,21 +62,21 @@ struct ParsedOfferMedia {
     std::string videoMid = "1";
 };
 
-ParsedOfferMedia parseOfferMedia(const std::string& sdp)
+ParsedOfferMedia parseOfferMedia(std::string_view sdp)
 {
     ParsedOfferMedia out;
-    std::istringstream iss(sdp);
+    std::istringstream iss{std::string(sdp)};
     std::string line;
     std::string curKind;
     while (std::getline(iss, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.rfind("m=audio", 0) == 0) {
+        if (line.starts_with("m=audio")) {
             out.hasAudio = true;
             curKind = "audio";
-        } else if (line.rfind("m=video", 0) == 0) {
+        } else if (line.starts_with("m=video")) {
             out.hasVideo = true;
             curKind = "video";
-        } else if (line.rfind("a=mid:", 0) == 0) {
+        } else if (line.starts_with("a=mid:")) {
             const std::string mid = line.substr(6);
             if (curKind == "audio") out.audioMid = mid;
             else if (curKind == "video") out.videoMid = mid;
@@ -91,10 +94,9 @@ std::string extractBearerToken(const WhipWhepHandler::HttpRequest& req)
     if (it == req.end()) {
         return {};
     }
-    std::string val(it->value());
-    if (val.size() > 7 &&
-        (val.rfind("Bearer ", 0) == 0 || val.rfind("bearer ", 0) == 0)) {
-        return val.substr(7);
+    const std::string_view val(it->value().data(), it->value().size());
+    if (val.size() > 7 && (val.starts_with("Bearer ") || val.starts_with("bearer "))) {
+        return std::string(val.substr(7));
     }
     return {};
 }
@@ -122,7 +124,7 @@ struct AnswerWaiter {
                         const auto& sig = j["signaling"];
                         if (sig.value("type", "") == "answer" && sig.contains("sdp") &&
                             sig["sdp"].is_string()) {
-                            std::lock_guard<std::mutex> lock(mutex);
+                            std::scoped_lock lock(mutex);
                             sdp = sig["sdp"].get<std::string>();
                             done = true;
                             cv.notify_all();
@@ -135,12 +137,12 @@ struct AnswerWaiter {
         });
     }
 
-    std::string wait(int timeoutMs)
+    std::string wait(std::chrono::milliseconds timeout)
     {
         std::string result;
         {
             std::unique_lock<std::mutex> lock(mutex);
-            cv.wait_for(lock, std::chrono::milliseconds(timeoutMs), [&] { return done; });
+            cv.wait_for(lock, timeout, [&] { return done; });
             result = sdp;
         }
         ctx.TryCancel();
@@ -168,10 +170,10 @@ WhipWhepHandler::WhipWhepHandler(PortalServer* server)
 
 bool WhipWhepHandler::isWhipWhepTarget(std::string_view target)
 {
-    return target == "/whip" || target.rfind("/whip/", 0) == 0 ||
-           target.rfind("/whip?", 0) == 0 ||
-           target == "/whep" || target.rfind("/whep/", 0) == 0 ||
-           target.rfind("/whep?", 0) == 0;
+    return target == "/whip" || target.starts_with("/whip/") ||
+           target.starts_with("/whip?") ||
+           target == "/whep" || target.starts_with("/whep/") ||
+           target.starts_with("/whep?");
 }
 
 void WhipWhepHandler::applyCorsHeaders(HttpResponse& res)
@@ -216,27 +218,27 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handleRequest(const HttpRequest& 
         if (path == "/whip") {
             return handlePostWhip(req, "", query);
         }
-        if (path.rfind("/whip/", 0) == 0 && path.rfind("/whip/resource/", 0) != 0) {
+        if (path.starts_with("/whip/") && !path.starts_with("/whip/resource/")) {
             return handlePostWhip(req, path.substr(6), query);
         }
         if (path == "/whep") {
             return handlePostWhep(req, "", query);
         }
-        if (path.rfind("/whep/", 0) == 0 && path.rfind("/whep/resource/", 0) != 0) {
+        if (path.starts_with("/whep/") && !path.starts_with("/whep/resource/")) {
             return handlePostWhep(req, path.substr(6), query);
         }
     } else if (req.method() == http::verb::patch) {
-        if (path.rfind("/whip/resource/", 0) == 0) {
+        if (path.starts_with("/whip/resource/")) {
             return handlePatchResource(req, true, path.substr(15));
         }
-        if (path.rfind("/whep/resource/", 0) == 0) {
+        if (path.starts_with("/whep/resource/")) {
             return handlePatchResource(req, false, path.substr(15));
         }
     } else if (req.method() == http::verb::delete_) {
-        if (path.rfind("/whip/resource/", 0) == 0) {
+        if (path.starts_with("/whip/resource/")) {
             return handleDeleteResource(req, true, path.substr(15));
         }
-        if (path.rfind("/whep/resource/", 0) == 0) {
+        if (path.starts_with("/whep/resource/")) {
             return handleDeleteResource(req, false, path.substr(15));
         }
     }
@@ -282,7 +284,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhip(const HttpRequest&
 
     AnswerWaiter waiter;
     waiter.start(ch, pid);
-    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    std::this_thread::sleep_for(25ms);
 
     {
         grpc::ClientContext jctx;
@@ -346,7 +348,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhip(const HttpRequest&
         }
     }
 
-    const std::string answerSdp = waiter.wait(5000);
+    const std::string answerSdp = waiter.wait(5000ms);
     if (answerSdp.empty()) {
         grpc::ClientContext uctx;
         owt::conference_agent::EndRequest ureq;
@@ -365,7 +367,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhip(const HttpRequest&
 
     const std::string etag = "e" + resourceId;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_resources[resourceId] = WhipWhepResource{
             resourceId, true, pid, streamId, transportId, roomId, confEp, etag};
     }
@@ -467,7 +469,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhep(const HttpRequest&
 
     AnswerWaiter waiter;
     waiter.start(ch, pid);
-    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    std::this_thread::sleep_for(25ms);
 
     {
         grpc::ClientContext jctx;
@@ -525,7 +527,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhep(const HttpRequest&
         }
     }
 
-    const std::string answerSdp = waiter.wait(5000);
+    const std::string answerSdp = waiter.wait(5000ms);
     if (answerSdp.empty()) {
         grpc::ClientContext uctx;
         owt::conference_agent::EndRequest ureq;
@@ -544,7 +546,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhep(const HttpRequest&
 
     const std::string etag = "e" + resourceId;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         m_resources[resourceId] = WhipWhepResource{
             resourceId, false, pid, subId, transportId, roomId, confEp, etag};
     }
@@ -568,7 +570,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePatchResource(const HttpReq
 {
     WhipWhepResource resource;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_resources.find(resourceId);
         if (it == m_resources.end() || it->second.isWhip != isWhip) {
             return makeError(http::status::not_found, "Resource not found", req.version());
@@ -583,11 +585,11 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePatchResource(const HttpReq
     int currentMlineIdx = -1;
     while (std::getline(iss, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.rfind("m=", 0) == 0) {
+        if (line.starts_with("m=")) {
             ++currentMlineIdx;
-        } else if (line.rfind("a=mid:", 0) == 0) {
+        } else if (line.starts_with("a=mid:")) {
             currentMid = line.substr(6);
-        } else if (line.rfind("a=candidate:", 0) == 0) {
+        } else if (line.starts_with("a=candidate:")) {
             grpc::ClientContext ctx;
             owt::conference_agent::SignalingRequest sreq;
             sreq.set_id(resource.transportId);
@@ -626,7 +628,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handleDeleteResource(const HttpRe
 {
     WhipWhepResource resource;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         auto it = m_resources.find(resourceId);
         if (it == m_resources.end() || it->second.isWhip != isWhip) {
             return makeError(http::status::not_found, "Resource not found", req.version());

@@ -4,10 +4,12 @@
 
 #include "AudioSendAdapter.h"
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <array>
 #include <cstring>
 #include <mutex>
+#include <ranges>
 #include <span>
 
 #include <api/rtp_parameters.h>
@@ -46,12 +48,10 @@ constexpr std::array<AudioCodecEntry, 9> kAudioCodecs{{
 
 const AudioCodecEntry* lookupAudioCodec(FrameFormat format) noexcept
 {
-    for (const auto& entry : kAudioCodecs) {
-        if (entry.format == format) {
-            return &entry;
-        }
-    }
-    return nullptr;
+    const auto it = std::ranges::find_if(kAudioCodecs, [format](const AudioCodecEntry& entry) {
+        return entry.format == format;
+    });
+    return it != kAudioCodecs.end() ? &*it : nullptr;
 }
 
 } // namespace

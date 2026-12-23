@@ -41,12 +41,14 @@ public:
 
     PortalServer(const PortalServer&) = delete;
     PortalServer& operator=(const PortalServer&) = delete;
+    PortalServer(PortalServer&&) = delete;
+    PortalServer& operator=(PortalServer&&) = delete;
 
     bool start();
     void stop();
 
-    uint16_t listeningPort() const { return m_listeningPort.load(std::memory_order_acquire); }
-    bool isTlsEnabled() const { return m_sslCtx != nullptr; }
+    [[nodiscard]] uint16_t listeningPort() const noexcept { return m_listeningPort.load(std::memory_order_acquire); }
+    [[nodiscard]] bool isTlsEnabled() const noexcept { return m_sslCtx != nullptr; }
 
     bool registerWithCluster(std::string& errorOut);
     void unregisterFromCluster();

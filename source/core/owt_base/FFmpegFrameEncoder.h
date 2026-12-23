@@ -94,7 +94,7 @@ private:
     static std::vector<const AVCodec*> findEncoderCandidates(FrameFormat format, HwAccelMode mode);
     void encodeStream(EncoderStream& stream, const I420Buffer* src, uint32_t timestamp);
 
-    FrameFormat m_format;
+    FrameFormat m_format = FRAME_FORMAT_UNKNOWN;
     std::atomic<HwAccelMode> m_hwMode{HwAccelMode::SoftwareOnly};
     FrameConverter m_converter;
     std::mutex m_mutex;

@@ -25,7 +25,7 @@ std::vector<std::string> readStringArray(const toml::node_view<toml::node>& node
 
 } // namespace
 
-ManagementApiConfig ManagementApiConfig::loadFromToml(const std::string& path)
+ManagementApiConfig ManagementApiConfig::loadFromToml(std::string_view path)
 {
     ManagementApiConfig cfg;
     auto tbl = toml::parse_file(path);

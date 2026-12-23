@@ -4,9 +4,11 @@
 
 #include "Jwt.h"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <ranges>
 #include <sstream>
 #include <vector>
 
@@ -155,13 +157,14 @@ EvpPkeyPtr pkeyFromRsaJwk(const nlohmann::json& jwk)
     return EvpPkeyPtr(raw);
 }
 
-std::vector<uint8_t> padTo(const std::string& bytes, size_t width)
+std::vector<uint8_t> padTo(std::string_view bytes, size_t width)
 {
     std::vector<uint8_t> out(width, 0);
     if (bytes.size() >= width) {
-        std::copy(bytes.end() - static_cast<std::ptrdiff_t>(width), bytes.end(), out.begin());
+        const auto tail = bytes.substr(bytes.size() - width);
+        std::ranges::copy(tail, out.begin());
     } else {
-        std::copy(bytes.begin(), bytes.end(), out.end() - static_cast<std::ptrdiff_t>(bytes.size()));
+        std::ranges::copy(bytes, out.end() - static_cast<std::ptrdiff_t>(bytes.size()));
     }
     return out;
 }
@@ -328,13 +331,17 @@ std::optional<Ed25519KeyPair> Ed25519KeyPair::fromPrivatePem(const std::string& 
 
 Ed25519KeyPair Ed25519KeyPair::loadOrGenerate(const std::string& path)
 {
-    if (!path.empty() && std::filesystem::exists(path)) {
-        std::ifstream ifs(path);
-        std::ostringstream oss;
-        oss << ifs.rdbuf();
-        auto loaded = fromPrivatePem(oss.str());
-        if (loaded) {
-            return *loaded;
+    if (!path.empty()) {
+        std::error_code ec;
+        if (std::filesystem::exists(path, ec) && !ec) {
+            std::ifstream ifs(path);
+            if (ifs) {
+                std::ostringstream oss;
+                oss << ifs.rdbuf();
+                if (auto loaded = fromPrivatePem(oss.str())) {
+                    return *loaded;
+                }
+            }
         }
     }
     auto kp = generate();
@@ -345,7 +352,6 @@ Ed25519KeyPair Ed25519KeyPair::loadOrGenerate(const std::string& path)
         }
         std::ofstream ofs(path, std::ios::trunc);
         ofs << kp.privatePem;
-        ofs.close();
         std::error_code ec;
         std::filesystem::permissions(
             p,
@@ -482,12 +488,10 @@ bool validateJwtClaims(const nlohmann::json& payload,
             if (aud.is_string()) {
                 audOk = (aud.get<std::string>() == opts.expectedAudience);
             } else if (aud.is_array()) {
-                for (const auto& item : aud) {
-                    if (item.is_string() && item.get<std::string>() == opts.expectedAudience) {
-                        audOk = true;
-                        break;
-                    }
-                }
+                audOk = std::any_of(aud.begin(), aud.end(), [&](const nlohmann::json& item) {
+                    return item.is_string() &&
+                           item.get<std::string>() == opts.expectedAudience;
+                });
             }
         }
         if (!audOk) {

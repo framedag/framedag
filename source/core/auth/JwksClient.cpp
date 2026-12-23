@@ -275,7 +275,7 @@ JwksClient::JwksClient(Options opts)
 
 std::optional<OidcDiscoveryDoc> JwksClient::discovery(std::string& errorOut)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (m_discovery) {
         return m_discovery;
     }
@@ -295,7 +295,7 @@ std::optional<OidcDiscoveryDoc> JwksClient::discovery(std::string& errorOut)
 
 bool JwksClient::refresh(bool force, std::string& errorOut)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     if (!m_opts.staticJwksJson.empty() && m_cachedJwks) {
         return true;
     }
@@ -340,7 +340,7 @@ bool JwksClient::refresh(bool force, std::string& errorOut)
 std::optional<nlohmann::json> JwksClient::getJwks(std::string& errorOut)
 {
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         if (m_cachedJwks) {
             if (!m_opts.staticJwksJson.empty()) {
                 return m_cachedJwks;
@@ -354,10 +354,10 @@ std::optional<nlohmann::json> JwksClient::getJwks(std::string& errorOut)
         }
     }
     if (!refresh(false, errorOut)) {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::scoped_lock lock(m_mutex);
         return m_cachedJwks;
     }
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::scoped_lock lock(m_mutex);
     return m_cachedJwks;
 }
 
@@ -378,7 +378,7 @@ bool JwksClient::verifyJwt(std::string_view token,
     if (m_opts.staticJwksJson.empty()) {
         std::string refreshErr;
         if (refresh(true, refreshErr)) {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::scoped_lock lock(m_mutex);
             if (m_cachedJwks) {
                 return verifyJwtWithJwks(token, *m_cachedJwks, opts, payloadOut, errorOut);
             }

@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace owt_webrtc {
 
@@ -29,7 +30,7 @@ struct WebRtcAgentConfig {
     std::string turnTransport = "udp";
     bool includeLoopback = false;
 
-    static WebRtcAgentConfig loadFromToml(const std::string& path);
+    [[nodiscard]] static WebRtcAgentConfig loadFromToml(std::string_view path);
 };
 
 } // namespace owt_webrtc

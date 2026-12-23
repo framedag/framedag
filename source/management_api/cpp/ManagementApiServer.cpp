@@ -6,11 +6,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <chrono>
-#include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <ranges>
 #include <sstream>
+#include <string_view>
 #include <vector>
 
 #include <boost/beast/core.hpp>
@@ -45,31 +47,31 @@ int64_t nowMs()
         .count();
 }
 
-std::string trimStr(std::string_view sv)
+std::string_view trimView(std::string_view sv) noexcept
 {
     size_t start = 0;
     while (start < sv.size() && std::isspace(static_cast<unsigned char>(sv[start]))) ++start;
     size_t end = sv.size();
     while (end > start && std::isspace(static_cast<unsigned char>(sv[end - 1]))) --end;
-    return std::string(sv.substr(start, end - start));
+    return sv.substr(start, end - start);
 }
 
-std::vector<std::string> splitPath(const std::string& target, std::string& queryOut)
+std::vector<std::string> splitPath(std::string_view target, std::string& queryOut)
 {
     const size_t qpos = target.find('?');
-    const std::string pathOnly = (qpos == std::string::npos) ? target : target.substr(0, qpos);
-    queryOut = (qpos == std::string::npos) ? "" : target.substr(qpos + 1);
+    const std::string_view pathOnly = target.substr(0, qpos);
+    queryOut = (qpos == std::string_view::npos) ? std::string{} : std::string(target.substr(qpos + 1));
 
     std::vector<std::string> parts;
     size_t pos = 0;
     while (pos < pathOnly.size()) {
         const size_t slash = pathOnly.find('/', pos);
-        const std::string seg =
-            (slash == std::string::npos) ? pathOnly.substr(pos) : pathOnly.substr(pos, slash - pos);
+        const std::string_view seg =
+            (slash == std::string_view::npos) ? pathOnly.substr(pos) : pathOnly.substr(pos, slash - pos);
         if (!seg.empty()) {
-            parts.push_back(seg);
+            parts.emplace_back(seg);
         }
-        if (slash == std::string::npos) {
+        if (slash == std::string_view::npos) {
             break;
         }
         pos = slash + 1;
@@ -77,19 +79,20 @@ std::vector<std::string> splitPath(const std::string& target, std::string& query
     return parts;
 }
 
-int parseQueryInt(const std::string& query, const std::string& key, int defaultVal)
+int parseQueryInt(std::string_view query, std::string_view key, int defaultVal)
 {
-    const std::string needle = key + "=";
+    const std::string needle = std::string(key) + "=";
     size_t pos = 0;
     while (pos < query.size()) {
         const size_t amp = query.find('&', pos);
-        const std::string kv =
-            (amp == std::string::npos) ? query.substr(pos) : query.substr(pos, amp - pos);
-        if (kv.rfind(needle, 0) == 0) {
-            const int v = std::atoi(kv.substr(needle.size()).c_str());
-            return v > 0 ? v : defaultVal;
+        const std::string_view kv = query.substr(pos, amp == std::string_view::npos ? std::string_view::npos : amp - pos);
+        if (kv.starts_with(needle)) {
+            const std::string_view value = kv.substr(needle.size());
+            int v = 0;
+            const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), v);
+            return (ec == std::errc{} && ptr == value.data() + value.size() && v > 0) ? v : defaultVal;
         }
-        if (amp == std::string::npos) {
+        if (amp == std::string_view::npos) {
             break;
         }
         pos = amp + 1;
@@ -112,39 +115,35 @@ std::string extractBearerToken(const ManagementApiServer::HttpRequest& req)
 {
     auto it = req.find(http::field::authorization);
     if (it == req.end()) {
-        return "";
+        return {};
     }
-    std::string val = trimStr(std::string_view(it->value().data(), it->value().size()));
-    if (val.size() > 7) {
-        std::string scheme = val.substr(0, 7);
-        for (char& c : scheme) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if (scheme == "bearer ") {
-            return trimStr(val.substr(7));
-        }
+    const std::string_view val(it->value().data(), it->value().size());
+    if (val.size() > 7 && (val.starts_with("Bearer ") || val.starts_with("bearer "))) {
+        return std::string(trimView(val.substr(7)));
     }
-    return "";
+    return {};
 }
 
-std::string extractCookie(const ManagementApiServer::HttpRequest& req, const std::string& name)
+std::string extractCookie(const ManagementApiServer::HttpRequest& req, std::string_view name)
 {
     auto it = req.find(http::field::cookie);
     if (it == req.end()) {
-        return "";
+        return {};
     }
-    const std::string cookieHdr = std::string(it->value());
-    const std::string needle = name + "=";
+    const std::string_view cookieHdr(it->value().data(), it->value().size());
+    const std::string needle = std::string(name) + "=";
     size_t pos = 0;
     while (pos < cookieHdr.size()) {
         const size_t semi = cookieHdr.find(';', pos);
-        const std::string pair = trimStr(
-            semi == std::string::npos ? cookieHdr.substr(pos) : cookieHdr.substr(pos, semi - pos));
-        if (pair.rfind(needle, 0) == 0) {
-            return pair.substr(needle.size());
+        const std::string_view pair = trimView(
+            cookieHdr.substr(pos, semi == std::string_view::npos ? std::string_view::npos : semi - pos));
+        if (pair.starts_with(needle)) {
+            return std::string(pair.substr(needle.size()));
         }
-        if (semi == std::string::npos) break;
+        if (semi == std::string_view::npos) break;
         pos = semi + 1;
     }
-    return "";
+    return {};
 }
 
 std::vector<std::string> sanitizeScopes(const json& raw)
@@ -154,7 +153,7 @@ std::vector<std::string> sanitizeScopes(const json& raw)
     for (const auto& item : raw) {
         if (item.is_string()) {
             std::string s = item.get<std::string>();
-            if (!s.empty() && std::find(out.begin(), out.end(), s) == out.end()) {
+            if (!s.empty() && std::ranges::find(out, s) == out.end()) {
                 out.push_back(std::move(s));
             }
         }
@@ -318,12 +317,18 @@ bool ManagementApiServer::start()
 
     // Bootstrap admin user (never silently uses a hardcoded password)
     if (!m_config.bootstrapAdminPassword.empty()) {
-        m_store.ensureAdminUser(m_config.bootstrapAdminUser, m_config.bootstrapAdminPassword, "admin");
+        if (!m_store.ensureAdminUser(
+                m_config.bootstrapAdminUser, m_config.bootstrapAdminPassword, "admin")) {
+            ELOG_ERROR("Failed to ensure bootstrap admin user");
+        }
     } else if (!m_store.hasAnyAdminUser()) {
         const std::string generatedPwd = owt_auth::randomBase64Url(18);
-        m_store.ensureAdminUser(m_config.bootstrapAdminUser, generatedPwd, "admin");
-        std::cout << "[owt_management_api] Generated initial admin credentials -> username: "
-                  << m_config.bootstrapAdminUser << " password: " << generatedPwd << std::endl;
+        if (m_store.ensureAdminUser(m_config.bootstrapAdminUser, generatedPwd, "admin")) {
+            std::cout << "[owt_management_api] Generated initial admin credentials -> username: "
+                      << m_config.bootstrapAdminUser << " password: " << generatedPwd << '\n';
+        } else {
+            ELOG_ERROR("Failed to create generated bootstrap admin user");
+        }
     }
 
     // Optional pre-seeded API key (hashed on insert; never stored in plaintext)
@@ -698,7 +703,7 @@ std::optional<AuthPrincipal> ManagementApiServer::authenticate(const HttpRequest
 
 std::shared_ptr<grpc::Channel> ManagementApiServer::getOrCreateChannel(const std::string& endpoint)
 {
-    std::lock_guard<std::mutex> lock(m_grpcMutex);
+    std::scoped_lock lock(m_grpcMutex);
     auto it = m_channels.find(endpoint);
     if (it != m_channels.end()) {
         return it->second;
@@ -713,7 +718,7 @@ owt::cluster_manager::ClusterManager::Stub* ManagementApiServer::clusterStub()
     if (m_config.clusterManagerAddress.empty()) {
         return nullptr;
     }
-    std::lock_guard<std::mutex> lock(m_grpcMutex);
+    std::scoped_lock lock(m_grpcMutex);
     if (!m_clusterStub) {
         auto ch = grpc::CreateChannel(
             m_config.clusterManagerAddress, grpc::InsecureChannelCredentials());
@@ -1118,7 +1123,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 return res;
             }
             const std::string kindStr =
-                rotated->userId.rfind("oidc:", 0) == 0 ? "oidc_user" : "admin_user";
+                rotated->userId.starts_with("oidc:") ? "oidc_user" : "admin_user";
             const bool isAdmin = std::find(rotated->scopes.begin(), rotated->scopes.end(),
                                            "keys:manage") != rotated->scopes.end();
             const std::string role = isAdmin ? "admin" : "operator";

@@ -129,14 +129,14 @@ struct GeneratedOffer {
 
 class SdpEngine {
 public:
-    static std::optional<SdpSession> parse(std::string_view sdp);
-    static std::string serialize(const SdpSession& session);
-    static NegotiatedAnswer negotiateAnswer(const SdpSession& remoteOffer,
+    [[nodiscard]] static std::optional<SdpSession> parse(std::string_view sdp);
+    [[nodiscard]] static std::string serialize(const SdpSession& session);
+    [[nodiscard]] static NegotiatedAnswer negotiateAnswer(const SdpSession& remoteOffer,
                                             const LocalSdpParams& localParams);
-    static GeneratedOffer generateOffer(const LocalSdpParams& localParams);
+    [[nodiscard]] static GeneratedOffer generateOffer(const LocalSdpParams& localParams);
 
-    static std::string directionToString(MediaDirection dir);
-    static MediaDirection flipDirection(MediaDirection remoteDir);
+    [[nodiscard]] static std::string directionToString(MediaDirection dir);
+    [[nodiscard]] static MediaDirection flipDirection(MediaDirection remoteDir);
 };
 
 } // namespace owt_webrtc

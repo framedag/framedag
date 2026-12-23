@@ -51,7 +51,7 @@ std::string stripSsrcLines(const std::string& sdp) {
         if (!line.empty() && line.back() == '\r') {
             line.pop_back();
         }
-        if (line.rfind("a=ssrc:", 0) == 0) {
+        if (line.starts_with("a=ssrc:")) {
             continue;
         }
         oss << line << "\r\n";
@@ -65,7 +65,7 @@ public:
         if (f.format != FRAME_FORMAT_I420 || !f.payload) return;
         const auto* raw = reinterpret_cast<const RawVideoFrame*>(f.payload);
         if (!raw || !raw->buffer) return;
-        std::lock_guard<std::mutex> lock(mtx);
+        std::scoped_lock lock(mtx);
         ++count;
         width = raw->width();
         height = raw->height();
@@ -85,7 +85,7 @@ public:
 class FeedbackCaptureSource : public FrameSource {
 public:
     void onFeedback(const FeedbackMsg& msg) override {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::scoped_lock lock(mtx);
         cmds.push_back(msg.cmd);
         cv.notify_all();
     }
@@ -128,18 +128,18 @@ struct LoopbackPair {
         WebRtcTransport::Callbacks cbsA;
         cbsA.onLocalCandidate = [this](const std::string& cand) {
             {
-                std::lock_guard<std::mutex> lock(mtx);
+                std::scoped_lock lock(mtx);
                 ++trickledA;
             }
             if (peerB) peerB->addRemoteCandidate(cand);
         };
         cbsA.onTransportReady = [this]() {
-            std::lock_guard<std::mutex> lock(mtx);
+            std::scoped_lock lock(mtx);
             readyA = true;
             cv.notify_all();
         };
         cbsA.onTransportFailed = [this](const std::string& r) {
-            std::lock_guard<std::mutex> lock(mtx);
+            std::scoped_lock lock(mtx);
             failReason = "A: " + r;
             cv.notify_all();
         };
@@ -147,18 +147,18 @@ struct LoopbackPair {
         WebRtcTransport::Callbacks cbsB;
         cbsB.onLocalCandidate = [this](const std::string& cand) {
             {
-                std::lock_guard<std::mutex> lock(mtx);
+                std::scoped_lock lock(mtx);
                 ++trickledB;
             }
             if (peerA) peerA->addRemoteCandidate(cand);
         };
         cbsB.onTransportReady = [this]() {
-            std::lock_guard<std::mutex> lock(mtx);
+            std::scoped_lock lock(mtx);
             readyB = true;
             cv.notify_all();
         };
         cbsB.onTransportFailed = [this](const std::string& r) {
-            std::lock_guard<std::mutex> lock(mtx);
+            std::scoped_lock lock(mtx);
             failReason = "B: " + r;
             cv.notify_all();
         };
