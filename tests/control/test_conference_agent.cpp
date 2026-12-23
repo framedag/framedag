@@ -388,3 +388,329 @@ TEST(ConferenceAgentTest, FullOrchestrationWithClusterWebRtcAndMcu)
     cmSvc.shutdown();
     cmServer->Shutdown();
 }
+
+TEST(ConferenceAgentTest, ValidationAndMissingResourceBranches)
+{
+    owt_conference::ConferenceAgentConfig cfg;
+    owt_conference::ConferenceAgentService service(cfg);
+
+    int port = 0;
+    grpc::ServerBuilder builder;
+    builder.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &port);
+    builder.RegisterService(&service);
+    auto server = builder.BuildAndStart();
+    ASSERT_NE(server, nullptr);
+    auto stub = owt::conference_agent::ConferenceAgent::NewStub(
+        grpc::CreateChannel("127.0.0.1:" + std::to_string(port),
+                            grpc::InsecureChannelCredentials()));
+
+    // Join validation and query paths.
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::JoinRequest req;
+        req.set_roomid("room-err");
+        owt::conference_agent::JoinReply rep;
+        auto st = stub->Join(&ctx, req, &rep);
+        EXPECT_EQ(st.error_code(), grpc::StatusCode::INVALID_ARGUMENT);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::JoinRequest req;
+        req.set_roomid("room-err");
+        req.mutable_participant()->set_id("p1");
+        req.mutable_participant()->set_user("alice");
+        req.mutable_participant()->set_role("presenter");
+        owt::conference_agent::JoinReply rep;
+        ASSERT_TRUE(stub->Join(&ctx, req, &rep).ok());
+        EXPECT_EQ(rep.room().id(), "room-err");
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::ParticipantsReply rep;
+        ASSERT_TRUE(stub->GetParticipants(&ctx, owt::Empty{}, &rep).ok());
+        EXPECT_EQ(rep.result_size(), 1);
+    }
+
+    // Text sender missing, broadcast, and direct target paths.
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::TextRequest req;
+        req.set_from("ghost");
+        req.set_to("p1");
+        req.set_message("hi");
+        owt::SimpleReply rep;
+        EXPECT_EQ(stub->Text(&ctx, req, &rep).error_code(), grpc::StatusCode::NOT_FOUND);
+    }
+    for (const char* to : {"all", "p1", "ghost"}) {
+        grpc::ClientContext ctx;
+        owt::conference_agent::TextRequest req;
+        req.set_from("p1");
+        req.set_to(to);
+        req.set_message("hi");
+        owt::SimpleReply rep;
+        EXPECT_TRUE(stub->Text(&ctx, req, &rep).ok());
+    }
+
+    // Publish/unpublish and missing participant branches.
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::RoomPublish req;
+        req.set_participantid("missing");
+        req.set_streamid("stream-missing");
+        owt::SimpleReply rep;
+        EXPECT_EQ(stub->Publish(&ctx, req, &rep).error_code(), grpc::StatusCode::NOT_FOUND);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::RoomPublish req;
+        req.set_participantid("p1");
+        req.set_streamid("stream-err-1");
+        req.mutable_pubinfo()->set_type("webrtc");
+        req.mutable_pubinfo()->mutable_media()->mutable_video()->set_codec("vp8");
+        owt::SimpleReply rep;
+        ASSERT_TRUE(stub->Publish(&ctx, req, &rep).ok());
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::EndRequest req;
+        req.set_sessionid("stream-err-1");
+        owt::SimpleReply rep;
+        EXPECT_TRUE(stub->Unpublish(&ctx, req, &rep).ok());
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::EndRequest req;
+        req.set_sessionid("missing-stream");
+        owt::SimpleReply rep;
+        EXPECT_TRUE(stub->Unpublish(&ctx, req, &rep).ok());
+    }
+
+    // Subscribe/unsubscribe and subscription OAM error branches.
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::RoomSubscribe req;
+        req.set_participantid("missing");
+        req.set_subscriptionid("sub-missing-pid");
+        owt::SimpleReply rep;
+        EXPECT_EQ(stub->Subscribe(&ctx, req, &rep).error_code(), grpc::StatusCode::NOT_FOUND);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::RoomSubscribe req;
+        req.set_participantid("p1");
+        req.set_subscriptionid("sub-err-1");
+        req.mutable_subinfo()->set_type("webrtc");
+        owt::SimpleReply rep;
+        ASSERT_TRUE(stub->Subscribe(&ctx, req, &rep).ok());
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::TypeRequest req;
+        owt::conference_agent::SubscriptionsReply rep;
+        ASSERT_TRUE(stub->GetSubscriptions(&ctx, req, &rep).ok());
+        EXPECT_GE(rep.result_size(), 1);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::IdRequest req;
+        req.set_id("missing-sub");
+        owt::conference_agent::Subscription rep;
+        EXPECT_EQ(stub->GetSubscriptionInfo(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::NOT_FOUND);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::ManageControlRequest req;
+        req.set_id("missing-sub");
+        owt::conference_agent::Subscription rep;
+        EXPECT_EQ(stub->ControlSubscription(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::NOT_FOUND);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::ManageControlRequest req;
+        req.set_id("sub-err-1");
+        req.add_commands(R"({"op":"replace","path":"/media/video/status","value":"inactive"})");
+        owt::conference_agent::Subscription rep;
+        ASSERT_TRUE(stub->ControlSubscription(&ctx, req, &rep).ok());
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::EndRequest req;
+        req.set_sessionid("missing-sub");
+        owt::SimpleReply rep;
+        EXPECT_TRUE(stub->Unsubscribe(&ctx, req, &rep).ok());
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::TypeRequest req;
+        req.set_id("sub-err-1");
+        req.set_type("webrtc");
+        owt::conference_agent::JoinReply rep;
+        EXPECT_TRUE(stub->DeleteSubscription(&ctx, req, &rep).ok());
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::TypeRequest req;
+        owt::conference_agent::JoinReply rep;
+        EXPECT_TRUE(stub->DeleteSubscription(&ctx, req, &rep).ok());
+    }
+
+    // Stream/session control and lookup errors.
+    {
+        grpc::ClientContext ctx;
+        owt::IdRequest req;
+        req.set_id("missing-stream");
+        owt::conference_agent::Stream rep;
+        EXPECT_EQ(stub->GetStreamInfo(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::NOT_FOUND);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::ManageControlRequest req;
+        req.set_id("missing-stream");
+        owt::conference_agent::Stream rep;
+        EXPECT_EQ(stub->ControlStream(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::NOT_FOUND);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::ControlRequest req;
+        req.set_sessionid("missing-stream");
+        owt::SimpleReply rep;
+        EXPECT_EQ(stub->StreamControl(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::NOT_FOUND);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::ControlRequest req;
+        req.set_sessionid("missing-sub");
+        owt::SimpleReply rep;
+        EXPECT_EQ(stub->SubscriptionControl(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::NOT_FOUND);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::IdRequest req;
+        req.set_id("missing-stream");
+        owt::SimpleReply rep;
+        EXPECT_TRUE(stub->DeleteStream(&ctx, req, &rep).ok());
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::IdRequest req;
+        req.set_id("missing-stream");
+        owt::AddressReply rep;
+        EXPECT_EQ(stub->GetStreamInternalAddress(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::NOT_FOUND);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::UpdateParticipantRequest creq;
+        creq.set_participantid("missing-pid");
+        owt::conference_agent::Participant rep;
+        EXPECT_EQ(stub->ControlParticipant(&ctx, creq, &rep).error_code(),
+                  grpc::StatusCode::NOT_FOUND);
+        grpc::ClientContext dctx;
+        owt::IdRequest req;
+        req.set_id("missing-pid");
+        EXPECT_EQ(stub->DropParticipant(&dctx, req, &rep).error_code(),
+                  grpc::StatusCode::NOT_FOUND);
+    }
+
+    // SIP / WebTransport / cascade unsupported or missing-resource branches.
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::SipCallsReply rep;
+        EXPECT_TRUE(stub->GetSipCalls(&ctx, owt::Empty{}, &rep).ok());
+        EXPECT_EQ(rep.result_size(), 0);
+    }
+    {
+        grpc::ClientContext getCtx;
+        owt::IdRequest req;
+        req.set_id("sip-missing");
+        owt::conference_agent::SipCall rep;
+        EXPECT_EQ(stub->GetSipCall(&getCtx, req, &rep).error_code(),
+                  grpc::StatusCode::UNAVAILABLE);
+        grpc::ClientContext makeCtx;
+        owt::conference_agent::MakeSipCallRequest mreq;
+        mreq.set_peer("sip:peer@example.com");
+        EXPECT_EQ(stub->makeSipCall(&makeCtx, mreq, &rep).error_code(),
+                  grpc::StatusCode::UNAVAILABLE);
+        grpc::ClientContext endCtx;
+        owt::SimpleReply srep;
+        EXPECT_EQ(stub->endSipCall(&endCtx, req, &srep).error_code(),
+                  grpc::StatusCode::UNAVAILABLE);
+        grpc::ClientContext ctrlCtx;
+        owt::conference_agent::ManageControlRequest creq;
+        creq.set_id("sip-missing");
+        EXPECT_EQ(stub->controlSipCall(&ctrlCtx, creq, &rep).error_code(),
+                  grpc::StatusCode::UNIMPLEMENTED);
+    }
+    {
+        owt::conference_agent::TokenInfo req;
+        grpc::ClientContext validateCtx;
+        owt::conference_agent::TokenInfo rep;
+        EXPECT_EQ(stub->ValidateWebTransportToken(&validateCtx, req, &rep).error_code(),
+                  grpc::StatusCode::UNIMPLEMENTED);
+        grpc::ClientContext postCtx;
+        owt::SimpleReply srep;
+        EXPECT_EQ(stub->PostWebTransportTokenResult(&postCtx, req, &srep).error_code(),
+                  grpc::StatusCode::UNIMPLEMENTED);
+    }
+    {
+        grpc::ClientContext startCtx;
+        owt::conference_agent::CascadeRequest req;
+        owt::conference_agent::CascadeInfo rep;
+        EXPECT_EQ(stub->StartCascade(&startCtx, req, &rep).error_code(),
+                  grpc::StatusCode::INVALID_ARGUMENT);
+        grpc::ClientContext stopCtx;
+        owt::IdRequest idreq;
+        idreq.set_id("missing-cascade");
+        owt::SimpleReply srep;
+        EXPECT_EQ(stub->StopCascade(&stopCtx, idreq, &srep).error_code(),
+                  grpc::StatusCode::NOT_FOUND);
+        grpc::ClientContext listCtx;
+        owt::conference_agent::CascadesReply crep;
+        EXPECT_TRUE(stub->GetCascades(&listCtx, owt::Empty{}, &crep).ok());
+        grpc::ClientContext streamsCtx;
+        owt::conference_agent::StreamsReply srep2;
+        EXPECT_TRUE(stub->GetStreams(&streamsCtx, owt::Empty{}, &srep2).ok());
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::ServerSubRequest req;
+        req.set_roomid("room-err");
+        req.mutable_subinfo()->set_type("recording");
+        owt::conference_agent::Subscription rep;
+        EXPECT_EQ(stub->AddServerSideSubscription(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::INVALID_ARGUMENT);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::StreamingInRequest req;
+        req.set_roomid("room-err");
+        req.mutable_pubinfo()->set_type("streaming");
+        req.mutable_pubinfo()->mutable_connection()->set_url("rtsp://127.0.0.1/x");
+        owt::conference_agent::Stream rep;
+        EXPECT_EQ(stub->AddStreamingIn(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::UNAVAILABLE);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::conference_agent::SignalingRequest req;
+        req.set_id("missing-transport");
+        req.mutable_signaling()->set_type("offer");
+        owt::SimpleReply rep;
+        EXPECT_EQ(stub->OnSessionSignaling(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::NOT_FOUND);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::SimpleReply rep;
+        EXPECT_TRUE(stub->Destroy(&ctx, owt::Empty{}, &rep).ok());
+    }
+
+    service.shutdown();
+    server->Shutdown();
+}

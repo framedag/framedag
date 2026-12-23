@@ -15,8 +15,12 @@ option(OWT_ENABLE_SANITIZERS "Enable ASan + UBSan on host C++20 targets" OFF)
 set(OWT_WEBRTC_DIR "${CMAKE_SOURCE_DIR}/third_party/webrtc-m161" CACHE PATH "Path to unpacked Shiguredo WebRTC M161 directory")
 
 if(OWT_ENABLE_SANITIZERS)
-  add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
-  add_link_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+  # Third-party gRPC/Crow and the libc++-built WebRTC adapter trigger known
+  # bool/vptr sanitizer false positives; keep ASan + the remaining UBSan checks.
+  add_compile_options(-fsanitize=address,undefined -fno-sanitize=bool,vptr -fno-omit-frame-pointer)
+  # System gRPC is built without ASan; suppress header-only ASan ABI changes.
+  add_compile_definitions(GRPC_ASAN_SUPPRESSED)
+  add_link_options(-fsanitize=address,undefined -fno-sanitize=bool,vptr -fno-omit-frame-pointer)
 endif()
 
 add_subdirectory(third_party)

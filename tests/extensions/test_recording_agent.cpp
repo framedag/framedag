@@ -5,6 +5,7 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -253,4 +254,115 @@ TEST(RecordingAgentTest, RecordsMkvAndMp4ViaGrpcAndConferenceOrchestration)
     confServer->Shutdown();
     recSvc.shutdown();
     recServer->Shutdown();
+}
+
+TEST(RecordingAgentTest, ValidationLifecycleAndErrorBranches)
+{
+    owt_recording::RecordingAgentConfig recCfg;
+    const auto outDir = std::filesystem::temp_directory_path() / "owt_rec_test_err";
+    recCfg.defaultOutputDir = outDir.string();
+    owt_recording::RecordingAgentService recSvc(recCfg);
+    std::unique_ptr<grpc::Server> recServer;
+    const std::string recAddr = startGrpcServer(&recSvc, recServer);
+    auto recStub = owt::recording_agent::RecordingAgent::NewStub(
+        grpc::CreateChannel(recAddr, grpc::InsecureChannelCredentials()));
+
+    // Missing both sources.
+    {
+        grpc::ClientContext ctx;
+        owt::recording_agent::StartRecordingRequest req;
+        req.set_id("rec-bad");
+        owt::recording_agent::RecordingInfo rep;
+        EXPECT_EQ(recStub->StartRecording(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::INVALID_ARGUMENT);
+    }
+    // Start using only audio with a derived .webm path, duplicate id rejection, get/list,
+    // stop twice and not-found errors.
+    {
+        grpc::ClientContext ctx;
+        owt::recording_agent::StartRecordingRequest req;
+        req.set_id("rec-life");
+        req.set_container("webm");
+        req.mutable_audiosource()->set_id("audio-src");
+        req.mutable_audiosource()->set_ip("127.0.0.1");
+        req.mutable_audiosource()->set_port(40000);
+        owt::recording_agent::RecordingInfo rep;
+        ASSERT_TRUE(recStub->StartRecording(&ctx, req, &rep).ok());
+        EXPECT_EQ(rep.status(), "recording");
+        EXPECT_EQ(rep.container(), "webm");
+        EXPECT_NE(rep.outputpath().find(".webm"), std::string::npos);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::recording_agent::StartRecordingRequest req;
+        req.set_id("rec-life");
+        req.mutable_audiosource()->set_id("audio-src");
+        req.mutable_audiosource()->set_ip("127.0.0.1");
+        req.mutable_audiosource()->set_port(40000);
+        owt::recording_agent::RecordingInfo rep;
+        EXPECT_EQ(recStub->StartRecording(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::ALREADY_EXISTS);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::IdRequest req;
+        req.set_id("rec-life");
+        owt::recording_agent::RecordingInfo rep;
+        ASSERT_TRUE(recStub->GetRecording(&ctx, req, &rep).ok());
+        EXPECT_EQ(rep.id(), "rec-life");
+        EXPECT_EQ(rep.status(), "recording");
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::Empty req;
+        owt::recording_agent::RecordingList rep;
+        ASSERT_TRUE(recStub->ListRecordings(&ctx, req, &rep).ok());
+        EXPECT_GE(rep.recordings_size(), 1);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::IdRequest req;
+        req.set_id("rec-life");
+        owt::recording_agent::RecordingInfo rep;
+        ASSERT_TRUE(recStub->StopRecording(&ctx, req, &rep).ok());
+        EXPECT_EQ(rep.status(), "stopped");
+        grpc::ClientContext ctx2;
+        owt::recording_agent::RecordingInfo rep2;
+        ASSERT_TRUE(recStub->StopRecording(&ctx2, req, &rep2).ok());
+        EXPECT_EQ(rep2.status(), "stopped");
+    }
+    // Inference from output extension and explicit containers.
+    {
+        grpc::ClientContext ctx;
+        owt::recording_agent::StartRecordingRequest req;
+        req.set_id("rec-mp4-ext");
+        req.set_outputpath((outDir / "explicit.mp4").string());
+        req.mutable_videosource()->set_id("video-src");
+        req.mutable_videosource()->set_ip("127.0.0.1");
+        req.mutable_videosource()->set_port(40001);
+        owt::recording_agent::RecordingInfo rep;
+        ASSERT_TRUE(recStub->StartRecording(&ctx, req, &rep).ok());
+        EXPECT_EQ(rep.container(), "mp4");
+        grpc::ClientContext sctx;
+        owt::IdRequest sreq;
+        sreq.set_id("rec-mp4-ext");
+        owt::recording_agent::RecordingInfo srep;
+        ASSERT_TRUE(recStub->StopRecording(&sctx, sreq, &srep).ok());
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::IdRequest req;
+        req.set_id("missing-rec");
+        owt::recording_agent::RecordingInfo rep;
+        EXPECT_EQ(recStub->StopRecording(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::NOT_FOUND);
+        grpc::ClientContext gctx;
+        EXPECT_EQ(recStub->GetRecording(&gctx, req, &rep).error_code(),
+                  grpc::StatusCode::NOT_FOUND);
+    }
+
+    recSvc.shutdown();
+    recServer->Shutdown();
+    std::error_code ec;
+    std::filesystem::remove_all(outDir, ec);
 }

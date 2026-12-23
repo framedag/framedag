@@ -354,3 +354,114 @@ TEST(StreamingAndWhipWhepTest, WhipAndWhepHttpSignalingLifecycle)
     cmSvc.shutdown();
     cmServer->Shutdown();
 }
+
+TEST(StreamingAndWhipWhepTest, StreamingAgentValidationAndLifecycleErrors)
+{
+    owt_streaming::StreamingAgentConfig cfg;
+    cfg.internalIp = "127.0.0.1";
+    owt_streaming::StreamingAgentService svc(cfg);
+    std::unique_ptr<grpc::Server> server;
+    const std::string addr = startGrpcServer(&svc, server);
+    auto stub = owt::streaming_agent::StreamingAgent::NewStub(
+        grpc::CreateChannel(addr, grpc::InsecureChannelCredentials()));
+
+    // Address & initial list.
+    {
+        grpc::ClientContext ctx;
+        owt::AddressReply rep;
+        ASSERT_TRUE(stub->GetInternalAddress(&ctx, owt::Empty{}, &rep).ok());
+        EXPECT_EQ(rep.ip(), "127.0.0.1");
+        EXPECT_GT(rep.port(), 0);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::streaming_agent::StreamingSessionList rep;
+        ASSERT_TRUE(stub->ListSessions(&ctx, owt::Empty{}, &rep).ok());
+        EXPECT_EQ(rep.sessions_size(), 0);
+    }
+
+    // Streaming-out validation and single-source lifecycle.
+    {
+        grpc::ClientContext ctx;
+        owt::streaming_agent::StreamingOutRequest req;
+        owt::streaming_agent::StreamingSessionInfo rep;
+        EXPECT_EQ(stub->StartStreamingOut(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::INVALID_ARGUMENT);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::streaming_agent::StreamingOutRequest req;
+        req.set_url("/tmp/owt_stream_invalid_src.flv");
+        req.set_format("flv");
+        owt::streaming_agent::StreamingSessionInfo rep;
+        EXPECT_EQ(stub->StartStreamingOut(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::INVALID_ARGUMENT);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::streaming_agent::StreamingOutRequest req;
+        req.set_id("sout-life");
+        req.set_url("/tmp/owt_stream_life.flv");
+        req.set_format("flv");
+        req.mutable_audiosource()->set_id("a-src");
+        req.mutable_audiosource()->set_ip("127.0.0.1");
+        req.mutable_audiosource()->set_port(41000);
+        req.mutable_videosource()->set_id("v-src");
+        req.mutable_videosource()->set_ip("127.0.0.1");
+        req.mutable_videosource()->set_port(41001);
+        owt::streaming_agent::StreamingSessionInfo rep;
+        ASSERT_TRUE(stub->StartStreamingOut(&ctx, req, &rep).ok());
+        EXPECT_EQ(rep.id(), "sout-life");
+        EXPECT_EQ(rep.direction(), "out");
+        EXPECT_EQ(rep.url(), "/tmp/owt_stream_life.flv");
+        EXPECT_TRUE(rep.hasaudio());
+        EXPECT_TRUE(rep.hasvideo());
+        grpc::ClientContext lctx;
+        owt::streaming_agent::StreamingSessionList lrep;
+        ASSERT_TRUE(stub->ListSessions(&lctx, owt::Empty{}, &lrep).ok());
+        ASSERT_EQ(lrep.sessions_size(), 1);
+        EXPECT_EQ(lrep.sessions(0).id(), "sout-life");
+        grpc::ClientContext sctx;
+        owt::IdRequest sid;
+        sid.set_id("sout-life");
+        owt::SimpleReply srep;
+        ASSERT_TRUE(stub->StopStreamingOut(&sctx, sid, &srep).ok());
+        EXPECT_EQ(srep.message(), "ok");
+        grpc::ClientContext sctx2;
+        owt::SimpleReply srep2;
+        EXPECT_EQ(stub->StopStreamingOut(&sctx2, sid, &srep2).error_code(),
+                  grpc::StatusCode::NOT_FOUND);
+        std::remove("/tmp/owt_stream_life.flv");
+    }
+
+    // Streaming-in validation, invalid URL start failure and missing stop.
+    {
+        grpc::ClientContext ctx;
+        owt::streaming_agent::StreamingInAgentRequest req;
+        owt::streaming_agent::StreamingSessionInfo rep;
+        EXPECT_EQ(stub->StartStreamingIn(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::INVALID_ARGUMENT);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::streaming_agent::StreamingInAgentRequest req;
+        req.set_id("sin-bad-url");
+        req.set_url("/tmp/does-not-exist-owt-input.flv");
+        req.set_enableaudio(true);
+        req.set_enablevideo(true);
+        owt::streaming_agent::StreamingSessionInfo rep;
+        auto st = stub->StartStreamingIn(&ctx, req, &rep);
+        EXPECT_EQ(st.error_code(), grpc::StatusCode::INTERNAL);
+    }
+    {
+        grpc::ClientContext ctx;
+        owt::IdRequest req;
+        req.set_id("missing-sin");
+        owt::SimpleReply rep;
+        EXPECT_EQ(stub->StopStreamingIn(&ctx, req, &rep).error_code(),
+                  grpc::StatusCode::NOT_FOUND);
+    }
+
+    svc.shutdown();
+    server->Shutdown();
+}
