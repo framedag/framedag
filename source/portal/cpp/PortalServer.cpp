@@ -7,17 +7,13 @@
 
 #include <charconv>
 #include <chrono>
-#include <deque>
 #include <optional>
 #include <string_view>
 
-#include <boost/asio/dispatch.hpp>
-#include <boost/asio/strand.hpp>
-#include <boost/beast/core.hpp>
-#include <boost/beast/http.hpp>
-#include <boost/beast/ssl.hpp>
-#include <boost/beast/websocket.hpp>
-#include <boost/beast/websocket/ssl.hpp>
+#include <asio/ssl/context.hpp>
+#include <crow.h>
+#include <ixwebsocket/IXHttpClient.h>
+#include <ixwebsocket/IXSocketTLSOptions.h>
 #include <nlohmann/json.hpp>
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
@@ -26,6 +22,8 @@
 #include <Crypto.h>
 #include <Jwt.h>
 #include <Metrics.h>
+#include "CrowBridge.h"
+#include "NetHttp.h"
 
 namespace owt_portal {
 
@@ -35,11 +33,7 @@ using namespace std::chrono_literals;
 
 namespace {
 
-namespace beast = boost::beast;
-namespace http = beast::http;
-namespace ssl = boost::asio::ssl;
-namespace websocket = beast::websocket;
-using tcp = boost::asio::ip::tcp;
+namespace http = owt_net::http;
 using json = nlohmann::json;
 
 bool splitHostPort(std::string_view addr, std::string& hostOut, uint16_t& portOut)
@@ -132,24 +126,8 @@ json joinReplyToJson(const owt::conference_agent::JoinReply& rep)
 
 class PortalServer::WsSession : public std::enable_shared_from_this<PortalServer::WsSession> {
 public:
-    using PlainWs = websocket::stream<beast::tcp_stream>;
-    using SslWs = websocket::stream<beast::ssl_stream<beast::tcp_stream>>;
-
-    WsSession(beast::tcp_stream stream, PortalServer* owner)
-        : m_plainWs(std::make_unique<PlainWs>(std::move(stream)))
-        , m_strand(boost::asio::make_strand(owner->m_ioc))
-        , m_owner(owner)
-    {
-        owt_base::MetricsRegistry::instance().incrementCounter(
-            "owt_portal_ws_connections_total", 1.0, "Total WebSocket connections accepted");
-        owt_base::MetricsRegistry::instance().addGauge(
-            "owt_portal_ws_connections_active", 1.0, "Currently active WebSocket connections");
-    }
-
-    WsSession(beast::ssl_stream<beast::tcp_stream> stream, PortalServer* owner)
-        : m_sslWs(std::make_unique<SslWs>(std::move(stream)))
-        , m_strand(boost::asio::make_strand(owner->m_ioc))
-        , m_owner(owner)
+    explicit WsSession(PortalServer* owner)
+        : m_owner(owner)
     {
         owt_base::MetricsRegistry::instance().incrementCounter(
             "owt_portal_ws_connections_total", 1.0, "Total WebSocket connections accepted");
@@ -163,24 +141,30 @@ public:
         stopNotificationThread();
     }
 
-    void accept(http::request<http::string_body> req)
+    void attachConnection(crow::websocket::connection* conn)
     {
-        auto onAccepted = boost::asio::bind_executor(
-            m_strand,
-            [self = shared_from_this()](beast::error_code ec) {
-                if (!ec) {
-                    self->doRead();
-                }
-            });
-        if (m_sslWs) {
-            m_sslWs->set_option(websocket::stream_base::timeout::suggested(beast::role_type::server));
-            m_sslWs->text(true);
-            m_sslWs->async_accept(req, std::move(onAccepted));
-        } else {
-            m_plainWs->set_option(websocket::stream_base::timeout::suggested(beast::role_type::server));
-            m_plainWs->text(true);
-            m_plainWs->async_accept(req, std::move(onAccepted));
+        std::scoped_lock lock(m_connMutex);
+        m_conn = conn;
+    }
+
+    void onMessage(const std::string& raw, bool isBinary)
+    {
+        if (isBinary) {
+            return;
         }
+        handleMessage(raw);
+    }
+
+    void onClosed()
+    {
+        m_closed.store(true, std::memory_order_release);
+        {
+            std::scoped_lock lock(m_connMutex);
+            m_conn = nullptr;
+        }
+        decrementActiveGaugeOnce();
+        stopNotificationThread();
+        leaveIfJoined();
     }
 
     void sendText(std::string payload)
@@ -188,17 +172,11 @@ public:
         if (m_closed.load(std::memory_order_acquire)) {
             return;
         }
-        boost::asio::post(
-            m_strand,
-            [self = shared_from_this(), msg = std::move(payload)]() mutable {
-                if (self->m_closed.load(std::memory_order_acquire)) {
-                    return;
-                }
-                self->m_writeQueue.push_back(std::move(msg));
-                if (!self->m_writing) {
-                    self->doWrite();
-                }
-            });
+        std::scoped_lock lock(m_connMutex);
+        if (!m_conn || m_closed.load(std::memory_order_acquire)) {
+            return;
+        }
+        m_conn->send_text(std::move(payload));
     }
 
     void closeFromServer()
@@ -209,70 +187,14 @@ public:
         }
         stopNotificationThread();
         leaveIfJoined();
-        beast::error_code ec;
-        if (m_sslWs) {
-            auto& sock = beast::get_lowest_layer(*m_sslWs).socket();
-            sock.shutdown(tcp::socket::shutdown_both, ec);
-            sock.close(ec);
-        } else if (m_plainWs) {
-            m_plainWs->next_layer().socket().shutdown(tcp::socket::shutdown_both, ec);
-            m_plainWs->next_layer().socket().close(ec);
+        std::scoped_lock lock(m_connMutex);
+        if (m_conn) {
+            m_conn->close("Server shutting down");
+            m_conn = nullptr;
         }
     }
 
 private:
-    void doRead()
-    {
-        if (m_closed.load(std::memory_order_acquire)) {
-            return;
-        }
-        m_readBuffer.consume(m_readBuffer.size());
-        auto onRead = boost::asio::bind_executor(
-            m_strand,
-            [self = shared_from_this()](beast::error_code ec, std::size_t) {
-                if (ec) {
-                    self->m_closed.store(true, std::memory_order_release);
-                    self->cancelNotificationContext();
-                    self->leaveIfJoined();
-                    return;
-                }
-                const std::string text = beast::buffers_to_string(self->m_readBuffer.data());
-                self->handleMessage(text);
-                self->doRead();
-            });
-        if (m_sslWs) {
-            m_sslWs->async_read(m_readBuffer, std::move(onRead));
-        } else {
-            m_plainWs->async_read(m_readBuffer, std::move(onRead));
-        }
-    }
-
-    void doWrite()
-    {
-        if (m_writeQueue.empty() || m_closed.load(std::memory_order_acquire)) {
-            m_writing = false;
-            return;
-        }
-        m_writing = true;
-        auto onWrite = boost::asio::bind_executor(
-            m_strand,
-            [self = shared_from_this()](beast::error_code ec, std::size_t) {
-                if (!self->m_writeQueue.empty()) {
-                    self->m_writeQueue.pop_front();
-                }
-                if (ec || self->m_closed.load(std::memory_order_acquire)) {
-                    self->m_writing = false;
-                    return;
-                }
-                self->doWrite();
-            });
-        if (m_sslWs) {
-            m_sslWs->async_write(boost::asio::buffer(m_writeQueue.front()), std::move(onWrite));
-        } else {
-            m_plainWs->async_write(boost::asio::buffer(m_writeQueue.front()), std::move(onWrite));
-        }
-    }
-
     void sendReply(const json& reqId, const json& data)
     {
         json reply = {{"status", "ok"}, {"data", data}};
@@ -858,12 +780,8 @@ private:
         sendReply(reqId, json::object());
     }
 
-    std::unique_ptr<PlainWs> m_plainWs;
-    std::unique_ptr<SslWs> m_sslWs;
-    boost::asio::strand<boost::asio::io_context::executor_type> m_strand;
-    beast::flat_buffer m_readBuffer;
-    std::deque<std::string> m_writeQueue;
-    bool m_writing = false;
+    std::mutex m_connMutex;
+    crow::websocket::connection* m_conn = nullptr;
     std::atomic<bool> m_closed{false};
     std::atomic<bool> m_activeGaugeDecremented{false};
 
@@ -880,197 +798,232 @@ private:
     PortalServer* m_owner;
 };
 
-// ---------- HttpUpgradeSession ----------
+namespace {
 
-class PortalServer::HttpUpgradeSession
-    : public std::enable_shared_from_this<PortalServer::HttpUpgradeSession> {
-public:
-    HttpUpgradeSession(tcp::socket socket, PortalServer* owner)
-        : m_stream(std::move(socket))
-        , m_owner(owner)
+struct PortalHttpMiddleware {
+    using Handler = std::function<void(const crow::request&, crow::response&)>;
+    struct context {};
+
+    Handler handler;
+    Handler afterHandler;
+
+    PortalHttpMiddleware(Handler h = {}, Handler after = {})
+        : handler(std::move(h))
+        , afterHandler(std::move(after))
     {
     }
 
-    void run()
+    void before_handle(crow::request& req, crow::response& res, context&)
     {
-        http::async_read(
-            m_stream, m_buffer, m_req,
-            [self = shared_from_this()](beast::error_code ec, std::size_t) {
-                if (ec) {
-                    return;
-                }
-                if (websocket::is_upgrade(self->m_req)) {
-                    auto wsSession = std::make_shared<WsSession>(
-                        std::move(self->m_stream), self->m_owner);
-                    self->m_owner->registerSession(wsSession);
-                    wsSession->accept(std::move(self->m_req));
-                    return;
-                }
-                const std::string target(self->m_req.target());
-                if (WhipWhepHandler::isWhipWhepTarget(target)) {
-                    if (self->m_req.method() == http::verb::options) {
-                        auto res = std::make_shared<http::response<http::string_body>>(
-                            WhipWhepHandler::optionsResponse(self->m_req.version()));
-                        res->keep_alive(false);
-                        http::async_write(
-                            self->m_stream, *res,
-                            [self, res](beast::error_code, std::size_t) {
-                                beast::error_code sec;
-                                self->m_stream.socket().shutdown(tcp::socket::shutdown_send, sec);
-                            });
-                        return;
-                    }
-                    auto reqCopy = self->m_req;
-                    std::thread([self, reqCopy = std::move(reqCopy)]() mutable {
-                        auto res = std::make_shared<http::response<http::string_body>>(
-                            self->m_owner->m_whipWhep->handleRequest(reqCopy));
-                        res->keep_alive(false);
-                        boost::asio::post(
-                            self->m_owner->m_ioc,
-                            [self, res] {
-                                http::async_write(
-                                    self->m_stream, *res,
-                                    [self, res](beast::error_code, std::size_t) {
-                                        beast::error_code sec;
-                                        self->m_stream.socket().shutdown(tcp::socket::shutdown_send, sec);
-                                    });
-                            });
-                    }).detach();
-                    return;
-                }
-                auto res = std::make_shared<http::response<http::string_body>>();
-                res->version(self->m_req.version());
-                if (self->m_req.target() == "/metrics") {
-                    res->result(http::status::ok);
-                    res->set(http::field::content_type,
-                             "text/plain; version=0.0.4; charset=utf-8");
-                    res->body() = owt_base::MetricsRegistry::instance().renderPrometheus();
-                } else if (self->m_req.target() == "/health") {
-                    res->result(http::status::ok);
-                    res->set(http::field::content_type, "application/json");
-                    res->body() = R"({"status":"ok"})";
-                } else {
-                    res->result(http::status::upgrade_required);
-                    res->set(http::field::content_type, "application/json");
-                    res->body() = R"({"error":"WebSocket upgrade required"})";
-                }
-                res->prepare_payload();
-                res->keep_alive(false);
-                http::async_write(
-                    self->m_stream, *res,
-                    [self, res](beast::error_code, std::size_t) {
-                        beast::error_code sec;
-                        self->m_stream.socket().shutdown(tcp::socket::shutdown_send, sec);
-                    });
-            });
+        if (!handler || req.upgrade) {
+            return;
+        }
+        handler(req, res);
+        if (!res.is_completed()) {
+            res.end();
+        }
     }
 
-private:
-    beast::tcp_stream m_stream;
-    beast::flat_buffer m_buffer;
-    http::request<http::string_body> m_req;
-    PortalServer* m_owner;
+    void after_handle(crow::request& req, crow::response& res, context&)
+    {
+        if (afterHandler) {
+            afterHandler(req, res);
+        }
+    }
 };
 
-// ---------- SslHttpUpgradeSession ----------
+} // namespace
 
-class PortalServer::SslHttpUpgradeSession
-    : public std::enable_shared_from_this<PortalServer::SslHttpUpgradeSession> {
-public:
-    SslHttpUpgradeSession(tcp::socket socket, ssl::context& ctx, PortalServer* owner)
-        : m_stream(std::move(socket), ctx)
-        , m_owner(owner)
-    {
-    }
+// ---------- PortalServer::Impl ----------
 
-    void run()
+struct PortalServer::Impl {
+    using App = crow::App<PortalHttpMiddleware>;
+
+    Impl(PortalServer* owner, const PortalConfig& config)
+        : m_owner(owner)
     {
-        m_stream.async_handshake(
-            ssl::stream_base::server,
-            [self = shared_from_this()](beast::error_code ec) {
-                if (ec) {
-                    return;
+        std::optional<asio::ssl::context> tlsCtx;
+        if (!config.tlsCertFile.empty() && !config.tlsKeyFile.empty()) {
+            tlsCtx.emplace(asio::ssl::context::tls_server);
+            tlsCtx->set_options(asio::ssl::context::default_workarounds |
+                                asio::ssl::context::no_sslv2 |
+                                asio::ssl::context::no_sslv3 |
+                                asio::ssl::context::single_dh_use);
+            tlsCtx->use_certificate_chain_file(config.tlsCertFile);
+            tlsCtx->use_private_key_file(config.tlsKeyFile, asio::ssl::context::pem);
+        }
+
+        m_app = std::make_unique<App>(
+            PortalHttpMiddleware{
+                [this](const crow::request& crowReq, crow::response& crowRes) {
+                    try {
+                        const http::HttpRequest req = owt_net::crow_bridge::fromCrow(crowReq);
+                        const http::HttpResponse res = handleHttpRequest(req);
+                        owt_net::crow_bridge::toCrow(res, crowRes);
+                    } catch (const std::exception& ex) {
+                        ELOG_ERROR("Portal HTTP request failed: %s", ex.what());
+                        http::HttpResponse err{http::Status::internal_server_error, 11};
+                        err.set(http::Field::content_type, "application/json");
+                        err.body() = json{{"error", ex.what()}}.dump();
+                        owt_net::crow_bridge::toCrow(err, crowRes);
+                    }
+                },
+                [this](const crow::request& crowReq, crow::response& crowRes) {
+                    handleOptionsPreflight(crowReq, crowRes);
+                },
+            });
+
+        if (tlsCtx) {
+            m_tlsEnabled = true;
+            m_app->ssl(std::move(*tlsCtx));
+        }
+
+        auto& app = *m_app;
+        app.loglevel(crow::LogLevel::Warning)
+            .bindaddr(config.wsIp)
+            .port(config.wsPort)
+            .concurrency(4)
+            .signal_clear();
+
+        CROW_ROUTE(app, "/<path>").methods(crow::HTTPMethod::Get, crow::HTTPMethod::Post,
+                                          crow::HTTPMethod::Put, crow::HTTPMethod::Patch,
+                                          crow::HTTPMethod::Delete)
+            ([](const crow::request&, crow::response& res, std::string) {
+                res.code = 404;
+                res.end();
+            });
+        CROW_CATCHALL_ROUTE(app)([](const crow::request&, crow::response& res) {
+            res.code = 404;
+            res.end();
+        });
+
+        CROW_WEBSOCKET_ROUTE(app, "/")
+            .onopen([this](crow::websocket::connection& conn) {
+                auto session = std::make_shared<WsSession>(m_owner);
+                session->attachConnection(&conn);
+                {
+                    std::scoped_lock lock(m_wsMutex);
+                    m_connections[&conn] = session;
                 }
-                self->doRead();
+                m_owner->registerSession(session);
+            })
+            .onmessage([this](crow::websocket::connection& conn,
+                              const std::string& payload,
+                              bool isBinary) {
+                std::shared_ptr<WsSession> session;
+                {
+                    std::scoped_lock lock(m_wsMutex);
+                    const auto it = m_connections.find(&conn);
+                    if (it != m_connections.end()) {
+                        session = it->second;
+                    }
+                }
+                if (session) {
+                    session->onMessage(payload, isBinary);
+                }
+            })
+            .onclose([this](crow::websocket::connection& conn,
+                            const std::string& /*reason*/,
+                            uint16_t /*code*/) {
+                std::shared_ptr<WsSession> session;
+                {
+                    std::scoped_lock lock(m_wsMutex);
+                    const auto it = m_connections.find(&conn);
+                    if (it != m_connections.end()) {
+                        session = std::move(it->second);
+                        m_connections.erase(it);
+                    }
+                }
+                if (session) {
+                    session->onClosed();
+                }
             });
     }
+
+    ~Impl()
+    {
+        stop();
+    }
+
+    bool start()
+    {
+        m_started = true;
+        m_future = m_app->run_async();
+        if (m_app->wait_for_server_start(std::chrono::milliseconds(3000)) ==
+            std::cv_status::timeout) {
+            stop();
+            return false;
+        }
+        return true;
+    }
+
+    void stop()
+    {
+        if (!m_started) {
+            return;
+        }
+        m_started = false;
+        m_app->stop();
+        if (m_future.valid()) {
+            m_future.wait();
+        }
+        std::scoped_lock lock(m_wsMutex);
+        m_connections.clear();
+    }
+
+    [[nodiscard]] bool tlsEnabled() const noexcept { return m_tlsEnabled; }
+    [[nodiscard]] uint16_t port() const noexcept { return m_app->port(); }
 
 private:
-    void doRead()
+    http::HttpResponse handleHttpRequest(const http::HttpRequest& req)
     {
-        http::async_read(
-            m_stream, m_buffer, m_req,
-            [self = shared_from_this()](beast::error_code ec, std::size_t) {
-                if (ec) {
-                    return;
-                }
-                if (websocket::is_upgrade(self->m_req)) {
-                    auto wsSession = std::make_shared<WsSession>(
-                        std::move(self->m_stream), self->m_owner);
-                    self->m_owner->registerSession(wsSession);
-                    wsSession->accept(std::move(self->m_req));
-                    return;
-                }
-                const std::string target(self->m_req.target());
-                if (WhipWhepHandler::isWhipWhepTarget(target)) {
-                    if (self->m_req.method() == http::verb::options) {
-                        auto res = std::make_shared<http::response<http::string_body>>(
-                            WhipWhepHandler::optionsResponse(self->m_req.version()));
-                        res->keep_alive(false);
-                        http::async_write(
-                            self->m_stream, *res,
-                            [self, res](beast::error_code, std::size_t) {
-                                self->m_stream.async_shutdown([self](beast::error_code) {});
-                            });
-                        return;
-                    }
-                    auto reqCopy = self->m_req;
-                    std::thread([self, reqCopy = std::move(reqCopy)]() mutable {
-                        auto res = std::make_shared<http::response<http::string_body>>(
-                            self->m_owner->m_whipWhep->handleRequest(reqCopy));
-                        res->keep_alive(false);
-                        boost::asio::post(
-                            self->m_owner->m_ioc,
-                            [self, res] {
-                                http::async_write(
-                                    self->m_stream, *res,
-                                    [self, res](beast::error_code, std::size_t) {
-                                        self->m_stream.async_shutdown([self](beast::error_code) {});
-                                    });
-                            });
-                    }).detach();
-                    return;
-                }
-                auto res = std::make_shared<http::response<http::string_body>>();
-                res->version(self->m_req.version());
-                if (self->m_req.target() == "/metrics") {
-                    res->result(http::status::ok);
-                    res->set(http::field::content_type,
-                             "text/plain; version=0.0.4; charset=utf-8");
-                    res->body() = owt_base::MetricsRegistry::instance().renderPrometheus();
-                } else if (self->m_req.target() == "/health") {
-                    res->result(http::status::ok);
-                    res->set(http::field::content_type, "application/json");
-                    res->body() = R"({"status":"ok"})";
-                } else {
-                    res->result(http::status::upgrade_required);
-                    res->set(http::field::content_type, "application/json");
-                    res->body() = R"({"error":"WebSocket upgrade required"})";
-                }
-                res->prepare_payload();
-                res->keep_alive(false);
-                http::async_write(
-                    self->m_stream, *res,
-                    [self, res](beast::error_code, std::size_t) {
-                        self->m_stream.async_shutdown([self](beast::error_code) {});
-                    });
-            });
+        if (WhipWhepHandler::isWhipWhepTarget(std::string(req.target()))) {
+            if (req.method() == http::verb::options) {
+                return WhipWhepHandler::optionsResponse(req.version());
+            }
+            return m_owner->m_whipWhep->handleRequest(req);
+        }
+
+        if (req.target() == "/metrics") {
+            http::HttpResponse res{http::status::ok, req.version()};
+            res.set(http::field::content_type,
+                    "text/plain; version=0.0.4; charset=utf-8");
+            res.body() = owt_base::MetricsRegistry::instance().renderPrometheus();
+            return res;
+        }
+        if (req.target() == "/health") {
+            http::HttpResponse res{http::status::ok, req.version()};
+            res.set(http::field::content_type, "application/json");
+            res.body() = R"({"status":"ok"})";
+            return res;
+        }
+        http::HttpResponse res{http::status::upgrade_required, req.version()};
+        res.set(http::field::content_type, "application/json");
+        res.body() = R"({"error":"WebSocket upgrade required"})";
+        return res;
     }
 
-    beast::ssl_stream<beast::tcp_stream> m_stream;
-    beast::flat_buffer m_buffer;
-    http::request<http::string_body> m_req;
+    void handleOptionsPreflight(const crow::request& crowReq, crow::response& crowRes)
+    {
+        if (crowReq.method != crow::HTTPMethod::Options ||
+            !WhipWhepHandler::isWhipWhepTarget(crowReq.raw_url)) {
+            return;
+        }
+        const http::HttpRequest req = owt_net::crow_bridge::fromCrow(crowReq);
+        const http::HttpResponse res = WhipWhepHandler::optionsResponse(req.version());
+        crowRes.code = static_cast<int>(res.status());
+        for (const auto& [name, value] : res.headers().entries()) {
+            crowRes.add_header(name, value);
+        }
+    }
+
     PortalServer* m_owner;
+    std::unique_ptr<App> m_app;
+    std::future<void> m_future;
+    bool m_started = false;
+    bool m_tlsEnabled = false;
+    std::mutex m_wsMutex;
+    std::unordered_map<crow::websocket::connection*, std::shared_ptr<WsSession>> m_connections;
 };
 
 // ---------- PortalServer ----------
@@ -1107,45 +1060,29 @@ bool PortalServer::start()
     }
     m_jwksClient = std::make_unique<owt_auth::JwksClient>(std::move(jwksOpts));
 
-    if (!m_config.tlsCertFile.empty() && !m_config.tlsKeyFile.empty()) {
-        try {
-            auto ctx = std::make_unique<ssl::context>(ssl::context::tls_server);
-            ctx->set_options(ssl::context::default_workarounds |
-                             ssl::context::no_sslv2 |
-                             ssl::context::no_sslv3 |
-                             ssl::context::single_dh_use);
-            ctx->use_certificate_chain_file(m_config.tlsCertFile);
-            ctx->use_private_key_file(m_config.tlsKeyFile, ssl::context::pem);
-            m_sslCtx = std::move(ctx);
-        } catch (const std::exception& ex) {
-            ELOG_ERROR("Failed to configure WSS TLS context: %s", ex.what());
+    try {
+        m_impl = std::make_unique<Impl>(this, m_config);
+        if (!m_impl->start()) {
+            ELOG_ERROR("Failed to start Portal WebSocket server %s:%u",
+                       m_config.wsIp.c_str(), m_config.wsPort);
+            m_impl.reset();
             m_running.store(false, std::memory_order_release);
             return false;
         }
-    }
-
-    try {
-        const auto addr = boost::asio::ip::make_address(m_config.wsIp);
-        const tcp::endpoint ep(addr, m_config.wsPort);
-        m_acceptor = std::make_unique<tcp::acceptor>(m_ioc);
-        m_acceptor->open(ep.protocol());
-        m_acceptor->set_option(boost::asio::socket_base::reuse_address(true));
-        m_acceptor->bind(ep);
-        m_acceptor->listen(boost::asio::socket_base::max_listen_connections);
-        m_listeningPort.store(m_acceptor->local_endpoint().port(), std::memory_order_release);
+        m_tlsEnabled.store(m_impl->tlsEnabled(), std::memory_order_release);
+        m_listeningPort.store(m_impl->port(), std::memory_order_release);
     } catch (const std::exception& ex) {
-        ELOG_ERROR("Failed to bind Portal WebSocket server %s:%u: %s",
+        ELOG_ERROR("Failed to start Portal WebSocket server %s:%u: %s",
                    m_config.wsIp.c_str(), m_config.wsPort, ex.what());
-        m_acceptor.reset();
-        m_sslCtx.reset();
+        m_impl.reset();
+        m_tlsEnabled.store(false, std::memory_order_release);
+        m_listeningPort.store(0, std::memory_order_release);
         m_running.store(false, std::memory_order_release);
         return false;
     }
 
-    doAccept();
-    m_ioThread = std::jthread([this] { m_ioc.run(); });
     ELOG_INFO("PortalServer listening on %s://%s:%u",
-              m_sslCtx ? "wss" : "ws",
+              isTlsEnabled() ? "wss" : "ws",
               m_config.wsIp.c_str(), listeningPort());
     return true;
 }
@@ -1154,10 +1091,6 @@ void PortalServer::stop()
 {
     if (!m_running.exchange(false, std::memory_order_acq_rel)) {
         return;
-    }
-    if (m_acceptor) {
-        boost::system::error_code ec;
-        m_acceptor->close(ec);
     }
 
     std::vector<std::shared_ptr<WsSession>> active;
@@ -1175,33 +1108,13 @@ void PortalServer::stop()
     }
     active.clear();
 
-    m_ioc.stop();
-    if (m_ioThread.joinable()) {
-        m_ioThread.join();
+    if (m_impl) {
+        m_impl->stop();
+        m_impl.reset();
     }
-    m_acceptor.reset();
-    m_sslCtx.reset();
+    m_tlsEnabled.store(false, std::memory_order_release);
+    m_listeningPort.store(0, std::memory_order_release);
     unregisterFromCluster();
-}
-
-void PortalServer::doAccept()
-{
-    if (!m_running.load(std::memory_order_acquire) || !m_acceptor) {
-        return;
-    }
-    m_acceptor->async_accept([this](boost::system::error_code ec, tcp::socket socket) {
-        if (!ec) {
-            cleanupClosedSessions();
-            if (m_sslCtx) {
-                std::make_shared<SslHttpUpgradeSession>(std::move(socket), *m_sslCtx, this)->run();
-            } else {
-                std::make_shared<HttpUpgradeSession>(std::move(socket), this)->run();
-            }
-        }
-        if (m_running.load(std::memory_order_acquire)) {
-            doAccept();
-        }
-    });
 }
 
 void PortalServer::registerSession(const std::shared_ptr<WsSession>& session)
@@ -1274,7 +1187,7 @@ bool PortalServer::registerWithCluster(std::string& errorOut)
     wc.purpose = "portal";
     wc.ip = m_config.advertiseIp.empty() ? m_config.wsIp : m_config.advertiseIp;
     wc.port = static_cast<int>(listeningPort());
-    wc.ssl = (m_sslCtx != nullptr);
+    wc.ssl = isTlsEnabled();
     wc.maxLoad = 1.0;
     wc.loadProvider = [this]() {
         std::scoped_lock lock(m_sessionMutex);
@@ -1377,47 +1290,33 @@ bool PortalServer::verifyToken(const std::string& token,
             errorOut = "invalid management_api address";
             return false;
         }
+        const std::string url = std::string(useTls ? "https://" : "http://") + host +
+                                ":" + std::to_string(port) + "/internal/tokens/consume";
         try {
-            boost::asio::io_context ioc;
-            tcp::resolver resolver(ioc);
-            auto results = resolver.resolve(host, std::to_string(port));
+            ix::HttpClient client;
+            ix::SocketTLSOptions tls;
+            tls.tls = true;
+            tls.caFile = m_config.managementApiTlsVerify ? "SYSTEM" : "NONE";
+            client.setTLSOptions(tls);
 
-            http::request<http::string_body> req{http::verb::post, "/internal/tokens/consume", 11};
-            req.set(http::field::host, addr);
-            req.set(http::field::content_type, "application/json");
+            auto args = client.createRequest();
+            args->connectTimeout = 4;
+            args->transferTimeout = 4;
+            args->compress = false;
+            args->extraHeaders["Accept"] = "application/json";
+            args->extraHeaders["Content-Type"] = "application/json";
             if (!m_config.internalToken.empty()) {
-                req.set(http::field::authorization, "Bearer " + m_config.internalToken);
+                args->extraHeaders["Authorization"] = "Bearer " + m_config.internalToken;
             }
-            req.body() = json{{"token", token}}.dump();
-            req.prepare_payload();
-
-            beast::flat_buffer buffer;
-            http::response<http::string_body> res;
-
-            if (useTls) {
-                ssl::context sslCtx(ssl::context::tls_client);
-                sslCtx.set_verify_mode(m_config.managementApiTlsVerify ? ssl::verify_peer : ssl::verify_none);
-                if (m_config.managementApiTlsVerify) {
-                    sslCtx.set_default_verify_paths();
-                }
-                beast::ssl_stream<beast::tcp_stream> stream(ioc, sslCtx);
-                beast::get_lowest_layer(stream).connect(results);
-                stream.handshake(ssl::stream_base::client);
-                http::write(stream, req);
-                http::read(stream, buffer, res);
-                beast::error_code ec;
-                stream.shutdown(ec);
-            } else {
-                beast::tcp_stream stream(ioc);
-                stream.connect(results);
-                http::write(stream, req);
-                http::read(stream, buffer, res);
-                beast::error_code ec;
-                stream.socket().shutdown(tcp::socket::shutdown_both, ec);
+            const auto res = client.post(url, json{{"token", token}}.dump(), args);
+            if (!res || res->errorCode != ix::HttpErrorCode::Ok) {
+                errorOut = std::string("token consumption error: ") +
+                           (res && !res->errorMsg.empty() ? res->errorMsg : "request failed");
+                return false;
             }
 
-            if (res.result() != http::status::ok) {
-                auto errJson = json::parse(res.body(), nullptr, false);
+            if (res->statusCode != 200) {
+                auto errJson = json::parse(res->body, nullptr, false);
                 if (!errJson.is_discarded() && errJson.contains("error")) {
                     if (errJson["error"].is_string()) {
                         errorOut = errJson["error"].get<std::string>();
@@ -1431,7 +1330,7 @@ bool PortalServer::verifyToken(const std::string& token,
                 }
                 return false;
             }
-            auto body = json::parse(res.body(), nullptr, false);
+            auto body = json::parse(res->body, nullptr, false);
             if (!body.is_discarded() && body.is_object()) {
                 roomIdOut = body.value("room", roomIdOut);
                 userOut = body.value("user", userOut);

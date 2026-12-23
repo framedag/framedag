@@ -4,81 +4,19 @@
 
 #include "JwksClient.h"
 
+#include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <fstream>
 #include <iterator>
+#include <string_view>
 
-#include <boost/asio/connect.hpp>
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/asio/ssl/context.hpp>
-#include <boost/beast/core.hpp>
-#include <boost/beast/http.hpp>
-#include <boost/beast/ssl.hpp>
-#include <openssl/ssl.h>
+#include <ixwebsocket/IXHttpClient.h>
+#include <ixwebsocket/IXSocketTLSOptions.h>
 
 namespace owt_auth {
 
 namespace {
-
-namespace beast = boost::beast;
-namespace http = beast::http;
-namespace ssl = boost::asio::ssl;
-using tcp = boost::asio::ip::tcp;
-
-struct ParsedUrl {
-    std::string scheme;
-    std::string host;
-    std::string port;
-    std::string target;
-};
-
-std::optional<ParsedUrl> parseUrl(const std::string& url)
-{
-    const size_t schemePos = url.find("://");
-    if (schemePos == std::string::npos) {
-        return std::nullopt;
-    }
-    ParsedUrl out;
-    out.scheme = url.substr(0, schemePos);
-    for (char& c : out.scheme) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    const std::string rest = url.substr(schemePos + 3);
-    if (out.scheme == "file") {
-        out.target = rest;
-        return out;
-    }
-    if (out.scheme != "http" && out.scheme != "https") {
-        return std::nullopt;
-    }
-    const size_t pathPos = rest.find('/');
-    const std::string authority = pathPos == std::string::npos ? rest : rest.substr(0, pathPos);
-    out.target = pathPos == std::string::npos ? "/" : rest.substr(pathPos);
-
-    if (authority.empty()) {
-        return std::nullopt;
-    }
-    if (authority.front() == '[') {
-        const size_t close = authority.find(']');
-        if (close == std::string::npos) return std::nullopt;
-        out.host = authority.substr(1, close - 1);
-        if (close + 1 < authority.size() && authority[close + 1] == ':') {
-            out.port = authority.substr(close + 2);
-        }
-    } else {
-        const size_t colon = authority.rfind(':');
-        if (colon != std::string::npos) {
-            out.host = authority.substr(0, colon);
-            out.port = authority.substr(colon + 1);
-        } else {
-            out.host = authority;
-        }
-    }
-    if (out.port.empty()) {
-        out.port = (out.scheme == "https") ? "443" : "80";
-    }
-    return out;
-}
 
 std::string urlEncode(std::string_view s)
 {
@@ -98,30 +36,25 @@ std::string urlEncode(std::string_view s)
 }
 
 HttpJsonResult performHttpRequest(const std::string& url,
-                                  http::verb method,
+                                  bool post,
                                   const std::string& contentType,
                                   const std::string& body,
                                   int timeoutMs,
                                   bool tlsVerify)
 {
     HttpJsonResult result;
-    auto parsed = parseUrl(url);
-    if (!parsed) {
-        result.error = "invalid URL: " + url;
-        return result;
-    }
-
-    if (parsed->scheme == "file" && method == http::verb::get) {
-        std::ifstream ifs(parsed->target);
+    if (url.starts_with("file://")) {
+        const std::string path = url.substr(7);
+        std::ifstream ifs(path);
         if (!ifs) {
-            result.error = "failed to open file: " + parsed->target;
+            result.error = "failed to open file: " + path;
             return result;
         }
         const std::string content{std::istreambuf_iterator<char>(ifs),
                                   std::istreambuf_iterator<char>()};
         auto json = nlohmann::json::parse(content, nullptr, false);
         if (json.is_discarded()) {
-            result.error = "invalid JSON in file: " + parsed->target;
+            result.error = "invalid JSON in file: " + path;
             return result;
         }
         result.ok = true;
@@ -131,59 +64,38 @@ HttpJsonResult performHttpRequest(const std::string& url,
     }
 
     try {
-        boost::asio::io_context ioc;
-        tcp::resolver resolver(ioc);
-        auto endpoints = resolver.resolve(parsed->host, parsed->port);
+        ix::HttpClient client;
+        ix::SocketTLSOptions tls;
+        tls.tls = true;
+        tls.caFile = tlsVerify ? "SYSTEM" : "NONE";
+        client.setTLSOptions(tls);
 
-        http::request<http::string_body> req{method, parsed->target, 11};
-        const bool defaultPort =
-            (parsed->scheme == "https" && parsed->port == "443") ||
-            (parsed->scheme == "http" && parsed->port == "80");
-        req.set(http::field::host,
-                defaultPort ? parsed->host : (parsed->host + ":" + parsed->port));
-        req.set(http::field::accept, "application/json");
-        req.set(http::field::user_agent, "owt-cpp20-auth/1.0");
+        auto args = client.createRequest();
+        args->connectTimeout = std::max(1, (timeoutMs + 999) / 1000);
+        args->transferTimeout = std::max(1, (timeoutMs + 999) / 1000);
+        args->compress = false;
+        args->extraHeaders["Accept"] = "application/json";
+        args->extraHeaders["User-Agent"] = "owt-cpp20-auth/1.0";
         if (!contentType.empty()) {
-            req.set(http::field::content_type, contentType);
-        }
-        if (!body.empty()) {
-            req.body() = body;
-            req.prepare_payload();
+            args->extraHeaders["Content-Type"] = contentType;
         }
 
-        beast::flat_buffer buffer;
-        http::response<http::string_body> res;
-        const auto timeout = std::chrono::milliseconds{timeoutMs > 0 ? timeoutMs : 4000};
-
-        if (parsed->scheme == "https") {
-            ssl::context sslCtx(ssl::context::tls_client);
-            if (tlsVerify) {
-                sslCtx.set_default_verify_paths();
-                sslCtx.set_verify_mode(ssl::verify_peer);
-            } else {
-                sslCtx.set_verify_mode(ssl::verify_none);
-            }
-            beast::ssl_stream<beast::tcp_stream> stream(ioc, sslCtx);
-            SSL_set_tlsext_host_name(stream.native_handle(), parsed->host.c_str());
-            beast::get_lowest_layer(stream).expires_after(timeout);
-            beast::get_lowest_layer(stream).connect(endpoints);
-            stream.handshake(ssl::stream_base::client);
-            http::write(stream, req);
-            http::read(stream, buffer, res);
-            beast::error_code ec;
-            stream.shutdown(ec);
-        } else {
-            beast::tcp_stream stream(ioc);
-            stream.expires_after(timeout);
-            stream.connect(endpoints);
-            http::write(stream, req);
-            http::read(stream, buffer, res);
-            beast::error_code ec;
-            stream.socket().shutdown(tcp::socket::shutdown_both, ec);
+        const auto response = post
+                                  ? client.post(url, body, args)
+                                  : client.get(url, args);
+        if (!response) {
+            result.error = "HTTP request failed";
+            return result;
+        }
+        if (response->errorCode != ix::HttpErrorCode::Ok) {
+            result.error = response->errorMsg.empty()
+                               ? "HTTP transfer error"
+                               : response->errorMsg;
+            return result;
         }
 
-        result.statusCode = static_cast<int>(res.result_int());
-        auto parsedJson = nlohmann::json::parse(res.body(), nullptr, false);
+        result.statusCode = response->statusCode;
+        auto parsedJson = nlohmann::json::parse(response->body, nullptr, false);
         if (parsedJson.is_discarded()) {
             result.error = "non-JSON response (HTTP " + std::to_string(result.statusCode) + ")";
             return result;
@@ -191,9 +103,9 @@ HttpJsonResult performHttpRequest(const std::string& url,
         result.body = std::move(parsedJson);
         result.ok = (result.statusCode >= 200 && result.statusCode < 300);
         if (!result.ok) {
-            result.error = result.body.value("error_description",
-                                             result.body.value("error",
-                                                               "HTTP " + std::to_string(result.statusCode)));
+            result.error = result.body.value(
+                "error_description",
+                result.body.value("error", "HTTP " + std::to_string(result.statusCode)));
         }
         return result;
     } catch (const std::exception& ex) {
@@ -214,7 +126,7 @@ std::string stripTrailingSlash(std::string s)
 
 HttpJsonResult httpGetJson(const std::string& url, int timeoutMs, bool tlsVerify)
 {
-    return performHttpRequest(url, http::verb::get, "", "", timeoutMs, tlsVerify);
+    return performHttpRequest(url, false, "", "", timeoutMs, tlsVerify);
 }
 
 HttpJsonResult httpPostFormJson(
@@ -229,7 +141,7 @@ HttpJsonResult httpPostFormJson(
         body += urlEncode(formFields[i].first) + "=" + urlEncode(formFields[i].second);
     }
     return performHttpRequest(
-        url, http::verb::post, "application/x-www-form-urlencoded", body, timeoutMs, tlsVerify);
+        url, true, "application/x-www-form-urlencoded", body, timeoutMs, tlsVerify);
 }
 
 std::optional<OidcDiscoveryDoc> fetchOidcDiscovery(const std::string& issuer,

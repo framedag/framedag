@@ -5,17 +5,16 @@
 #include "Metrics.h"
 
 #include <charconv>
+#include <chrono>
+#include <future>
 
-#include <boost/beast/core.hpp>
-#include <boost/beast/http.hpp>
+#include <crow.h>
 
 namespace owt_base {
 
 namespace {
 
-namespace beast = boost::beast;
-namespace http = beast::http;
-using tcp = boost::asio::ip::tcp;
+using namespace std::chrono_literals;
 
 std::string formatDouble(double v)
 {
@@ -99,56 +98,74 @@ std::string MetricsRegistry::renderPrometheus() const
     return out;
 }
 
-class MetricsHttpServer::Session : public std::enable_shared_from_this<Session> {
-public:
-    Session(tcp::socket socket, MetricsRegistry* registry)
-        : m_stream(std::move(socket))
-        , m_registry(registry)
+struct MetricsHttpServer::Impl {
+    explicit Impl(const std::string& ip, uint16_t port, MetricsRegistry* registry)
+        : m_registry(registry)
     {
-    }
+        auto& app = m_app;
+        app.loglevel(crow::LogLevel::Warning)
+            .bindaddr(ip)
+            .port(port)
+            .concurrency(1)
+            .signal_clear();
 
-    void run()
-    {
-        http::async_read(
-            m_stream, m_buffer, m_req,
-            [self = shared_from_this()](beast::error_code ec, std::size_t) {
-                if (ec) {
-                    return;
-                }
-                auto res = std::make_shared<http::response<http::string_body>>();
-                res->version(self->m_req.version());
-                res->keep_alive(false);
-                if (self->m_req.method() == http::verb::get &&
-                    self->m_req.target() == "/metrics") {
-                    res->result(http::status::ok);
-                    res->set(http::field::content_type,
-                             "text/plain; version=0.0.4; charset=utf-8");
-                    res->body() = self->m_registry ? self->m_registry->renderPrometheus() : "";
-                } else if (self->m_req.method() == http::verb::get &&
-                           self->m_req.target() == "/health") {
-                    res->result(http::status::ok);
-                    res->set(http::field::content_type, "application/json");
-                    res->body() = R"({"status":"ok"})";
-                } else {
-                    res->result(http::status::not_found);
-                    res->set(http::field::content_type, "text/plain");
-                    res->body() = "not found";
-                }
-                res->prepare_payload();
-                http::async_write(
-                    self->m_stream, *res,
-                    [self, res](beast::error_code, std::size_t) {
-                        beast::error_code sec;
-                        self->m_stream.socket().shutdown(tcp::socket::shutdown_send, sec);
-                    });
+        CROW_ROUTE(app, "/metrics").methods(crow::HTTPMethod::Get)(
+            [registry]() {
+                crow::response res(200);
+                res.set_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
+                res.body = registry ? registry->renderPrometheus() : std::string{};
+                return res;
+            });
+        CROW_ROUTE(app, "/health").methods(crow::HTTPMethod::Get)(
+            []() {
+                crow::response res(200);
+                res.set_header("Content-Type", "application/json");
+                res.body = R"({"status":"ok"})";
+                return res;
+            });
+        CROW_CATCHALL_ROUTE(app)(
+            [](const crow::request&, crow::response& res) {
+                res.code = 404;
+                res.set_header("Content-Type", "text/plain");
+                res.body = "not found";
+                res.end();
             });
     }
 
+    ~Impl()
+    {
+        stop();
+    }
+
+    bool start()
+    {
+        m_future = m_app.run_async();
+        if (m_app.wait_for_server_start(3s) == std::cv_status::timeout) {
+            stop();
+            return false;
+        }
+        return true;
+    }
+
+    void stop()
+    {
+        if (!m_started) {
+            return;
+        }
+        m_started = false;
+        m_app.stop();
+        if (m_future.valid()) {
+            m_future.wait();
+        }
+    }
+
+    [[nodiscard]] uint16_t port() const noexcept { return m_app.port(); }
+
 private:
-    beast::tcp_stream m_stream;
-    beast::flat_buffer m_buffer;
-    http::request<http::string_body> m_req;
     MetricsRegistry* m_registry;
+    crow::SimpleApp m_app;
+    std::future<void> m_future;
+    bool m_started = true;
 };
 
 MetricsHttpServer::MetricsHttpServer(std::string ip, uint16_t port, MetricsRegistry* registry)
@@ -169,21 +186,19 @@ bool MetricsHttpServer::start()
         return true;
     }
     try {
-        const auto addr = boost::asio::ip::make_address(m_ip);
-        const tcp::endpoint ep(addr, m_port);
-        m_acceptor = std::make_unique<tcp::acceptor>(m_ioc);
-        m_acceptor->open(ep.protocol());
-        m_acceptor->set_option(boost::asio::socket_base::reuse_address(true));
-        m_acceptor->bind(ep);
-        m_acceptor->listen(boost::asio::socket_base::max_listen_connections);
-        m_listeningPort.store(m_acceptor->local_endpoint().port(), std::memory_order_release);
+        m_impl = std::make_unique<Impl>(m_ip, m_port, m_registry);
+        if (!m_impl->start()) {
+            m_impl.reset();
+            m_running.store(false, std::memory_order_release);
+            return false;
+        }
+        m_listeningPort.store(m_impl->port(), std::memory_order_release);
     } catch (const std::exception&) {
-        m_acceptor.reset();
+        m_impl.reset();
+        m_listeningPort.store(0, std::memory_order_release);
         m_running.store(false, std::memory_order_release);
         return false;
     }
-    doAccept();
-    m_ioThread = std::jthread([this] { m_ioc.run(); });
     return true;
 }
 
@@ -192,30 +207,11 @@ void MetricsHttpServer::stop()
     if (!m_running.exchange(false, std::memory_order_acq_rel)) {
         return;
     }
-    if (m_acceptor) {
-        boost::system::error_code ec;
-        m_acceptor->close(ec);
+    if (m_impl) {
+        m_impl->stop();
+        m_impl.reset();
     }
-    m_ioc.stop();
-    if (m_ioThread.joinable()) {
-        m_ioThread.join();
-    }
-    m_acceptor.reset();
-}
-
-void MetricsHttpServer::doAccept()
-{
-    if (!m_running.load(std::memory_order_acquire) || !m_acceptor) {
-        return;
-    }
-    m_acceptor->async_accept([this](boost::system::error_code ec, tcp::socket socket) {
-        if (!ec) {
-            std::make_shared<Session>(std::move(socket), m_registry)->run();
-        }
-        if (m_running.load(std::memory_order_acquire)) {
-            doAccept();
-        }
-    });
+    m_listeningPort.store(0, std::memory_order_release);
 }
 
 } // namespace owt_base

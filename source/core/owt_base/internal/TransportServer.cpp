@@ -4,7 +4,6 @@
 
 #include "TransportServer.h"
 
-#include <boost/system/error_code.hpp>
 
 namespace owt_base {
 
@@ -31,14 +30,14 @@ void TransportServer::enableSecure()
 bool TransportServer::enableSecure(const std::string& certFile, const std::string& keyFile)
 {
     try {
-        auto ctx = std::make_unique<boost::asio::ssl::context>(
-            boost::asio::ssl::context::tls_server);
-        ctx->set_options(boost::asio::ssl::context::default_workarounds |
-                         boost::asio::ssl::context::no_sslv2 |
-                         boost::asio::ssl::context::no_sslv3 |
-                         boost::asio::ssl::context::single_dh_use);
+        auto ctx = std::make_unique<asio::ssl::context>(
+            asio::ssl::context::tls_server);
+        ctx->set_options(asio::ssl::context::default_workarounds |
+                         asio::ssl::context::no_sslv2 |
+                         asio::ssl::context::no_sslv3 |
+                         asio::ssl::context::single_dh_use);
         ctx->use_certificate_chain_file(certFile);
-        ctx->use_private_key_file(keyFile, boost::asio::ssl::context::pem);
+        ctx->use_private_key_file(keyFile, asio::ssl::context::pem);
         m_sslContext = std::move(ctx);
         m_enableSecure.store(true, std::memory_order_release);
         return true;
@@ -55,7 +54,7 @@ unsigned int TransportServer::getListeningPort() const noexcept
 
 void TransportServer::listenTo(unsigned int minPort, unsigned int maxPort)
 {
-    boost::system::error_code ec;
+    std::error_code ec;
     tcp::endpoint endpoint(tcp::v4(), 0);
 
     if (minPort == 0 && maxPort == 0) {
@@ -63,7 +62,7 @@ void TransportServer::listenTo(unsigned int minPort, unsigned int maxPort)
         m_acceptor.set_option(tcp::acceptor::reuse_address(true), ec);
         m_acceptor.bind(endpoint, ec);
         if (!ec) {
-            m_acceptor.listen(boost::asio::socket_base::max_listen_connections, ec);
+            m_acceptor.listen(asio::socket_base::max_listen_connections, ec);
         }
     } else {
         if (maxPort < minPort) {
@@ -78,12 +77,12 @@ void TransportServer::listenTo(unsigned int minPort, unsigned int maxPort)
             m_acceptor.set_option(tcp::acceptor::reuse_address(true), ec);
             m_acceptor.bind(endpoint, ec);
             if (!ec) {
-                m_acceptor.listen(boost::asio::socket_base::max_listen_connections, ec);
+                m_acceptor.listen(asio::socket_base::max_listen_connections, ec);
                 if (!ec) {
                     break;
                 }
             }
-            boost::system::error_code closeEc;
+            std::error_code closeEc;
             m_acceptor.close(closeEc);
         }
     }
@@ -106,20 +105,20 @@ void TransportServer::startAccept()
     }
     auto alive = m_alive;
     auto socket = std::make_shared<tcp::socket>(m_service->service());
-    m_acceptor.async_accept(*socket, [this, alive, socket](const boost::system::error_code& ec) {
+    m_acceptor.async_accept(*socket, [this, alive, socket](const std::error_code& ec) {
         if (!alive->load(std::memory_order_acquire) || ec ||
             m_isClosed.load(std::memory_order_acquire)) {
             return;
         }
-        boost::system::error_code optEc;
+        std::error_code optEc;
         socket->set_option(tcp::no_delay(true), optEc);
 
         if (m_enableSecure.load(std::memory_order_acquire) && m_sslContext) {
             auto sslSocket = std::make_shared<TransportSession::SSLSocket>(
                 std::move(*socket), *m_sslContext);
             sslSocket->async_handshake(
-                boost::asio::ssl::stream_base::server,
-                [this, alive, sslSocket](const boost::system::error_code& hsEc) {
+                asio::ssl::stream_base::server,
+                [this, alive, sslSocket](const std::error_code& hsEc) {
                     if (!alive->load(std::memory_order_acquire) || hsEc ||
                         m_isClosed.load(std::memory_order_acquire)) {
                         if (hsEc && alive->load(std::memory_order_acquire)) {
@@ -214,7 +213,7 @@ void TransportServer::close()
     }
     if (m_service) {
         m_service->sync([this]() {
-            boost::system::error_code ec;
+            std::error_code ec;
             if (m_acceptor.is_open()) {
                 m_acceptor.cancel(ec);
                 m_acceptor.close(ec);

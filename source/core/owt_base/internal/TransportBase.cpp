@@ -9,10 +9,10 @@
 #include <cstring>
 #include <ranges>
 
-#include <boost/asio/buffer.hpp>
-#include <boost/asio/post.hpp>
-#include <boost/asio/read.hpp>
-#include <boost/asio/write.hpp>
+#include <asio/buffer.hpp>
+#include <asio/post.hpp>
+#include <asio/read.hpp>
+#include <asio/write.hpp>
 
 namespace owt_base {
 
@@ -174,7 +174,7 @@ TransportSession::~TransportSession() = default;
 void TransportSession::start()
 {
     auto self = shared_from_this();
-    boost::asio::post(m_service->service(), [self]() {
+    asio::post(m_service->service(), [self]() {
         self->receiveData();
     });
 }
@@ -186,7 +186,7 @@ void TransportSession::close()
         m_listener = nullptr;
     }
     auto self = shared_from_this();
-    boost::asio::post(m_service->service(), [self]() {
+    asio::post(m_service->service(), [self]() {
         self->handleClose();
     });
 }
@@ -197,7 +197,7 @@ void TransportSession::handleClose()
         return;
     }
     m_isClosed = true;
-    boost::system::error_code ec;
+    std::error_code ec;
     if (m_sslSocket) {
         m_sslSocket->lowest_layer().shutdown(tcp::socket::shutdown_both, ec);
         m_sslSocket->lowest_layer().close(ec);
@@ -230,7 +230,7 @@ void TransportSession::sendData(TransportData data)
     // Frame once into a single buffer (avoids double allocation/memcpy).
     TransportData framed = TransportData::makeFramed(data.buffer);
     auto self = shared_from_this();
-    boost::asio::post(m_service->service(), [self, framed = std::move(framed)]() mutable {
+    asio::post(m_service->service(), [self, framed = std::move(framed)]() mutable {
         self->prepareSend(std::move(framed));
     });
 }
@@ -278,21 +278,21 @@ void TransportSession::sendHandler()
     m_sending = true;
     auto& front = m_sendQueue.front();
     auto self = shared_from_this();
-    auto buf = boost::asio::buffer(front.buffer);
+    auto buf = asio::buffer(front.buffer);
     if (m_sslSocket) {
-        boost::asio::async_write(*m_sslSocket, buf,
-            [self](const boost::system::error_code& ec, std::size_t bytes) {
+        asio::async_write(*m_sslSocket, buf,
+            [self](const std::error_code& ec, std::size_t bytes) {
                 self->writeHandler(ec, bytes);
             });
     } else {
-        boost::asio::async_write(m_socket, buf,
-            [self](const boost::system::error_code& ec, std::size_t bytes) {
+        asio::async_write(m_socket, buf,
+            [self](const std::error_code& ec, std::size_t bytes) {
                 self->writeHandler(ec, bytes);
             });
     }
 }
 
-void TransportSession::writeHandler(const boost::system::error_code& ec, std::size_t /*bytes*/)
+void TransportSession::writeHandler(const std::error_code& ec, std::size_t /*bytes*/)
 {
     if (ec) {
         handleClose();
@@ -314,21 +314,21 @@ void TransportSession::receiveData()
     const uint32_t need = std::min<uint32_t>(
         m_receivedMessage.missingBytes(),
         static_cast<uint32_t>(m_receivedBuffer.size()));
-    auto buf = boost::asio::buffer(m_receivedBuffer.data(), need);
+    auto buf = asio::buffer(m_receivedBuffer.data(), need);
     if (m_sslSocket) {
-        boost::asio::async_read(*m_sslSocket, buf,
-            [self](const boost::system::error_code& ec, std::size_t bytes) {
+        asio::async_read(*m_sslSocket, buf,
+            [self](const std::error_code& ec, std::size_t bytes) {
                 self->readHandler(ec, bytes);
             });
     } else {
-        boost::asio::async_read(m_socket, buf,
-            [self](const boost::system::error_code& ec, std::size_t bytes) {
+        asio::async_read(m_socket, buf,
+            [self](const std::error_code& ec, std::size_t bytes) {
                 self->readHandler(ec, bytes);
             });
     }
 }
 
-void TransportSession::readHandler(const boost::system::error_code& ec, std::size_t bytes)
+void TransportSession::readHandler(const std::error_code& ec, std::size_t bytes)
 {
     if (ec || m_isClosed) {
         handleClose();

@@ -68,10 +68,10 @@ bool SipGatewayService::start()
     }
 
     try {
-        const auto addr = boost::asio::ip::make_address(m_config.sipIp);
-        const boost::asio::ip::udp::endpoint ep(addr, m_config.sipPort);
+        const auto addr = asio::ip::make_address(m_config.sipIp);
+        const asio::ip::udp::endpoint ep(addr, m_config.sipPort);
         m_sipSock.open(ep.protocol());
-        m_sipSock.set_option(boost::asio::socket_base::reuse_address(true));
+        m_sipSock.set_option(asio::socket_base::reuse_address(true));
         m_sipSock.bind(ep);
         m_sipListeningPort = m_sipSock.local_endpoint().port();
     } catch (const std::exception& ex) {
@@ -94,7 +94,7 @@ void SipGatewayService::shutdown()
         if (m_sipThread.joinable()) {
             m_sipThread.join();
         }
-        boost::system::error_code ec;
+        std::error_code ec;
         if (m_sipSock.is_open()) {
             m_sipSock.cancel(ec);
             m_sipSock.close(ec);
@@ -130,14 +130,14 @@ uint16_t SipGatewayService::internalListeningPort() const
     return m_internalServer ? static_cast<uint16_t>(m_internalServer->getListeningPort()) : 0;
 }
 
-void SipGatewayService::sendSip(const SipMessage& msg, const boost::asio::ip::udp::endpoint& dst)
+void SipGatewayService::sendSip(const SipMessage& msg, const asio::ip::udp::endpoint& dst)
 {
     if (!m_sipSock.is_open()) {
         return;
     }
     const std::string raw = serializeSipMessage(msg);
-    boost::system::error_code ec;
-    m_sipSock.send_to(boost::asio::buffer(raw), dst, 0, ec);
+    std::error_code ec;
+    m_sipSock.send_to(asio::buffer(raw), dst, 0, ec);
 }
 
 void SipGatewayService::emitCallEvent(const CallEntry& call, const std::string& state)
@@ -216,9 +216,9 @@ void SipGatewayService::sipReceiveLoop()
         if (pr <= 0 || !(pfd.revents & POLLIN)) {
             continue;
         }
-        boost::asio::ip::udp::endpoint sender;
-        boost::system::error_code ec;
-        const size_t n = m_sipSock.receive_from(boost::asio::buffer(buf), sender, 0, ec);
+        asio::ip::udp::endpoint sender;
+        std::error_code ec;
+        const size_t n = m_sipSock.receive_from(asio::buffer(buf), sender, 0, ec);
         if (ec) {
             if (!m_running.load(std::memory_order_acquire)) break;
             continue;
@@ -228,7 +228,7 @@ void SipGatewayService::sipReceiveLoop()
 }
 
 void SipGatewayService::handleIncomingSip(std::string_view raw,
-                                          const boost::asio::ip::udp::endpoint& sender)
+                                          const asio::ip::udp::endpoint& sender)
 {
     auto parsed = parseSipMessage(raw);
     if (!parsed) {
@@ -271,7 +271,7 @@ void SipGatewayService::handleIncomingSip(std::string_view raw,
 }
 
 void SipGatewayService::handleIncomingInvite(const SipMessage& msg,
-                                             const boost::asio::ip::udp::endpoint& sender)
+                                             const asio::ip::udp::endpoint& sender)
 {
     const std::string callId = msg.getHeader("Call-ID").empty()
                                    ? ("sip_in_" + std::to_string(m_idCounter.fetch_add(1)))
@@ -373,7 +373,7 @@ void SipGatewayService::handleIncomingInvite(const SipMessage& msg,
 }
 
 void SipGatewayService::handleIncomingBye(const SipMessage& msg,
-                                          const boost::asio::ip::udp::endpoint& sender)
+                                          const asio::ip::udp::endpoint& sender)
 {
     const std::string callId = msg.getHeader("Call-ID");
     std::shared_ptr<CallEntry> call;
@@ -404,7 +404,7 @@ void SipGatewayService::handleIncomingBye(const SipMessage& msg,
 }
 
 void SipGatewayService::handleIncomingResponse(const SipMessage& msg,
-                                               const boost::asio::ip::udp::endpoint& /*sender*/)
+                                               const asio::ip::udp::endpoint& /*sender*/)
 {
     const std::string callId = msg.getHeader("Call-ID");
     std::shared_ptr<CallEntry> call;
@@ -456,8 +456,8 @@ grpc::Status SipGatewayService::RegisterAccount(
 
     // Send UDP REGISTER
     try {
-        const auto dst = boost::asio::ip::udp::endpoint(
-            boost::asio::ip::make_address(acc.sipServer), acc.sipPort);
+        const auto dst = asio::ip::udp::endpoint(
+            asio::ip::make_address(acc.sipServer), acc.sipPort);
         SipMessage reg;
         reg.isRequest = true;
         reg.method = "REGISTER";
@@ -525,8 +525,8 @@ grpc::Status SipGatewayService::MakeCall(
     call->toHeader = "<" + request->peeruri() + ">";
 
     try {
-        call->peerSigEp = boost::asio::ip::udp::endpoint(
-            boost::asio::ip::make_address(uri->host), uri->port);
+        call->peerSigEp = asio::ip::udp::endpoint(
+            asio::ip::make_address(uri->host), uri->port);
     } catch (const std::exception& ex) {
         return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT, ex.what());
     }

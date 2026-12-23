@@ -4,7 +4,7 @@
 
 // Pure POD / ABI-stable media frame definitions shared safely across the
 // libc++ (libowt_rtc_adapter.so) <-> libstdc++ (owt_base/services) ABI boundary.
-// Do NOT include Boost, std::string, or STL container headers here.
+// Do NOT include external framework, std::string, or STL container headers here.
 
 #ifndef MediaFrameDefs_h
 #define MediaFrameDefs_h

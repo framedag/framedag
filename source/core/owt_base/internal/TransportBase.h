@@ -13,11 +13,11 @@
 #include <queue>
 #include <span>
 #include <string>
+#include <system_error>
 #include <vector>
 
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/asio/ssl/stream.hpp>
-#include <boost/system/error_code.hpp>
+#include <asio/ip/tcp.hpp>
+#include <asio/ssl/stream.hpp>
 
 #include <logger.h>
 
@@ -29,7 +29,7 @@ inline constexpr uint8_t TDT_FEEDBACK_MSG = 0x5A;
 inline constexpr uint8_t TDT_MEDIA_FRAME = 0x8F;
 inline constexpr uint8_t TDT_MEDIA_METADATA = 0x3A;
 
-using boost::asio::ip::tcp;
+using asio::ip::tcp;
 
 /*
  * TransportMessage wire format:
@@ -77,7 +77,7 @@ public:
         virtual void onClose(uint32_t id) = 0;
     };
 
-    using SSLSocket = boost::asio::ssl::stream<tcp::socket>;
+    using SSLSocket = asio::ssl::stream<tcp::socket>;
 
     static constexpr size_t kMaxQueuedMessages = 512;
     static constexpr size_t kMaxQueuedBytes = 8u * 1024u * 1024u;
@@ -103,10 +103,10 @@ public:
 
 private:
     void receiveData();
-    void readHandler(const boost::system::error_code& ec, std::size_t bytes);
+    void readHandler(const std::error_code& ec, std::size_t bytes);
     void prepareSend(TransportData data);
     void sendHandler();
-    void writeHandler(const boost::system::error_code& ec, std::size_t bytes);
+    void writeHandler(const std::error_code& ec, std::size_t bytes);
     void handleClose();
 
     uint32_t m_id;

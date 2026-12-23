@@ -80,8 +80,8 @@ SipRtpBridge::~SipRtpBridge()
 bool SipRtpBridge::bind()
 {
     try {
-        const auto addr = boost::asio::ip::make_address(m_localIp);
-        boost::asio::ip::udp::endpoint ep(addr, 0);
+        const auto addr = asio::ip::make_address(m_localIp);
+        asio::ip::udp::endpoint ep(addr, 0);
         m_audioSock.open(ep.protocol());
         m_audioSock.bind(ep);
         m_localAudioPort = m_audioSock.local_endpoint().port();
@@ -100,13 +100,13 @@ void SipRtpBridge::setRemote(std::string_view remoteIp, uint16_t audioPort, uint
 {
     const std::string remoteIpStr(remoteIp);
     try {
-        const auto addr = boost::asio::ip::make_address(remoteIpStr);
+        const auto addr = asio::ip::make_address(remoteIpStr);
         if (audioPort > 0) {
-            m_remoteAudioEp = boost::asio::ip::udp::endpoint(addr, audioPort);
+            m_remoteAudioEp = asio::ip::udp::endpoint(addr, audioPort);
             m_hasRemoteAudio.store(true, std::memory_order_release);
         }
         if (videoPort > 0) {
-            m_remoteVideoEp = boost::asio::ip::udp::endpoint(addr, videoPort);
+            m_remoteVideoEp = asio::ip::udp::endpoint(addr, videoPort);
             m_hasRemoteVideo.store(true, std::memory_order_release);
         }
     } catch (const std::exception& ex) {
@@ -134,7 +134,7 @@ void SipRtpBridge::stop()
     }
     if (m_audioRxThread.joinable()) m_audioRxThread.join();
     if (m_videoRxThread.joinable()) m_videoRxThread.join();
-    boost::system::error_code ec;
+    std::error_code ec;
     if (m_audioSock.is_open()) {
         m_audioSock.cancel(ec);
         m_audioSock.close(ec);
@@ -145,8 +145,8 @@ void SipRtpBridge::stop()
     }
 }
 
-void SipRtpBridge::sendRtpPacket(boost::asio::ip::udp::socket& sock,
-                                 const boost::asio::ip::udp::endpoint& dst,
+void SipRtpBridge::sendRtpPacket(asio::ip::udp::socket& sock,
+                                 const asio::ip::udp::endpoint& dst,
                                  uint8_t pt,
                                  uint16_t& seq,
                                  uint32_t ts,
@@ -164,11 +164,11 @@ void SipRtpBridge::sendRtpPacket(boost::asio::ip::udp::socket& sock,
     writeU32Be(header.data() + 4, ts);
     writeU32Be(header.data() + 8, ssrc);
 
-    const std::array<boost::asio::const_buffer, 2> buffers{
-        boost::asio::buffer(header),
-        boost::asio::buffer(payload.data(), payload.size()),
+    const std::array<asio::const_buffer, 2> buffers{
+        asio::buffer(header),
+        asio::buffer(payload.data(), payload.size()),
     };
-    boost::system::error_code ec;
+    std::error_code ec;
     sock.send_to(buffers, dst, 0, ec);
     if (!ec) {
         m_packetsOut.fetch_add(1, std::memory_order_relaxed);
@@ -226,7 +226,7 @@ void SipRtpBridge::onFrame(const owt_base::Frame& frame)
     }
 }
 
-void SipRtpBridge::receiveLoop(boost::asio::ip::udp::socket& sock, bool isVideo)
+void SipRtpBridge::receiveLoop(asio::ip::udp::socket& sock, bool isVideo)
 {
     std::array<uint8_t, 2048> buf{};
     std::vector<uint8_t> fuaReassembly;
@@ -238,9 +238,9 @@ void SipRtpBridge::receiveLoop(boost::asio::ip::udp::socket& sock, bool isVideo)
         if (pr <= 0 || !(pfd.revents & POLLIN)) {
             continue;
         }
-        boost::asio::ip::udp::endpoint sender;
-        boost::system::error_code ec;
-        const size_t n = sock.receive_from(boost::asio::buffer(buf), sender, 0, ec);
+        asio::ip::udp::endpoint sender;
+        std::error_code ec;
+        const size_t n = sock.receive_from(asio::buffer(buf), sender, 0, ec);
         if (ec) {
             if (!m_running.load(std::memory_order_acquire)) {
                 break;

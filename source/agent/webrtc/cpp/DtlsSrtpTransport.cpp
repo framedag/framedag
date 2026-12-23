@@ -13,7 +13,7 @@
 #include <string_view>
 #include <vector>
 
-#include <boost/asio/post.hpp>
+#include <asio/post.hpp>
 #include <openssl/bn.h>
 #include <openssl/ec.h>
 #include <openssl/err.h>
@@ -498,11 +498,11 @@ void DtlsSrtpTransport::scheduleTimeoutLocked()
     const auto delayMs = std::max<int64_t>(
         10, static_cast<int64_t>(tv.tv_sec) * 1000 + tv.tv_usec / 1000);
     if (!m_timer) {
-        m_timer = std::make_shared<boost::asio::steady_timer>(m_ioService->service());
+        m_timer = std::make_shared<asio::steady_timer>(m_ioService->service());
     }
     m_timer->expires_after(std::chrono::milliseconds{delayMs});
     auto timer = m_timer;
-    timer->async_wait([this](const boost::system::error_code& waitEc) {
+    timer->async_wait([this](const std::error_code& waitEc) {
         if (!waitEc && m_alive.load(std::memory_order_acquire)) {
             onRetransmitTimeout();
         }
@@ -512,8 +512,7 @@ void DtlsSrtpTransport::scheduleTimeoutLocked()
 void DtlsSrtpTransport::cancelTimeoutLocked()
 {
     if (m_timer) {
-        boost::system::error_code ec;
-        m_timer->cancel(ec);
+        m_timer->cancel();
     }
 }
 

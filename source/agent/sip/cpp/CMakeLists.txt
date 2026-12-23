@@ -1,7 +1,6 @@
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 find_package(OpenSSL REQUIRED)
-find_package(Boost REQUIRED COMPONENTS system)
 pkg_check_modules(GRPC REQUIRED IMPORTED_TARGET grpc++)
 
 add_library(owt_sip_gateway_lib STATIC
@@ -21,7 +20,7 @@ target_link_libraries(owt_sip_gateway_lib
     owt_common
     owt_protos
     OpenSSL::Crypto
-    Boost::system
+    owt_asio
     PkgConfig::GRPC
     Threads::Threads
 )

@@ -1,5 +1,4 @@
 find_package(Threads REQUIRED)
-find_package(Boost REQUIRED COMPONENTS system)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SPDLOG REQUIRED IMPORTED_TARGET spdlog)
 
@@ -17,7 +16,7 @@ target_include_directories(owt_common
 target_link_libraries(owt_common
   PUBLIC
     PkgConfig::SPDLOG
-    Boost::system
-    Boost::headers
+    owt_asio
+    owt_crow
     Threads::Threads
 )

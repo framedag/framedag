@@ -4,21 +4,21 @@
 
 #include "JobTimer.h"
 
+#include <system_error>
 #include <algorithm>
 #include <unordered_map>
 #include <vector>
 
-#include <boost/asio/executor_work_guard.hpp>
-#include <boost/asio/io_context.hpp>
-#include <boost/asio/steady_timer.hpp>
-#include <boost/system/error_code.hpp>
+#include <asio/executor_work_guard.hpp>
+#include <asio/io_context.hpp>
+#include <asio/steady_timer.hpp>
 
 namespace {
 
 class TimingRuntime final {
 public:
     TimingRuntime()
-        : m_work(boost::asio::make_work_guard(m_service))
+        : m_work(asio::make_work_guard(m_service))
         , m_thread([this]() { m_service.run(); })
     {
     }
@@ -35,11 +35,11 @@ public:
     TimingRuntime(const TimingRuntime&) = delete;
     TimingRuntime& operator=(const TimingRuntime&) = delete;
 
-    boost::asio::io_context& service() noexcept { return m_service; }
+    asio::io_context& service() noexcept { return m_service; }
 
 private:
-    boost::asio::io_context m_service;
-    boost::asio::executor_work_guard<boost::asio::io_context::executor_type> m_work;
+    asio::io_context m_service;
+    asio::executor_work_guard<asio::io_context::executor_type> m_work;
     std::jthread m_thread;
 };
 
@@ -56,7 +56,7 @@ struct JobTimer::State : std::enable_shared_from_this<JobTimer::State> {
     std::condition_variable cv;
     std::chrono::milliseconds interval;
     JobTimerListener* listener;
-    boost::asio::steady_timer timer;
+    asio::steady_timer timer;
     bool started = false;
     bool stopped = false;
     bool inCallback = false;
@@ -78,14 +78,14 @@ struct JobTimer::State : std::enable_shared_from_this<JobTimer::State> {
         }
         timer.expires_at(next);
         std::weak_ptr<State> weak = weak_from_this();
-        timer.async_wait([weak](const boost::system::error_code& ec) {
+        timer.async_wait([weak](const std::error_code& ec) {
             if (auto self = weak.lock()) {
                 self->onWaitComplete(ec);
             }
         });
     }
 
-    void onWaitComplete(const boost::system::error_code& ec)
+    void onWaitComplete(const std::error_code& ec)
     {
         JobTimerListener* target = nullptr;
         {
@@ -140,8 +140,7 @@ void JobTimer::stop()
     m_state->stopped = true;
     m_state->started = false;
     m_state->listener = nullptr;
-    boost::system::error_code ec;
-    m_state->timer.cancel(ec);
+    m_state->timer.cancel();
     const auto selfTid = std::this_thread::get_id();
     m_state->cv.wait(lock, [this, selfTid]() {
         return !m_state->inCallback || m_state->callbackThreadId == selfTid;

@@ -13,8 +13,8 @@
 #include <thread>
 #include <vector>
 
-#include <boost/asio/io_context.hpp>
-#include <boost/asio/ip/udp.hpp>
+#include <asio/io_context.hpp>
+#include <asio/ip/udp.hpp>
 #include <gtest/gtest.h>
 #include <grpcpp/grpcpp.h>
 
@@ -26,7 +26,7 @@
 using namespace std::chrono_literals;
 
 using namespace owt_sip;
-using udp = boost::asio::ip::udp;
+using udp = asio::ip::udp;
 
 namespace {
 
@@ -101,8 +101,8 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
     auto stub = owt::sip_gateway::SipGateway::NewStub(
         grpc::CreateChannel(grpcAddr, grpc::InsecureChannelCredentials()));
 
-    boost::asio::io_context ioc;
-    const auto loopback = boost::asio::ip::make_address("127.0.0.1");
+    asio::io_context ioc;
+    const auto loopback = asio::ip::make_address("127.0.0.1");
     udp::endpoint gwEp(loopback, gwSipPort);
 
     // 1. OPTIONS check
@@ -118,10 +118,10 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         opt.setHeader("Call-ID", "opt-1");
         opt.setHeader("CSeq", "1 OPTIONS");
         const std::string raw = serializeSipMessage(opt);
-        cli.send_to(boost::asio::buffer(raw), gwEp);
+        cli.send_to(asio::buffer(raw), gwEp);
         std::array<char, 4096> buf{};
         udp::endpoint from;
-        const size_t n = cli.receive_from(boost::asio::buffer(buf), from);
+        const size_t n = cli.receive_from(asio::buffer(buf), from);
         auto rep = parseSipMessage(std::string_view(buf.data(), n));
         ASSERT_TRUE(rep.has_value());
         EXPECT_EQ(rep->statusCode, 200);
@@ -151,8 +151,8 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
                 if (pr <= 0 || !(pfd.revents & POLLIN)) {
                     continue;
                 }
-                boost::system::error_code ec;
-                const size_t n = uasSig.receive_from(boost::asio::buffer(buf), from, 0, ec);
+                std::error_code ec;
+                const size_t n = uasSig.receive_from(asio::buffer(buf), from, 0, ec);
                 if (ec) continue;
                 auto msg = parseSipMessage(std::string_view(buf.data(), n));
                 if (!msg || !msg->isRequest) continue;
@@ -172,7 +172,7 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
                     ok.setHeader("Content-Type", "application/sdp");
                     ok.body = buildSipSdp("127.0.0.1", uasAudioPort, 0, "MockUAS");
                     const std::string raw = serializeSipMessage(ok);
-                    uasSig.send_to(boost::asio::buffer(raw), from);
+                    uasSig.send_to(asio::buffer(raw), from);
                 } else if (msg->method == "ACK") {
                     sawAck.store(true);
                 } else if (msg->method == "BYE") {
@@ -187,7 +187,7 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
                     ok.setHeader("Call-ID", msg->getHeader("Call-ID"));
                     ok.setHeader("CSeq", msg->getHeader("CSeq"));
                     const std::string raw = serializeSipMessage(ok);
-                    uasSig.send_to(boost::asio::buffer(raw), from);
+                    uasSig.send_to(asio::buffer(raw), from);
                 }
             }
         });
@@ -204,8 +204,8 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
                 if (pr <= 0 || !(pfd.revents & POLLIN)) {
                     continue;
                 }
-                boost::system::error_code ec;
-                const size_t n = uasAudio.receive_from(boost::asio::buffer(buf), from, 0, ec);
+                std::error_code ec;
+                const size_t n = uasAudio.receive_from(asio::buffer(buf), from, 0, ec);
                 if (ec) continue;
                 if (n >= 12) rtpFromGw.fetch_add(1);
             }
@@ -254,7 +254,7 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         ASSERT_GT(gwAudioPort, 0u);
         for (int i = 0; i < 5; ++i) {
             auto pkt = makeRtpPacket(0, static_cast<uint16_t>(i + 1), static_cast<uint32_t>(i * 160), pcmu);
-            uasAudio.send_to(boost::asio::buffer(pkt), udp::endpoint(loopback, gwAudioPort));
+            uasAudio.send_to(asio::buffer(pkt), udp::endpoint(loopback, gwAudioPort));
             std::this_thread::sleep_for(10ms);
         }
 
@@ -281,7 +281,7 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         stopRtp.store(true);
         rtpRx.join();
         uasThread.join();
-        boost::system::error_code ec;
+        std::error_code ec;
         uasAudio.cancel(ec);
         uasAudio.close(ec);
         uasSig.cancel(ec);
@@ -304,13 +304,13 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         inv.setHeader("Content-Type", "application/sdp");
         inv.body = buildSipSdp("127.0.0.1", uacRtp.local_endpoint().port(), 0, "MockUAC");
         const std::string rawInv = serializeSipMessage(inv);
-        uac.send_to(boost::asio::buffer(rawInv), gwEp);
+        uac.send_to(asio::buffer(rawInv), gwEp);
 
         bool got200 = false;
         std::array<char, 8192> buf{};
         udp::endpoint from;
         for (int i = 0; i < 4 && !got200; ++i) {
-            const size_t n = uac.receive_from(boost::asio::buffer(buf), from);
+            const size_t n = uac.receive_from(asio::buffer(buf), from);
             auto rep = parseSipMessage(std::string_view(buf.data(), n));
             if (rep && !rep->isRequest && rep->statusCode == 200) {
                 got200 = true;
@@ -328,8 +328,8 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         bye.setHeader("Call-ID", "call_in_1");
         bye.setHeader("CSeq", "2 BYE");
         const std::string rawBye = serializeSipMessage(bye);
-        uac.send_to(boost::asio::buffer(rawBye), gwEp);
-        const size_t n = uac.receive_from(boost::asio::buffer(buf), from);
+        uac.send_to(asio::buffer(rawBye), gwEp);
+        const size_t n = uac.receive_from(asio::buffer(buf), from);
         auto byeRep = parseSipMessage(std::string_view(buf.data(), n));
         ASSERT_TRUE(byeRep.has_value());
         EXPECT_EQ(byeRep->statusCode, 200);

@@ -10,6 +10,7 @@ function(owt_add_control_test TEST_NAME SRC_FILE)
     owt_webrtc_agent_lib
     owt_audio_agent_lib
     owt_video_agent_lib
+    ixwebsocket
     GTest::gtest_main
     GTest::gtest
     Threads::Threads
@@ -33,6 +34,7 @@ target_link_libraries(test_p1_reliability PRIVATE
   owt_conference_agent_lib
   owt_management_api_lib
   owt_portal_lib
+  ixwebsocket
   GTest::gtest_main
   GTest::gtest
   Threads::Threads

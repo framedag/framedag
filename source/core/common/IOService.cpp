@@ -9,8 +9,8 @@
 #include <mutex>
 #include <vector>
 
-#include <boost/asio/dispatch.hpp>
-#include <boost/asio/post.hpp>
+#include <asio/dispatch.hpp>
+#include <asio/post.hpp>
 
 namespace owt_base {
 
@@ -39,7 +39,7 @@ ServicePool& servicePool()
 } // namespace
 
 IOService::IOService()
-    : m_work(boost::asio::make_work_guard(m_service))
+    : m_work(asio::make_work_guard(m_service))
     , m_thread([this]() {
         m_threadId.store(std::this_thread::get_id(), std::memory_order_release);
         m_service.run();
@@ -72,7 +72,7 @@ void IOService::post(std::function<void()> task)
         return;
     }
     m_count.fetch_add(1, std::memory_order_relaxed);
-    boost::asio::post(m_service, [this, task = std::move(task)]() mutable {
+    asio::post(m_service, [this, task = std::move(task)]() mutable {
         CountGuard guard(m_count);
         task();
     });

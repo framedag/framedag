@@ -10,8 +10,8 @@
 #include <memory>
 #include <thread>
 
-#include <boost/asio/executor_work_guard.hpp>
-#include <boost/asio/io_context.hpp>
+#include <asio/executor_work_guard.hpp>
+#include <asio/io_context.hpp>
 
 #include <logger.h>
 
@@ -47,13 +47,13 @@ public:
     void sync(std::function<void()> task);
 
     // Get raw io_context.
-    [[nodiscard]] boost::asio::io_context& service() noexcept { return m_service; }
+    [[nodiscard]] asio::io_context& service() noexcept { return m_service; }
 
 private:
     std::atomic<int> m_count{0};
     std::atomic<std::thread::id> m_threadId{};
-    boost::asio::io_context m_service;
-    boost::asio::executor_work_guard<boost::asio::io_context::executor_type> m_work;
+    asio::io_context m_service;
+    asio::executor_work_guard<asio::io_context::executor_type> m_work;
     std::thread m_thread;
 };
 

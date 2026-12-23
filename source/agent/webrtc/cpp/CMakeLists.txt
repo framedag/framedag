@@ -29,6 +29,7 @@ target_link_libraries(owt_webrtc_agent_lib
     PkgConfig::SRTP2
     PkgConfig::GLIB2
     PkgConfig::GRPC
+    owt_asio
     OpenSSL::SSL
     OpenSSL::Crypto
     Threads::Threads

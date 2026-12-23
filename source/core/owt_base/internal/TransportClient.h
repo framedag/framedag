@@ -12,9 +12,9 @@
 #include <span>
 #include <string>
 
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/asio/ssl/context.hpp>
-#include <boost/asio/ssl/stream.hpp>
+#include <asio/ip/tcp.hpp>
+#include <asio/ssl/context.hpp>
+#include <asio/ssl/stream.hpp>
 
 #include <logger.h>
 
@@ -55,7 +55,7 @@ public:
 
 private:
     std::shared_ptr<IOService> m_service;
-    std::unique_ptr<boost::asio::ssl::context> m_sslContext;
+    std::unique_ptr<asio::ssl::context> m_sslContext;
     std::shared_ptr<tcp::resolver> m_resolver;
     std::shared_ptr<TransportSession> m_session;
     std::shared_ptr<std::atomic<bool>> m_alive;

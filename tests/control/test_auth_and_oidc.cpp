@@ -4,15 +4,14 @@
 
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
-#include <boost/asio/io_context.hpp>
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/beast/core.hpp>
-#include <boost/beast/http.hpp>
+#include <crow.h>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <openssl/bn.h>
@@ -23,12 +22,10 @@
 #include <Crypto.h>
 #include <Jwt.h>
 #include "ManagementApiServer.h"
+#include "../support/TestNet.h"
 
 namespace {
 
-namespace beast = boost::beast;
-namespace http = beast::http;
-using tcp = boost::asio::ip::tcp;
 using json = nlohmann::json;
 
 int64_t nowSec()
@@ -38,42 +35,29 @@ int64_t nowSec()
         .count();
 }
 
-http::response<http::string_body> doHttp(
+owt_test::HttpResponseData doHttp(
     uint16_t port,
-    http::verb method,
+    std::string_view method,
     const std::string& target,
     const std::string& body = "",
     const std::string& authHeader = "",
     const std::string& cookieHeader = "")
 {
-    boost::asio::io_context ioc;
-    tcp::socket socket(ioc);
-    socket.connect(tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), port));
-
-    http::request<http::string_body> req{method, target, 11};
-    req.set(http::field::host, "127.0.0.1:" + std::to_string(port));
-    req.set(http::field::content_type, "application/json");
-    if (!authHeader.empty()) req.set(http::field::authorization, authHeader);
-    if (!cookieHeader.empty()) req.set(http::field::cookie, cookieHeader);
-    if (!body.empty()) {
-        req.body() = body;
-        req.prepare_payload();
+    std::vector<std::pair<std::string, std::string>> headers;
+    headers.emplace_back("Content-Type", "application/json");
+    if (!authHeader.empty()) {
+        headers.emplace_back("Authorization", authHeader);
     }
-
-    http::write(socket, req);
-    beast::flat_buffer buf;
-    http::response<http::string_body> res;
-    http::read(socket, buf, res);
-    beast::error_code ec;
-    socket.shutdown(tcp::socket::shutdown_both, ec);
-    return res;
+    if (!cookieHeader.empty()) {
+        headers.emplace_back("Cookie", cookieHeader);
+    }
+    return owt_test::httpRequest(port, method, target, body, headers);
 }
 
-std::string extractCookiePair(const http::response<http::string_body>& res, const std::string& name)
+std::string extractCookiePair(const owt_test::HttpResponseData& res, const std::string& name)
 {
-    auto it = res.find(http::field::set_cookie);
-    if (it == res.end()) return "";
-    std::string hdr(it->value());
+    const std::string hdr = res.header("Set-Cookie");
+    if (hdr.empty()) return "";
     const size_t semi = hdr.find(';');
     const std::string pair = semi == std::string::npos ? hdr : hdr.substr(0, semi);
     if (pair.starts_with(name + "=")) return pair;
@@ -187,21 +171,59 @@ public:
         : m_jwks(std::move(jwks))
         , m_idToken(std::move(idTokenToIssue))
     {
-        tcp::endpoint ep(boost::asio::ip::make_address("127.0.0.1"), 0);
-        m_acceptor = std::make_unique<tcp::acceptor>(m_ioc, ep);
-        m_port = m_acceptor->local_endpoint().port();
+        m_app.loglevel(crow::LogLevel::Warning)
+            .bindaddr("127.0.0.1")
+            .port(0)
+            .concurrency(2)
+            .signal_clear();
+
+        auto& app = m_app;
+        CROW_ROUTE(app, "/.well-known/openid-configuration").methods(crow::HTTPMethod::Get)(
+            [this]() {
+                crow::response res(200);
+                res.set_header("Content-Type", "application/json");
+                res.body = json{
+                    {"issuer", m_issuer},
+                    {"jwks_uri", m_issuer + "/jwks"},
+                    {"authorization_endpoint", m_issuer + "/authorize"},
+                    {"token_endpoint", m_issuer + "/token"},
+                }.dump();
+                return res;
+            });
+        CROW_ROUTE(app, "/jwks").methods(crow::HTTPMethod::Get)([this]() {
+            crow::response res(200);
+            res.set_header("Content-Type", "application/json");
+            res.body = m_jwks.dump();
+            return res;
+        });
+        CROW_ROUTE(app, "/token").methods(crow::HTTPMethod::Post)([this]() {
+            crow::response res(200);
+            res.set_header("Content-Type", "application/json");
+            res.body = json{{"id_token", m_idToken}, {"token_type", "Bearer"}}.dump();
+            return res;
+        });
+        CROW_CATCHALL_ROUTE(app)([](const crow::request&, crow::response& res) {
+            res.code = 404;
+            res.set_header("Content-Type", "application/json");
+            res.body = R"({"error":"not_found"})";
+            res.end();
+        });
+
+        m_future = m_app.run_async();
+        if (m_app.wait_for_server_start(std::chrono::milliseconds(3000)) ==
+            std::cv_status::timeout) {
+            throw std::runtime_error("MockOidcServer failed to start");
+        }
+        m_port = m_app.port();
         m_issuer = "http://127.0.0.1:" + std::to_string(m_port);
-        doAccept();
-        m_thread = std::jthread([this] { m_ioc.run(); });
     }
 
     ~MockOidcServer()
     {
-        m_running.store(false);
-        boost::system::error_code ec;
-        if (m_acceptor) m_acceptor->close(ec);
-        m_ioc.stop();
-        if (m_thread.joinable()) m_thread.join();
+        if (m_future.valid()) {
+            m_app.stop();
+            m_future.wait();
+        }
     }
 
     uint16_t port() const { return m_port; }
@@ -209,51 +231,12 @@ public:
     void setIdToken(std::string tok) { m_idToken = std::move(tok); }
 
 private:
-    void doAccept()
-    {
-        if (!m_running.load()) return;
-        m_acceptor->async_accept([this](boost::system::error_code ec, tcp::socket sock) {
-            if (!ec) {
-                auto buf = std::make_shared<beast::flat_buffer>();
-                auto req = std::make_shared<http::request<http::string_body>>();
-                auto sp = std::make_shared<tcp::socket>(std::move(sock));
-                http::read(*sp, *buf, *req, ec);
-                if (!ec) {
-                    http::response<http::string_body> res{http::status::ok, req->version()};
-                    res.set(http::field::content_type, "application/json");
-                    const std::string target(req->target());
-                    if (target == "/.well-known/openid-configuration") {
-                        res.body() = json{
-                            {"issuer", m_issuer},
-                            {"jwks_uri", m_issuer + "/jwks"},
-                            {"authorization_endpoint", m_issuer + "/authorize"},
-                            {"token_endpoint", m_issuer + "/token"},
-                        }.dump();
-                    } else if (target == "/jwks") {
-                        res.body() = m_jwks.dump();
-                    } else if (target == "/token" && req->method() == http::verb::post) {
-                        res.body() = json{{"id_token", m_idToken}, {"token_type", "Bearer"}}.dump();
-                    } else {
-                        res.result(http::status::not_found);
-                        res.body() = R"({"error":"not_found"})";
-                    }
-                    res.prepare_payload();
-                    http::write(*sp, res, ec);
-                }
-                sp->shutdown(tcp::socket::shutdown_both, ec);
-            }
-            if (m_running.load()) doAccept();
-        });
-    }
-
     json m_jwks;
     std::string m_idToken;
-    boost::asio::io_context m_ioc;
-    std::unique_ptr<tcp::acceptor> m_acceptor;
-    std::jthread m_thread;
-    std::atomic<bool> m_running{true};
-    uint16_t m_port = 0;
+    crow::SimpleApp m_app;
+    std::future<void> m_future;
     std::string m_issuer;
+    uint16_t m_port = 0;
 };
 
 } // namespace
@@ -361,85 +344,85 @@ TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
     const uint16_t port = server.listeningPort();
 
     // 1. Public JWKS & Auth config (OIDC discovered)
-    auto jwksRes = doHttp(port, http::verb::get, "/.well-known/jwks.json");
-    ASSERT_EQ(jwksRes.result(), http::status::ok);
-    auto jwksJson = json::parse(jwksRes.body());
+    auto jwksRes = doHttp(port, "GET", "/.well-known/jwks.json");
+    ASSERT_EQ(jwksRes.status, 200);
+    auto jwksJson = json::parse(jwksRes.body);
     ASSERT_EQ(jwksJson["keys"].size(), 1u);
 
-    auto authCfgRes = doHttp(port, http::verb::get, "/v1/auth/config");
-    ASSERT_EQ(authCfgRes.result(), http::status::ok);
-    auto authCfg = json::parse(authCfgRes.body());
+    auto authCfgRes = doHttp(port, "GET", "/v1/auth/config");
+    ASSERT_EQ(authCfgRes.status, 200);
+    auto authCfg = json::parse(authCfgRes.body);
     EXPECT_TRUE(authCfg["oidc"]["enabled"].get<bool>());
     EXPECT_EQ(authCfg["oidc"]["authorizationEndpoint"], oidcServer.issuer() + "/authorize");
 
     // 2. Admin password login + refresh cookie rotation + logout
-    auto badLogin = doHttp(port, http::verb::post, "/v1/auth/login",
+    auto badLogin = doHttp(port, "POST", "/v1/auth/login",
                            R"({"username":"admin","password":"wrong"})");
-    EXPECT_EQ(badLogin.result(), http::status::unauthorized);
+    EXPECT_EQ(badLogin.status, 401);
 
-    auto loginRes = doHttp(port, http::verb::post, "/v1/auth/login",
+    auto loginRes = doHttp(port, "POST", "/v1/auth/login",
                            R"({"username":"admin","password":"AdminPassword!23"})");
-    ASSERT_EQ(loginRes.result(), http::status::ok) << loginRes.body();
-    const std::string access1 = json::parse(loginRes.body())["accessToken"].get<std::string>();
+    ASSERT_EQ(loginRes.status, 200) << loginRes.body;
+    const std::string access1 = json::parse(loginRes.body)["accessToken"].get<std::string>();
     const std::string cookie1 = extractCookiePair(loginRes, "owt_refresh");
     ASSERT_FALSE(cookie1.empty());
 
-    auto meRes = doHttp(port, http::verb::get, "/v1/auth/me", "", "Bearer " + access1);
-    ASSERT_EQ(meRes.result(), http::status::ok);
-    EXPECT_EQ(json::parse(meRes.body())["name"], "admin");
+    auto meRes = doHttp(port, "GET", "/v1/auth/me", "", "Bearer " + access1);
+    ASSERT_EQ(meRes.status, 200);
+    EXPECT_EQ(json::parse(meRes.body)["name"], "admin");
 
-    auto refRes = doHttp(port, http::verb::post, "/v1/auth/refresh", "", "", cookie1);
-    ASSERT_EQ(refRes.result(), http::status::ok);
+    auto refRes = doHttp(port, "POST", "/v1/auth/refresh", "", "", cookie1);
+    ASSERT_EQ(refRes.status, 200);
     const std::string cookie2 = extractCookiePair(refRes, "owt_refresh");
     ASSERT_FALSE(cookie2.empty());
     EXPECT_NE(cookie1, cookie2);
     // Old rotated refresh token must fail
-    auto refReuse = doHttp(port, http::verb::post, "/v1/auth/refresh", "", "", cookie1);
-    EXPECT_EQ(refReuse.result(), http::status::unauthorized);
+    auto refReuse = doHttp(port, "POST", "/v1/auth/refresh", "", "", cookie1);
+    EXPECT_EQ(refReuse.status, 401);
 
     // 3. Create read-only scoped API key -> enforces 403 on write & keys:manage, then revoke -> 401
     auto keyRes = doHttp(
-        port, http::verb::post, "/v1/api-keys",
+        port, "POST", "/v1/api-keys",
         R"({"name":"readonly-key","scopes":["rooms:read"]})",
         "Bearer " + access1);
-    ASSERT_EQ(keyRes.result(), http::status::ok) << keyRes.body();
-    auto keyJson = json::parse(keyRes.body());
+    ASSERT_EQ(keyRes.status, 200) << keyRes.body;
+    auto keyJson = json::parse(keyRes.body);
     const std::string roKeyId = keyJson["id"].get<std::string>();
     const std::string roFullKey = keyJson["key"].get<std::string>();
     EXPECT_TRUE(roFullKey.starts_with("owt_sk_"));
 
-    EXPECT_EQ(doHttp(port, http::verb::get, "/v1/rooms", "", "Bearer " + roFullKey).result(),
-              http::status::ok);
-    EXPECT_EQ(doHttp(port, http::verb::post, "/v1/rooms", R"({"name":"denied"})",
-                     "Bearer " + roFullKey).result(),
-              http::status::forbidden);
-    EXPECT_EQ(doHttp(port, http::verb::get, "/v1/api-keys", "", "Bearer " + roFullKey).result(),
-              http::status::forbidden);
+    EXPECT_EQ(doHttp(port, "GET", "/v1/rooms", "", "Bearer " + roFullKey).status,
+              200);
+    EXPECT_EQ(doHttp(port, "POST", "/v1/rooms", R"({"name":"denied"})",
+                     "Bearer " + roFullKey).status,
+              403);
+    EXPECT_EQ(doHttp(port, "GET", "/v1/api-keys", "", "Bearer " + roFullKey).status,
+              403);
 
-    ASSERT_EQ(doHttp(port, http::verb::post, "/v1/api-keys/" + roKeyId + "/revoke", "",
-                     "Bearer " + access1).result(),
-              http::status::ok);
-    EXPECT_EQ(doHttp(port, http::verb::get, "/v1/rooms", "", "Bearer " + roFullKey).result(),
-              http::status::unauthorized);
+    ASSERT_EQ(doHttp(port, "POST", "/v1/api-keys/" + roKeyId + "/revoke", "",
+                     "Bearer " + access1).status,
+              200);
+    EXPECT_EQ(doHttp(port, "GET", "/v1/rooms", "", "Bearer " + roFullKey).status,
+              401);
 
     // 4. OIDC Auth Code exchange (RS256 ID token -> admin scopes)
     auto oidcEx = doHttp(
-        port, http::verb::post, "/v1/auth/oidc/exchange",
+        port, "POST", "/v1/auth/oidc/exchange",
         json{{"code", "mock-code"}, {"codeVerifier", "mock-verifier"}, {"redirectUri", "http://127.0.0.1:5173/"}}.dump());
-    ASSERT_EQ(oidcEx.result(), http::status::ok) << oidcEx.body();
-    auto oidcBody = json::parse(oidcEx.body());
+    ASSERT_EQ(oidcEx.status, 200) << oidcEx.body;
+    auto oidcBody = json::parse(oidcEx.body);
     EXPECT_EQ(oidcBody["user"]["role"], "admin");
     EXPECT_EQ(oidcBody["user"]["kind"], "oidc_user");
     const std::string oidcAccess = oidcBody["accessToken"].get<std::string>();
-    EXPECT_EQ(doHttp(port, http::verb::get, "/v1/api-keys", "", "Bearer " + oidcAccess).result(),
-              http::status::ok);
+    EXPECT_EQ(doHttp(port, "GET", "/v1/api-keys", "", "Bearer " + oidcAccess).status,
+              200);
 
     // 5. Direct OIDC Bearer JWT (ES256 -> operator rooms:read only)
-    EXPECT_EQ(doHttp(port, http::verb::get, "/v1/rooms", "", "Bearer " + operatorEs256Token).result(),
-              http::status::ok);
-    EXPECT_EQ(doHttp(port, http::verb::post, "/v1/rooms", R"({"name":"nope"})",
-                     "Bearer " + operatorEs256Token).result(),
-              http::status::forbidden);
+    EXPECT_EQ(doHttp(port, "GET", "/v1/rooms", "", "Bearer " + operatorEs256Token).status,
+              200);
+    EXPECT_EQ(doHttp(port, "POST", "/v1/rooms", R"({"name":"nope"})",
+                     "Bearer " + operatorEs256Token).status,
+              403);
 
     // 6. Disallowed email rejected with 403
     const std::string badEmailTok = rsa->signRs256(
@@ -450,42 +433,42 @@ TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
              {"iat", now},
              {"exp", now + 300}},
         "oidc-rsa-1");
-    EXPECT_EQ(doHttp(port, http::verb::post, "/v1/auth/oidc/exchange",
-                     json{{"idToken", badEmailTok}}.dump()).result(),
-              http::status::forbidden);
+    EXPECT_EQ(doHttp(port, "POST", "/v1/auth/oidc/exchange",
+                     json{{"idToken", badEmailTok}}.dump()).status,
+              403);
 
     // 7. Internal token consume requires internal Bearer token & prevents replay
-    auto roomRes = doHttp(port, http::verb::post, "/v1/rooms", R"({"name":"jwt-room"})",
+    auto roomRes = doHttp(port, "POST", "/v1/rooms", R"({"name":"jwt-room"})",
                           "Bearer " + access1);
-    ASSERT_EQ(roomRes.result(), http::status::ok);
-    const std::string roomId = json::parse(roomRes.body())["_id"].get<std::string>();
-    auto tokRes = doHttp(port, http::verb::post, "/v1/rooms/" + roomId + "/tokens",
+    ASSERT_EQ(roomRes.status, 200);
+    const std::string roomId = json::parse(roomRes.body)["_id"].get<std::string>();
+    auto tokRes = doHttp(port, "POST", "/v1/rooms/" + roomId + "/tokens",
                          R"({"user":"alice","role":"presenter"})", "Bearer " + access1);
-    ASSERT_EQ(tokRes.result(), http::status::ok);
-    const std::string roomJwt = tokRes.body();
+    ASSERT_EQ(tokRes.status, 200);
+    const std::string roomJwt = tokRes.body;
 
     // Anonymous call must be rejected!
-    EXPECT_EQ(doHttp(port, http::verb::post, "/internal/tokens/consume",
-                     json{{"token", roomJwt}}.dump()).result(),
-              http::status::unauthorized);
+    EXPECT_EQ(doHttp(port, "POST", "/internal/tokens/consume",
+                     json{{"token", roomJwt}}.dump()).status,
+              401);
     // Authenticated internal call succeeds once and rejects replay
-    EXPECT_EQ(doHttp(port, http::verb::post, "/internal/tokens/consume",
-                     json{{"token", roomJwt}}.dump(), "Bearer internal-secret-token").result(),
-              http::status::ok);
-    EXPECT_EQ(doHttp(port, http::verb::post, "/internal/tokens/consume",
-                     json{{"token", roomJwt}}.dump(), "Bearer internal-secret-token").result(),
-              http::status::unauthorized);
+    EXPECT_EQ(doHttp(port, "POST", "/internal/tokens/consume",
+                     json{{"token", roomJwt}}.dump(), "Bearer internal-secret-token").status,
+              200);
+    EXPECT_EQ(doHttp(port, "POST", "/internal/tokens/consume",
+                     json{{"token", roomJwt}}.dump(), "Bearer internal-secret-token").status,
+              401);
 
     // 8. Audit logs captured actions
-    auto auditRes = doHttp(port, http::verb::get, "/v1/audit-logs", "", "Bearer " + access1);
-    ASSERT_EQ(auditRes.result(), http::status::ok);
-    EXPECT_GE(json::parse(auditRes.body()).size(), 4u);
+    auto auditRes = doHttp(port, "GET", "/v1/audit-logs", "", "Bearer " + access1);
+    ASSERT_EQ(auditRes.status, 200);
+    EXPECT_GE(json::parse(auditRes.body).size(), 4u);
 
     // 9. Logout revokes cookie2
-    EXPECT_EQ(doHttp(port, http::verb::post, "/v1/auth/logout", "", "", cookie2).result(),
-              http::status::ok);
-    EXPECT_EQ(doHttp(port, http::verb::post, "/v1/auth/refresh", "", "", cookie2).result(),
-              http::status::unauthorized);
+    EXPECT_EQ(doHttp(port, "POST", "/v1/auth/logout", "", "", cookie2).status,
+              200);
+    EXPECT_EQ(doHttp(port, "POST", "/v1/auth/refresh", "", "", cookie2).status,
+              401);
 
     server.stop();
 }

@@ -14,8 +14,6 @@
 #include <string_view>
 #include <thread>
 
-#include <boost/asio/io_context.hpp>
-#include <boost/asio/ip/tcp.hpp>
 
 namespace owt_base {
 
@@ -62,16 +60,11 @@ public:
     uint16_t listeningPort() const { return m_listeningPort.load(std::memory_order_acquire); }
 
 private:
-    class Session;
-    void doAccept();
-
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
     std::string m_ip;
     uint16_t m_port;
     MetricsRegistry* m_registry;
-
-    boost::asio::io_context m_ioc;
-    std::unique_ptr<boost::asio::ip::tcp::acceptor> m_acceptor;
-    std::jthread m_ioThread;
     std::atomic<bool> m_running{false};
     std::atomic<uint16_t> m_listeningPort{0};
 };

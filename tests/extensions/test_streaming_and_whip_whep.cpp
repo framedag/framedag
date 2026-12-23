@@ -11,10 +11,6 @@
 #include <string>
 #include <thread>
 
-#include <boost/asio/connect.hpp>
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/beast/core.hpp>
-#include <boost/beast/http.hpp>
 #include <gtest/gtest.h>
 #include <grpcpp/grpcpp.h>
 
@@ -23,6 +19,7 @@ extern "C" {
 }
 
 #include <AudioAgentService.h>
+#include "../support/TestNet.h"
 #include <CliParse.h>
 #include <ClusterManagerService.h>
 #include <ConferenceAgentService.h>
@@ -40,9 +37,6 @@ extern "C" {
 
 using namespace std::chrono_literals;
 using namespace owt_base;
-namespace beast = boost::beast;
-namespace http = beast::http;
-using tcp = boost::asio::ip::tcp;
 
 namespace {
 
@@ -101,32 +95,17 @@ std::string startGrpcServer(grpc::Service* svc, std::unique_ptr<grpc::Server>& o
     return "127.0.0.1:" + std::to_string(port);
 }
 
-http::response<http::string_body> sendHttp(uint16_t port,
-                                           http::verb method,
-                                           const std::string& target,
-                                           const std::string& contentType,
-                                           const std::string& body)
+owt_test::HttpResponseData sendHttp(uint16_t port,
+                                            std::string_view method,
+                                            const std::string& target,
+                                            const std::string& contentType,
+                                            const std::string& body)
 {
-    boost::asio::io_context ioc;
-    tcp::resolver resolver(ioc);
-    beast::tcp_stream stream(ioc);
-    stream.connect(resolver.resolve("127.0.0.1", std::to_string(port)));
-
-    http::request<http::string_body> req{method, target, 11};
-    req.set(http::field::host, "127.0.0.1");
+    std::vector<std::pair<std::string, std::string>> headers;
     if (!contentType.empty()) {
-        req.set(http::field::content_type, contentType);
+        headers.emplace_back("Content-Type", contentType);
     }
-    req.body() = body;
-    req.prepare_payload();
-    http::write(stream, req);
-
-    beast::flat_buffer buffer;
-    http::response<http::string_body> res;
-    http::read(stream, buffer, res);
-    beast::error_code ec;
-    stream.socket().shutdown(tcp::socket::shutdown_both, ec);
-    return res;
+    return owt_test::httpRequest(port, method, target, body, headers);
 }
 
 std::string makeOfferSdp(const std::string& direction)
@@ -334,38 +313,38 @@ TEST(StreamingAndWhipWhepTest, WhipAndWhepHttpSignalingLifecycle)
     const uint16_t port = portal.listeningPort();
 
     // OPTIONS CORS preflight
-    auto optRes = sendHttp(port, http::verb::options, "/whip/room-whip", "", "");
-    EXPECT_EQ(optRes.result(), http::status::no_content);
-    EXPECT_EQ(optRes[http::field::access_control_allow_origin], "*");
+    auto optRes = sendHttp(port, "OPTIONS", "/whip/room-whip", "", "");
+    EXPECT_EQ(optRes.status, 204);
+    EXPECT_EQ(optRes.header("Access-Control-Allow-Origin"), "*");
 
     // POST /whip/room-whip
-    auto whipRes = sendHttp(port, http::verb::post, "/whip/room-whip",
+    auto whipRes = sendHttp(port, "POST", "/whip/room-whip",
                             "application/sdp", makeOfferSdp("sendonly"));
-    ASSERT_EQ(whipRes.result(), http::status::created) << whipRes.body();
-    EXPECT_EQ(whipRes[http::field::content_type], "application/sdp");
-    const std::string whipLoc(whipRes[http::field::location]);
+    ASSERT_EQ(whipRes.status, 201) << "err=" << whipRes.error << " body=" << whipRes.body;
+    EXPECT_EQ(whipRes.header("Content-Type"), "application/sdp");
+    const std::string whipLoc = whipRes.header("Location");
     EXPECT_TRUE(whipLoc.starts_with("/whip/resource/"));
-    EXPECT_NE(whipRes.body().find("v=0"), std::string::npos);
+    EXPECT_NE(whipRes.body.find("v=0"), std::string::npos);
 
     // PATCH Trickle ICE
-    auto patchRes = sendHttp(port, http::verb::patch, whipLoc,
+    auto patchRes = sendHttp(port, "PATCH", whipLoc,
                              "application/trickle-ice-sdpfrag",
                              "a=mid:0\r\na=end-of-candidates\r\n");
-    EXPECT_EQ(patchRes.result(), http::status::no_content);
+    EXPECT_EQ(patchRes.status, 204);
 
     // POST /whep/room-whip
-    auto whepRes = sendHttp(port, http::verb::post, "/whep/room-whip",
+    auto whepRes = sendHttp(port, "POST", "/whep/room-whip",
                             "application/sdp", makeOfferSdp("recvonly"));
-    ASSERT_EQ(whepRes.result(), http::status::created) << whepRes.body();
-    const std::string whepLoc(whepRes[http::field::location]);
+    ASSERT_EQ(whepRes.status, 201) << whepRes.body;
+    const std::string whepLoc = whepRes.header("Location");
     EXPECT_TRUE(whepLoc.starts_with("/whep/resource/"));
-    EXPECT_NE(whepRes.body().find("v=0"), std::string::npos);
+    EXPECT_NE(whepRes.body.find("v=0"), std::string::npos);
 
     // DELETE both resources
-    auto delWhep = sendHttp(port, http::verb::delete_, whepLoc, "", "");
-    EXPECT_EQ(delWhep.result(), http::status::ok);
-    auto delWhip = sendHttp(port, http::verb::delete_, whipLoc, "", "");
-    EXPECT_EQ(delWhip.result(), http::status::ok);
+    auto delWhep = sendHttp(port, "DELETE", whepLoc, "", "");
+    EXPECT_EQ(delWhep.status, 200);
+    auto delWhip = sendHttp(port, "DELETE", whipLoc, "", "");
+    EXPECT_EQ(delWhip.status, 200);
 
     portal.stop();
     confSvc.shutdown();

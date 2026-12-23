@@ -15,7 +15,7 @@
 #include <string>
 #include <string_view>
 
-#include <boost/asio/steady_timer.hpp>
+#include <asio/steady_timer.hpp>
 #include <openssl/evp.h>
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
@@ -133,7 +133,7 @@ private:
     srtp_t m_srtpOut = nullptr;
 
     std::shared_ptr<owt_base::IOService> m_ioService;
-    std::shared_ptr<boost::asio::steady_timer> m_timer;
+    std::shared_ptr<asio::steady_timer> m_timer;
 };
 
 } // namespace owt_webrtc

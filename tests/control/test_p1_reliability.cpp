@@ -8,10 +8,6 @@
 #include <string>
 #include <thread>
 
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/beast/core.hpp>
-#include <boost/beast/http.hpp>
-#include <boost/beast/websocket.hpp>
 #include <grpcpp/grpcpp.h>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -22,115 +18,29 @@
 #include <Crypto.h>
 #include "ManagementApiServer.h"
 #include "PortalServer.h"
+#include "../support/TestNet.h"
 
 using namespace std::chrono_literals;
 
 namespace {
 
-namespace beast = boost::beast;
-namespace http = beast::http;
-namespace websocket = beast::websocket;
-using tcp = boost::asio::ip::tcp;
 using json = nlohmann::json;
+using WsClient = owt_test::TestWsClient;
 
-http::response<http::string_body> doHttp(
+owt_test::HttpResponseData doHttp(
     uint16_t port,
-    http::verb method,
+    std::string_view method,
     const std::string& target,
     const std::string& body = "",
     const std::string& auth = "")
 {
-    boost::asio::io_context ioc;
-    tcp::socket socket(ioc);
-    socket.connect(tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), port));
-    http::request<http::string_body> req{method, target, 11};
-    req.set(http::field::host, "127.0.0.1:" + std::to_string(port));
-    req.set(http::field::content_type, "application/json");
-    if (!auth.empty()) req.set(http::field::authorization, auth);
-    if (!body.empty()) {
-        req.body() = body;
-        req.prepare_payload();
+    std::vector<std::pair<std::string, std::string>> headers;
+    headers.emplace_back("Content-Type", "application/json");
+    if (!auth.empty()) {
+        headers.emplace_back("Authorization", auth);
     }
-    http::write(socket, req);
-    beast::flat_buffer buf;
-    http::response<http::string_body> res;
-    http::read(socket, buf, res);
-    beast::error_code ec;
-    socket.shutdown(tcp::socket::shutdown_both, ec);
-    return res;
+    return owt_test::httpRequest(port, method, target, body, headers);
 }
-
-class WsClient {
-public:
-    explicit WsClient(uint16_t port)
-        : m_ws(m_ioc)
-    {
-        tcp::endpoint ep(boost::asio::ip::make_address("127.0.0.1"), port);
-        m_ws.next_layer().connect(ep);
-        m_ws.handshake("127.0.0.1:" + std::to_string(port), "/");
-        m_ws.text(true);
-    }
-
-    ~WsClient()
-    {
-        beast::error_code ec;
-        if (m_ws.is_open()) {
-            m_ws.close(websocket::close_code::normal, ec);
-        }
-    }
-
-    void send(const json& msg)
-    {
-        const std::string payload = msg.dump();
-        m_ws.write(boost::asio::buffer(payload));
-    }
-
-    json readNext(int timeoutMs = 4000)
-    {
-        if (!m_pending.empty()) {
-            json out = std::move(m_pending.front());
-            m_pending.pop_front();
-            return out;
-        }
-        beast::flat_buffer buf;
-        beast::get_lowest_layer(m_ws).expires_after(std::chrono::milliseconds{timeoutMs});
-        m_ws.read(buf);
-        return json::parse(beast::buffers_to_string(buf.data()));
-    }
-
-    json waitForReply(int reqId, int maxMsgs = 16)
-    {
-        std::deque<json> saved;
-        for (int i = 0; i < maxMsgs; ++i) {
-            json m = readNext(4000);
-            if (m.contains("id") && m["id"].is_number_integer() && m["id"].get<int>() == reqId) {
-                for (auto& s : saved) m_pending.push_back(std::move(s));
-                return m;
-            }
-            saved.push_back(std::move(m));
-        }
-        return json{{"status", "timeout"}};
-    }
-
-    json waitForEvent(const std::string& eventName, int maxMsgs = 16)
-    {
-        std::deque<json> saved;
-        for (int i = 0; i < maxMsgs; ++i) {
-            json m = readNext(4000);
-            if (m.value("event", "") == eventName) {
-                for (auto& s : saved) m_pending.push_back(std::move(s));
-                return m;
-            }
-            saved.push_back(std::move(m));
-        }
-        return json::object();
-    }
-
-private:
-    boost::asio::io_context m_ioc;
-    websocket::stream<beast::tcp_stream> m_ws;
-    std::deque<json> m_pending;
-};
 
 } // namespace
 
@@ -275,15 +185,15 @@ TEST(P1ReliabilityTest, PortalReloginAndPrometheusMetrics)
     const uint16_t portalPort = portalServer.listeningPort();
 
     const std::string auth = "Bearer " + apiKey.fullKey;
-    auto roomRes = doHttp(apiPort, http::verb::post, "/v1/rooms", R"({"name":"relogin-room"})", auth);
-    ASSERT_EQ(roomRes.result(), http::status::ok);
-    const std::string roomId = json::parse(roomRes.body()).value("_id", "");
+    auto roomRes = doHttp(apiPort, "POST", "/v1/rooms", R"({"name":"relogin-room"})", auth);
+    ASSERT_EQ(roomRes.status, 200);
+    const std::string roomId = json::parse(roomRes.body).value("_id", "");
     ASSERT_FALSE(roomId.empty());
 
-    auto tokAlice = doHttp(apiPort, http::verb::post, "/v1/rooms/" + roomId + "/tokens",
-                           R"({"user":"alice","role":"presenter"})", auth).body();
-    auto tokBob = doHttp(apiPort, http::verb::post, "/v1/rooms/" + roomId + "/tokens",
-                         R"({"user":"bob","role":"presenter"})", auth).body();
+    auto tokAlice = doHttp(apiPort, "POST", "/v1/rooms/" + roomId + "/tokens",
+                           R"({"user":"alice","role":"presenter"})", auth).body;
+    auto tokBob = doHttp(apiPort, "POST", "/v1/rooms/" + roomId + "/tokens",
+                         R"({"user":"bob","role":"presenter"})", auth).body;
 
     std::string alicePid;
     std::string ticket;
@@ -302,15 +212,15 @@ TEST(P1ReliabilityTest, PortalReloginAndPrometheusMetrics)
         ASSERT_FALSE(ticket.empty());
 
         // Check Prometheus metrics on both servers while both clients are connected.
-        auto mgmtMetrics = doHttp(apiPort, http::verb::get, "/metrics");
-        EXPECT_EQ(mgmtMetrics.result(), http::status::ok);
-        EXPECT_NE(mgmtMetrics.body().find("owt_mgmt_rooms_created_total"), std::string::npos);
-        EXPECT_NE(mgmtMetrics.body().find("owt_mgmt_tokens_issued_total"), std::string::npos);
+        auto mgmtMetrics = doHttp(apiPort, "GET", "/metrics");
+        EXPECT_EQ(mgmtMetrics.status, 200);
+        EXPECT_NE(mgmtMetrics.body.find("owt_mgmt_rooms_created_total"), std::string::npos);
+        EXPECT_NE(mgmtMetrics.body.find("owt_mgmt_tokens_issued_total"), std::string::npos);
 
-        auto portalMetrics = doHttp(portalPort, http::verb::get, "/metrics");
-        EXPECT_EQ(portalMetrics.result(), http::status::ok);
-        EXPECT_NE(portalMetrics.body().find("owt_portal_ws_connections_active"), std::string::npos);
-        EXPECT_NE(portalMetrics.body().find("owt_portal_logged_in_participants"), std::string::npos);
+        auto portalMetrics = doHttp(portalPort, "GET", "/metrics");
+        EXPECT_EQ(portalMetrics.status, 200);
+        EXPECT_NE(portalMetrics.body.find("owt_portal_ws_connections_active"), std::string::npos);
+        EXPECT_NE(portalMetrics.body.find("owt_portal_logged_in_participants"), std::string::npos);
     }
 
     // Reconnect Alice on a brand new WebSocket using reconnectionTicket.

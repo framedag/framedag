@@ -3,7 +3,6 @@ find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(nlohmann_json 3 REQUIRED)
-find_package(Boost REQUIRED COMPONENTS system)
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
 
 add_executable(test_recording_agent test_recording_agent.cpp)
@@ -34,7 +33,7 @@ target_link_libraries(test_streaming_and_whip_whep PRIVATE
   owt_video_agent_lib
   owt_base
   PkgConfig::FFMPEG
-  Boost::system
+  ixwebsocket
   GTest::gtest_main
   GTest::gtest
   Threads::Threads
@@ -79,7 +78,6 @@ add_executable(test_sip_gateway test_sip_gateway.cpp)
 target_link_libraries(test_sip_gateway PRIVATE
   owt_sip_gateway_lib
   owt_base
-  Boost::system
   GTest::gtest_main
   GTest::gtest
   Threads::Threads

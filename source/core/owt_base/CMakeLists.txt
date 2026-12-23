@@ -40,6 +40,7 @@ target_include_directories(owt_base
 target_link_libraries(owt_base
   PUBLIC
     owt_common
+    owt_asio
     owt_rtc_adapter
     PkgConfig::FFMPEG
     OpenSSL::SSL

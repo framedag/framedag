@@ -12,14 +12,11 @@
 #include <string>
 #include <vector>
 
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/beast/core.hpp>
-#include <boost/beast/http.hpp>
-
 #include "FFmpegFrameEncoder.h"
 #include "I420Buffer.h"
 #include "MediaRecorder.h"
 #include "Metrics.h"
+#include "../support/TestNet.h"
 
 extern "C" {
 #include <libavformat/avformat.h>
@@ -76,25 +73,11 @@ public:
     int frames = 0;
 };
 
-std::string httpGet(uint16_t port, const std::string& target, boost::beast::http::status& statusOut)
+std::string httpGet(uint16_t port, const std::string& target, int& statusOut)
 {
-    namespace beast = boost::beast;
-    namespace http = beast::http;
-    using tcp = boost::asio::ip::tcp;
-
-    boost::asio::io_context ioc;
-    tcp::socket socket(ioc);
-    socket.connect(tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), port));
-    http::request<http::string_body> req{http::verb::get, target, 11};
-    req.set(http::field::host, "127.0.0.1:" + std::to_string(port));
-    http::write(socket, req);
-    beast::flat_buffer buf;
-    http::response<http::string_body> res;
-    http::read(socket, buf, res);
-    statusOut = res.result();
-    beast::error_code ec;
-    socket.shutdown(tcp::socket::shutdown_both, ec);
-    return res.body();
+    auto res = owt_test::httpRequest(port, "GET", target);
+    statusOut = res.status;
+    return res.body;
 }
 
 } // namespace
@@ -113,16 +96,16 @@ TEST(P1MediaAndMetricsTest, MetricsRegistryAndHttpEndpoint)
     const uint16_t port = srv.listeningPort();
     ASSERT_GT(port, 0u);
 
-    boost::beast::http::status status;
+    int status = 0;
     const std::string metricsBody = httpGet(port, "/metrics", status);
-    EXPECT_EQ(status, boost::beast::http::status::ok);
+    EXPECT_EQ(status, 200);
     EXPECT_NE(metricsBody.find("# TYPE owt_test_requests_total counter"), std::string::npos);
     EXPECT_NE(metricsBody.find("owt_test_requests_total 3"), std::string::npos);
     EXPECT_NE(metricsBody.find("# TYPE owt_test_active_sessions gauge"), std::string::npos);
     EXPECT_NE(metricsBody.find("owt_test_active_sessions 3"), std::string::npos);
 
     const std::string healthBody = httpGet(port, "/health", status);
-    EXPECT_EQ(status, boost::beast::http::status::ok);
+    EXPECT_EQ(status, 200);
     EXPECT_NE(healthBody.find("ok"), std::string::npos);
 
     srv.stop();

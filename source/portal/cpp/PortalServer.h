@@ -14,9 +14,6 @@
 #include <unordered_map>
 #include <vector>
 
-#include <boost/asio/io_context.hpp>
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/asio/ssl/context.hpp>
 #include <grpcpp/grpcpp.h>
 
 #include <ClusterWorkerClient.h>
@@ -48,7 +45,10 @@ public:
     void stop();
 
     [[nodiscard]] uint16_t listeningPort() const noexcept { return m_listeningPort.load(std::memory_order_acquire); }
-    [[nodiscard]] bool isTlsEnabled() const noexcept { return m_sslCtx != nullptr; }
+    [[nodiscard]] bool isTlsEnabled() const noexcept
+    {
+        return m_tlsEnabled.load(std::memory_order_acquire);
+    }
 
     bool registerWithCluster(std::string& errorOut);
     void unregisterFromCluster();
@@ -62,11 +62,9 @@ private:
         int64_t expiresAtMs = 0;
     };
 
-    class HttpUpgradeSession;
-    class SslHttpUpgradeSession;
     class WsSession;
+    struct Impl;
 
-    void doAccept();
     std::string nextParticipantId();
     std::string nextSessionId(const std::string& prefix);
 
@@ -96,11 +94,9 @@ private:
     void cleanupClosedSessions();
 
     PortalConfig m_config;
-    boost::asio::io_context m_ioc;
-    std::unique_ptr<boost::asio::ssl::context> m_sslCtx;
-    std::unique_ptr<boost::asio::ip::tcp::acceptor> m_acceptor;
-    std::jthread m_ioThread;
+    std::unique_ptr<Impl> m_impl;
     std::atomic<bool> m_running{false};
+    std::atomic<bool> m_tlsEnabled{false};
     std::atomic<uint16_t> m_listeningPort{0};
     std::atomic<uint64_t> m_idCounter{1};
 

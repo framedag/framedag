@@ -2,7 +2,6 @@ find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(nlohmann_json 3 REQUIRED)
-find_package(Boost REQUIRED COMPONENTS system)
 
 pkg_check_modules(GRPC REQUIRED IMPORTED_TARGET grpc++)
 
@@ -20,13 +19,14 @@ target_include_directories(owt_portal_lib
 target_link_libraries(owt_portal_lib
   PUBLIC
     owt_common
+    owt_net
     owt_auth
     owt_protos
     owt_cluster_client
     OpenSSL::SSL
     OpenSSL::Crypto
     nlohmann_json::nlohmann_json
-    Boost::system
+    ixwebsocket
     PkgConfig::GRPC
     Threads::Threads
 )

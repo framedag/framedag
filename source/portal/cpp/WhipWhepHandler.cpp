@@ -19,7 +19,7 @@
 
 namespace owt_portal {
 
-namespace http = boost::beast::http;
+namespace http = owt_net::http;
 using json = nlohmann::json;
 
 namespace {
@@ -109,7 +109,7 @@ std::string extractBearerToken(const WhipWhepHandler::HttpRequest& req)
     if (it == req.end()) {
         return {};
     }
-    const std::string_view val(it->value().data(), it->value().size());
+    const std::string_view val(it->second);
     if (val.size() > 7 && (val.starts_with("Bearer ") || val.starts_with("bearer "))) {
         return std::string(val.substr(7));
     }
@@ -208,7 +208,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::optionsResponse(unsigned version)
     return res;
 }
 
-WhipWhepHandler::HttpResponse WhipWhepHandler::makeError(http::status status,
+WhipWhepHandler::HttpResponse WhipWhepHandler::makeError(owt_net::http::Status status,
                                                          const std::string& message,
                                                          unsigned version)
 {

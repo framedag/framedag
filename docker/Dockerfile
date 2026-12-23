@@ -24,8 +24,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libopus-dev \
     libvpx-dev \
     libyuv-dev \
-    libboost-dev \
-    libboost-system-dev \
     libspdlog-dev \
     nlohmann-json3-dev \
     libgtest-dev \
@@ -60,7 +58,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libopus0 \
     libvpx9 \
     libyuv0 \
-    libboost-system1.83.0 \
     libspdlog1.12 \
     libssl3t64 \
     libnice10 \

@@ -16,8 +16,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include <boost/asio/io_context.hpp>
-#include <boost/asio/ip/udp.hpp>
+#include <asio/io_context.hpp>
+#include <asio/ip/udp.hpp>
 #include <grpcpp/grpcpp.h>
 
 #include <internal/InternalClient.h>
@@ -118,7 +118,7 @@ private:
         std::string inboundStreamId;
         std::string fromHeader;
         std::string toHeader;
-        boost::asio::ip::udp::endpoint peerSigEp;
+        asio::ip::udp::endpoint peerSigEp;
         bool sharedClient = false;
         std::unique_ptr<SipRtpBridge> rtpBridge;
         std::unique_ptr<owt_base::InternalClient> audioClient;
@@ -135,21 +135,21 @@ private:
 
     void sipReceiveLoop();
     void handleIncomingSip(std::string_view raw,
-                           const boost::asio::ip::udp::endpoint& sender);
+                           const asio::ip::udp::endpoint& sender);
     void handleIncomingInvite(const SipMessage& msg,
-                              const boost::asio::ip::udp::endpoint& sender);
+                              const asio::ip::udp::endpoint& sender);
     void handleIncomingBye(const SipMessage& msg,
-                           const boost::asio::ip::udp::endpoint& sender);
+                           const asio::ip::udp::endpoint& sender);
     void handleIncomingResponse(const SipMessage& msg,
-                                const boost::asio::ip::udp::endpoint& sender);
-    void sendSip(const SipMessage& msg, const boost::asio::ip::udp::endpoint& dst);
+                                const asio::ip::udp::endpoint& sender);
+    void sendSip(const SipMessage& msg, const asio::ip::udp::endpoint& dst);
     void emitCallEvent(const CallEntry& call, const std::string& state);
     void teardownCallResources(const std::shared_ptr<CallEntry>& call);
     owt::sip_gateway::SipCallInfo toProto(const CallEntry& call) const;
 
     SipGatewayConfig m_config;
-    boost::asio::io_context m_ioc;
-    boost::asio::ip::udp::socket m_sipSock;
+    asio::io_context m_ioc;
+    asio::ip::udp::socket m_sipSock;
     uint16_t m_sipListeningPort = 0;
     std::unique_ptr<owt_base::InternalServer> m_internalServer;
 

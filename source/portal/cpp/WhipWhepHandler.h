@@ -11,7 +11,8 @@
 #include <string_view>
 #include <unordered_map>
 
-#include <boost/beast/http.hpp>
+#include "NetHttp.h"
+
 
 namespace owt_portal {
 
@@ -19,8 +20,8 @@ class PortalServer;
 
 class WhipWhepHandler {
 public:
-    using HttpRequest = boost::beast::http::request<boost::beast::http::string_body>;
-    using HttpResponse = boost::beast::http::response<boost::beast::http::string_body>;
+    using HttpRequest = owt_net::http::HttpRequest;
+    using HttpResponse = owt_net::http::HttpResponse;
 
     explicit WhipWhepHandler(PortalServer* server);
     ~WhipWhepHandler() = default;
@@ -49,7 +50,7 @@ private:
     HttpResponse handleDeleteResource(const HttpRequest& req, bool isWhip, const std::string& resourceId);
 
     static void applyCorsHeaders(HttpResponse& res);
-    static HttpResponse makeError(boost::beast::http::status status,
+    static HttpResponse makeError(owt_net::http::Status status,
                                   const std::string& message,
                                   unsigned version);
 

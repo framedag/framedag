@@ -4,7 +4,7 @@
 
 #include "TransportClient.h"
 
-#include <boost/asio/connect.hpp>
+#include <asio/connect.hpp>
 
 namespace owt_base {
 
@@ -31,14 +31,14 @@ void TransportClient::enableSecure()
 bool TransportClient::enableSecure(const std::string& caFile, bool verifyPeer)
 {
     try {
-        auto ctx = std::make_unique<boost::asio::ssl::context>(
-            boost::asio::ssl::context::tls_client);
+        auto ctx = std::make_unique<asio::ssl::context>(
+            asio::ssl::context::tls_client);
         if (!caFile.empty()) {
             ctx->load_verify_file(caFile);
         }
         ctx->set_verify_mode(verifyPeer
-                                 ? boost::asio::ssl::verify_peer
-                                 : boost::asio::ssl::verify_none);
+                                 ? asio::ssl::verify_peer
+                                 : asio::ssl::verify_none);
         m_sslContext = std::move(ctx);
         m_enableSecure.store(true, std::memory_order_release);
         return true;
@@ -58,7 +58,7 @@ void TransportClient::createConnection(const std::string& ip, unsigned int port)
     auto resolver = m_resolver;
     resolver->async_resolve(
         ip, portStr,
-        [this, alive, resolver](const boost::system::error_code& ec,
+        [this, alive, resolver](const std::error_code& ec,
                                 tcp::resolver::results_type results) {
             if (!alive->load(std::memory_order_acquire) || ec ||
                 m_isClosed.load(std::memory_order_acquire)) {
@@ -68,9 +68,9 @@ void TransportClient::createConnection(const std::string& ip, unsigned int port)
                 return;
             }
             auto socket = std::make_shared<tcp::socket>(m_service->service());
-            boost::asio::async_connect(
+            asio::async_connect(
                 *socket, results,
-                [this, alive, socket](const boost::system::error_code& connEc, const tcp::endpoint&) {
+                [this, alive, socket](const std::error_code& connEc, const tcp::endpoint&) {
                     if (!alive->load(std::memory_order_acquire) || connEc ||
                         m_isClosed.load(std::memory_order_acquire)) {
                         if (connEc && alive->load(std::memory_order_acquire)) {
@@ -78,15 +78,15 @@ void TransportClient::createConnection(const std::string& ip, unsigned int port)
                         }
                         return;
                     }
-                    boost::system::error_code optEc;
+                    std::error_code optEc;
                     socket->set_option(tcp::no_delay(true), optEc);
 
                     if (m_enableSecure.load(std::memory_order_acquire) && m_sslContext) {
                         auto sslSocket = std::make_shared<TransportSession::SSLSocket>(
                             std::move(*socket), *m_sslContext);
                         sslSocket->async_handshake(
-                            boost::asio::ssl::stream_base::client,
-                            [this, alive, sslSocket](const boost::system::error_code& hsEc) {
+                            asio::ssl::stream_base::client,
+                            [this, alive, sslSocket](const std::error_code& hsEc) {
                                 if (!alive->load(std::memory_order_acquire) || hsEc ||
                                     m_isClosed.load(std::memory_order_acquire)) {
                                     if (hsEc && alive->load(std::memory_order_acquire)) {

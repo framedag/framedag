@@ -1,7 +1,6 @@
 find_package(Threads REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(nlohmann_json 3 REQUIRED)
-find_package(Boost REQUIRED COMPONENTS system)
 
 add_library(owt_auth STATIC
   Crypto.cpp
@@ -20,7 +19,6 @@ target_link_libraries(owt_auth
     OpenSSL::SSL
     OpenSSL::Crypto
     nlohmann_json::nlohmann_json
-    Boost::system
-    Boost::headers
+    ixwebsocket
     Threads::Threads
 )

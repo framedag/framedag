@@ -13,8 +13,8 @@
 #include <thread>
 #include <vector>
 
-#include <boost/asio/io_context.hpp>
-#include <boost/asio/ip/udp.hpp>
+#include <asio/io_context.hpp>
+#include <asio/ip/udp.hpp>
 
 #include <MediaFramePipeline.h>
 #include <logger.h>
@@ -48,9 +48,9 @@ public:
     [[nodiscard]] uint64_t packetsOut() const noexcept { return m_packetsOut.load(std::memory_order_acquire); }
 
 private:
-    void receiveLoop(boost::asio::ip::udp::socket& sock, bool isVideo);
-    void sendRtpPacket(boost::asio::ip::udp::socket& sock,
-                       const boost::asio::ip::udp::endpoint& dst,
+    void receiveLoop(asio::ip::udp::socket& sock, bool isVideo);
+    void sendRtpPacket(asio::ip::udp::socket& sock,
+                       const asio::ip::udp::endpoint& dst,
                        uint8_t pt,
                        uint16_t& seq,
                        uint32_t ts,
@@ -59,14 +59,14 @@ private:
                        std::span<const uint8_t> payload);
 
     std::string m_localIp;
-    boost::asio::io_context m_ioc;
-    boost::asio::ip::udp::socket m_audioSock;
-    boost::asio::ip::udp::socket m_videoSock;
+    asio::io_context m_ioc;
+    asio::ip::udp::socket m_audioSock;
+    asio::ip::udp::socket m_videoSock;
     uint16_t m_localAudioPort = 0;
     uint16_t m_localVideoPort = 0;
 
-    boost::asio::ip::udp::endpoint m_remoteAudioEp;
-    boost::asio::ip::udp::endpoint m_remoteVideoEp;
+    asio::ip::udp::endpoint m_remoteAudioEp;
+    asio::ip::udp::endpoint m_remoteVideoEp;
     std::atomic<bool> m_hasRemoteAudio{false};
     std::atomic<bool> m_hasRemoteVideo{false};
 

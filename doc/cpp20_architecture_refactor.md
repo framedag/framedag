@@ -11,7 +11,7 @@
 | **运行时与语言** | 176 个 `.js` 文件（约 50,633 行）+ 14 个 `node-gyp` C++ Addon + 353 个 `.c/.cc/.cpp/.h`（约 56,960 行） | Node.js / C++ 跨边界调用开销大、部署依赖复杂（nvm / npm / node-gyp / RabbitMQ / MongoDB） |
 | **构建系统** | `scripts/build.js` + 22 个 `binding.gyp` + 遗留 `source/core/CMakeLists.txt`（CMake 2.8 / C++11） | 无法使用现代 C++20 特性与统一依赖管理 |
 | **内部通信** | 混用 RabbitMQ/AMQP 与 gRPC proto | 运维组件重、延迟较高；仓库已有 17 个 `.proto` 定义未充分利用 |
-| **日志与基础库** | `log4cxx` + 大量 `boost::thread` / `boost::scoped_ptr` / `boost::asio::io_service` | 接口过时，Boost 1.83+ 已移除旧式 API |
+| **日志与基础库** | `log4cxx` + 大量 `boost::thread` / `boost::scoped_ptr` / `boost::asio::io_service`（后续已移除 Boost，统一为 standalone Asio + Crow + IXWebSocket） | 接口过时，Boost 1.83+ 已移除旧式 API |
 
 ---
 
@@ -77,7 +77,7 @@ flowchart TB
 - **编解码与图像处理**：全面移除遗留 WebRTC M59 依赖，使用系统 **FFmpeg 6.1**（`libavcodec` / `libavutil` / `libswscale`）+ **libyuv** + **libopus** + 原生 C++20 `I420Buffer`。
 - **内部 RPC**：复用现有 `source/protos/*.proto`，使用 **gRPC C++20**（完全移除 RabbitMQ/AMQP）。
 - **外部协议**：标准 **WebSocket + HTTP REST**，兼容 OWT JSON 消息负载结构（不强求 Socket.IO 握手协议）。
-- **日志与并发**：`spdlog` 替代 `log4cxx`；`std::shared_mutex`、`std::mutex`、`std::thread`、`boost::asio::io_context`、`boost::asio::steady_timer` 替代旧式 Boost 接口。
+- **日志与并发**：`spdlog` 替代 `log4cxx`；`std::shared_mutex`、`std::mutex`、`std::thread`、standalone `asio::io_context`、`asio::steady_timer` 替代旧式 Boost 接口。
 
 ---
 
@@ -93,7 +93,7 @@ flowchart TB
 | 层级 | 编译器与标准库 | 导出/依赖控制 |
 | --- | --- | --- |
 | **`libowt_rtc_adapter.so`** | Clang + Chromium 匹配 `libc++`（`std::__Cr::`）+ `lld` | `-fvisibility=hidden -fvisibility-inlines-hidden -Wl,-Bsymbolic -Wl,--exclude-libs,ALL -Wl,--version-script=rtc_adapter.map -nostdlib++` |
-| **公共头文件 `MediaFrameDefs.h` & `RtcAdapter.h`** | 双编译器兼容（C++20） | 严格使用 POD / C 兼容结构体与虚接口，**零 STL 容器 / `std::string` / Boost / WebRTC 头文件跨边界** |
+| **公共头文件 `MediaFrameDefs.h` & `RtcAdapter.h`** | 双编译器兼容（C++20） | 严格使用 POD / C 兼容结构体与虚接口，**零 STL 容器 / `std::string` / 外部网络框架 / WebRTC 头文件跨边界** |
 | **宿主层（`owt_common` / `owt_protos` / `owt_base` / 服务 / 测试）** | GCC 13 + `libstdc++` | 仅通过 `OWT_RTC_ADAPTER_API` 调用 `rtc_adapter::*`，与 OpenSSL 3 / gRPC / FFmpeg 6 零冲突 |
 
 ---
@@ -140,10 +140,10 @@ flowchart TB
 - **Phase 4（控制面服务 — 当前已落地）**：
   - 在 `source/cluster_manager/cpp/` 实现纯 C++20 `cluster_manager`：全部 13 个 `owt.cluster_manager.ClusterManager` gRPC 接口、6 种调度策略（`least-used`/`most-used`/`last-used`/`round-robin`/`randomly-pick`/`weight-robin`）、区域/ISP/视频编解码能力匹配、任务预留与可中断心跳超时驱逐，以及独立可执行文件 `owt_cluster_manager`。
   - 在 `source/agent/conference/cpp/` 实现纯 C++20 `conference_agent`：房间/参与者/流/订阅/混流视图状态机、OAM gRPC 接口、基于 `MediaAgentBridge` 的 `ClusterManager`/`WebRtcAgent`/`AudioAgent`/`VideoAgent` 实时编排与 `onTransportProgress`/SDP/布局/VAD 通知中继，以及独立可执行文件 `owt_conference_agent`。
-  - 在 `source/management_api/cpp/` 实现纯 C++20 `management_api`：Boost.Beast HTTP/1.1 REST 服务、OpenSSL 3 HMAC-SHA256 `MAuth` 认证、SQLite 3 持久化（services/rooms/一次性签名 token）、通过 gRPC 代理至 `ConferenceAgent` 的房间实时 OAM 接口，以及独立可执行文件 `owt_management_api`。
+  - 在 `source/management_api/cpp/` 实现纯 C++20 `management_api`：Crow HTTP/1.1 REST（支持 keep-alive 与 chunked request）服务、OpenSSL 3 HMAC-SHA256 `MAuth` 认证、SQLite 3 持久化（services/rooms/一次性签名 token）、通过 gRPC 代理至 `ConferenceAgent` 的房间实时 OAM 接口，以及独立可执行文件 `owt_management_api`。
   - 通过 `tests/control/` 3 个测试套验证集群调度与心跳驱逐、五服务（ClusterManager + WebRTC + Audio + Video + Conference）全链路编排、MAuth/SQLite 与 HTTP REST → gRPC OAM 代理（全部 17/17 测试通过）。
 - **Phase 5（信令网关、打包与清理 — 当前已落地）**：
-  - 在 `source/portal/cpp/` 实现纯 C++20 `portal`：Boost.Beast RFC 6455 WebSocket + `strand` 串行发送队列、同端口 HTTP `GET /health`、通过 `ManagementApiServer` 校验一次性签名 Token（支持离线 HMAC 回退）、`ClusterManager` 调度与注册、完整 OWT JSON 信令事件（`login`/`logout`/`refreshReconnectionTicket`/`text`/`publish`/`unpublish`/`subscribe`/`unsubscribe`/`soac`/`stream-control`/`subscription-control`）及 `ConferenceAgent` 通知推送，产出独立二进制 `owt_portal`（默认 `8080`）。
+  - 在 `source/portal/cpp/` 实现纯 C++20 `portal`：Crow RFC 6455 WebSocket 服务 + IXWebSocket 客户端协议验证、同端口 HTTP `GET /health`、通过 `ManagementApiServer` 校验一次性签名 Token（支持离线 HMAC 回退）、`ClusterManager` 调度与注册、完整 OWT JSON 信令事件（`login`/`logout`/`refreshReconnectionTicket`/`text`/`publish`/`unpublish`/`subscribe`/`unsubscribe`/`soac`/`stream-control`/`subscription-control`）及 `ConferenceAgent` 通知推送，产出独立二进制 `owt_portal`（默认 `8080`）。
   - 在 `tests/portal/test_portal_e2e.cpp` 完成七服务（ClusterManager + WebRtcAgent + AudioAgent + VideoAgent + ConferenceAgent + ManagementApi + Portal）全链路端到端集成测试（HTTP MAuth 建房/签发 Token → Token 防重放 → WebSocket 登录/聊天/发布/真实 SDP Answer 中继/订阅 SFU 与 MCU 混流/流控/登出）。
   - 提供多阶段 `docker/Dockerfile`、`scripts/start_owt_cpp.sh`、`deploy/systemd/owt-server.service` 与更新后的 `README.md`。
   - 彻底清理全部遗留 Node.js（`.js`、`package.json`、`binding*.gyp`）、被剔除边缘模块（`sip`/`quic`/`recording`/`streaming`/`analytics` 等）与 M59/MSDK/VCM/Licode/补丁文件，仓库内 `.js`/`binding*.gyp`/`package.json` 数量清零。

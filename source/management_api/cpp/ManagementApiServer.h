@@ -16,10 +16,6 @@
 #include <unordered_map>
 #include <vector>
 
-#include <boost/asio/io_context.hpp>
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/asio/ssl/context.hpp>
-#include <boost/beast/http.hpp>
 #include <grpcpp/grpcpp.h>
 
 #include <JwksClient.h>
@@ -28,6 +24,7 @@
 
 #include "ManagementApiConfig.h"
 #include "ManagementStore.h"
+#include "NetHttp.h"
 #include "cluster_manager.grpc.pb.h"
 #include "conference_agent.grpc.pb.h"
 
@@ -66,8 +63,8 @@ class ManagementApiServer {
     DECLARE_LOGGER();
 
 public:
-    using HttpRequest = boost::beast::http::request<boost::beast::http::string_body>;
-    using HttpResponse = boost::beast::http::response<boost::beast::http::string_body>;
+    using HttpRequest = owt_net::http::HttpRequest;
+    using HttpResponse = owt_net::http::HttpResponse;
 
     explicit ManagementApiServer(ManagementApiConfig config);
     ~ManagementApiServer();
@@ -79,24 +76,25 @@ public:
     void stop();
 
     [[nodiscard]] uint16_t listeningPort() const noexcept { return m_listeningPort.load(std::memory_order_acquire); }
-    [[nodiscard]] bool isTlsEnabled() const noexcept { return m_sslCtx != nullptr; }
+    [[nodiscard]] bool isTlsEnabled() const noexcept
+    {
+        return m_tlsEnabled.load(std::memory_order_acquire);
+    }
     [[nodiscard]] ManagementStore* store() noexcept { return &m_store; }
     [[nodiscard]] const owt_auth::Ed25519KeyPair& signingKey() const noexcept { return m_signingKey; }
     [[nodiscard]] const std::string& internalToken() const noexcept { return m_effectiveInternalToken; }
 
 private:
-    class HttpSession;
-    class SslHttpSession;
+    struct Impl;
 
-    void doAccept();
     HttpResponse handleRequest(const HttpRequest& req);
     void applyCorsHeaders(const HttpRequest& req, HttpResponse& res) const;
     HttpResponse jsonResponse(const HttpRequest& req,
-                              boost::beast::http::status status,
+                              owt_net::http::Status status,
                               const nlohmann::json& body,
                               unsigned version);
     HttpResponse textResponse(const HttpRequest& req,
-                              boost::beast::http::status status,
+                              owt_net::http::Status status,
                               const std::string& body,
                               unsigned version,
                               const std::string& contentType = "text/plain");
@@ -137,11 +135,9 @@ private:
     std::string m_effectiveInternalToken;
     std::unique_ptr<owt_auth::JwksClient> m_oidcJwks;
 
-    boost::asio::io_context m_ioc;
-    std::unique_ptr<boost::asio::ssl::context> m_sslCtx;
-    std::unique_ptr<boost::asio::ip::tcp::acceptor> m_acceptor;
-    std::jthread m_ioThread;
+    std::unique_ptr<Impl> m_impl;
     std::atomic<bool> m_running{false};
+    std::atomic<bool> m_tlsEnabled{false};
     std::atomic<uint16_t> m_listeningPort{0};
 
     std::mutex m_grpcMutex;

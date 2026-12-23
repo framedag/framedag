@@ -9,17 +9,20 @@
 #include <charconv>
 #include <chrono>
 #include <fstream>
+#include <functional>
+#include <future>
 #include <iostream>
 #include <ranges>
 #include <iterator>
 #include <string_view>
 #include <vector>
 
-#include <boost/beast/core.hpp>
-#include <boost/beast/ssl.hpp>
+#include <asio/ssl/context.hpp>
+#include <crow.h>
 
 #include <Crypto.h>
 #include <Metrics.h>
+#include "CrowBridge.h"
 
 namespace owt_mgmt {
 
@@ -27,10 +30,7 @@ DEFINE_LOGGER(ManagementApiServer, "owt.ManagementApiServer");
 
 namespace {
 
-namespace beast = boost::beast;
-namespace http = beast::http;
-namespace ssl = boost::asio::ssl;
-using tcp = boost::asio::ip::tcp;
+namespace http = owt_net::http;
 using json = nlohmann::json;
 
 int64_t nowSec()
@@ -116,7 +116,7 @@ std::string extractBearerToken(const ManagementApiServer::HttpRequest& req)
     if (it == req.end()) {
         return {};
     }
-    const std::string_view val(it->value().data(), it->value().size());
+    const std::string_view val(it->second);
     if (val.size() > 7 && (val.starts_with("Bearer ") || val.starts_with("bearer "))) {
         return std::string(trimView(val.substr(7)));
     }
@@ -129,7 +129,7 @@ std::string extractCookie(const ManagementApiServer::HttpRequest& req, std::stri
     if (it == req.end()) {
         return {};
     }
-    const std::string_view cookieHdr(it->value().data(), it->value().size());
+    const std::string_view cookieHdr(it->second);
     const std::string needle = std::string(name) + "=";
     size_t pos = 0;
     while (pos < cookieHdr.size()) {
@@ -195,89 +195,146 @@ const std::vector<std::string>& ManagementApiServer::allAdminScopes()
     return kScopes;
 }
 
-class ManagementApiServer::HttpSession
-    : public std::enable_shared_from_this<ManagementApiServer::HttpSession> {
-public:
-    HttpSession(tcp::socket socket, ManagementApiServer* owner)
-        : m_stream(std::move(socket))
-        , m_owner(owner)
+namespace {
+
+struct ManagementHttpMiddleware {
+    using Handler = std::function<void(const crow::request&, crow::response&)>;
+    struct context {};
+
+    Handler handler;
+    Handler afterHandler;
+
+    ManagementHttpMiddleware(Handler h = {}, Handler after = {})
+        : handler(std::move(h))
+        , afterHandler(std::move(after))
     {
     }
 
-    void run() { doRead(); }
-
-private:
-    void doRead()
+    void before_handle(crow::request& req, crow::response& res, context&)
     {
-        m_req = {};
-        http::async_read(
-            m_stream, m_buffer, m_req,
-            [self = shared_from_this()](beast::error_code ec, std::size_t) {
-                if (ec) {
-                    return;
-                }
-                auto res = std::make_shared<HttpResponse>(self->m_owner->handleRequest(self->m_req));
-                res->keep_alive(false);
-                http::async_write(
-                    self->m_stream, *res,
-                    [self, res](beast::error_code, std::size_t) {
-                        beast::error_code sec;
-                        self->m_stream.socket().shutdown(tcp::socket::shutdown_send, sec);
-                    });
-            });
+        if (!handler || req.upgrade) {
+            return;
+        }
+        handler(req, res);
+        if (!res.is_completed()) {
+            res.end();
+        }
     }
 
-    beast::tcp_stream m_stream;
-    beast::flat_buffer m_buffer;
-    HttpRequest m_req;
-    ManagementApiServer* m_owner;
+    void after_handle(crow::request& req, crow::response& res, context&)
+    {
+        if (afterHandler) {
+            afterHandler(req, res);
+        }
+    }
 };
 
-class ManagementApiServer::SslHttpSession
-    : public std::enable_shared_from_this<ManagementApiServer::SslHttpSession> {
-public:
-    SslHttpSession(tcp::socket socket, ssl::context& ctx, ManagementApiServer* owner)
-        : m_stream(std::move(socket), ctx)
-        , m_owner(owner)
-    {
-    }
+} // namespace
 
-    void run()
+struct ManagementApiServer::Impl {
+    using App = crow::App<ManagementHttpMiddleware>;
+
+    Impl(ManagementApiServer* owner, const ManagementApiConfig& config)
+        : m_owner(owner)
     {
-        m_stream.async_handshake(
-            ssl::stream_base::server,
-            [self = shared_from_this()](beast::error_code ec) {
-                if (ec) {
-                    return;
-                }
-                self->doRead();
+        m_app = std::make_unique<App>(
+            ManagementHttpMiddleware{
+                [this](const crow::request& crowReq, crow::response& crowRes) {
+                    const HttpRequest req = owt_net::crow_bridge::fromCrow(crowReq);
+                    const HttpResponse res = m_owner->handleRequest(req);
+                    owt_net::crow_bridge::toCrow(res, crowRes);
+                },
+                [this](const crow::request& crowReq, crow::response& crowRes) {
+                    handleOptionsCors(crowReq, crowRes);
+                },
+            });
+
+        if (!config.tlsCertFile.empty() && !config.tlsKeyFile.empty()) {
+            asio::ssl::context ctx(asio::ssl::context::tls_server);
+            ctx.set_options(asio::ssl::context::default_workarounds |
+                            asio::ssl::context::no_sslv2 |
+                            asio::ssl::context::no_sslv3 |
+                            asio::ssl::context::single_dh_use);
+            ctx.use_certificate_chain_file(config.tlsCertFile);
+            ctx.use_private_key_file(config.tlsKeyFile, asio::ssl::context::pem);
+            m_app->ssl(std::move(ctx));
+            m_tlsEnabled = true;
+        }
+
+        auto& app = *m_app;
+        app.loglevel(crow::LogLevel::Warning)
+            .bindaddr(config.httpIp)
+            .port(config.httpPort)
+            .concurrency(1)
+            .signal_clear();
+
+        CROW_ROUTE(app, "/").methods(crow::HTTPMethod::Get, crow::HTTPMethod::Post,
+                                    crow::HTTPMethod::Put, crow::HTTPMethod::Patch,
+                                    crow::HTTPMethod::Delete)
+            ([](const crow::request&, crow::response& res) {
+                res.code = 404;
+                res.end();
+            });
+        CROW_ROUTE(app, "/<path>").methods(crow::HTTPMethod::Get, crow::HTTPMethod::Post,
+                                          crow::HTTPMethod::Put, crow::HTTPMethod::Patch,
+                                          crow::HTTPMethod::Delete)
+            ([](const crow::request&, crow::response& res, std::string) {
+                res.code = 404;
+                res.end();
             });
     }
+
+    ~Impl()
+    {
+        stop();
+    }
+
+    bool start()
+    {
+        m_started = true;
+        m_future = m_app->run_async();
+        if (m_app->wait_for_server_start(std::chrono::milliseconds(3000)) ==
+            std::cv_status::timeout) {
+            stop();
+            return false;
+        }
+        return true;
+    }
+
+    void stop()
+    {
+        if (!m_started) {
+            return;
+        }
+        m_started = false;
+        m_app->stop();
+        if (m_future.valid()) {
+            m_future.wait();
+        }
+    }
+
+    [[nodiscard]] bool tlsEnabled() const noexcept { return m_tlsEnabled; }
+    [[nodiscard]] uint16_t port() const noexcept { return m_app->port(); }
 
 private:
-    void doRead()
+    void handleOptionsCors(const crow::request& crowReq, crow::response& crowRes)
     {
-        m_req = {};
-        http::async_read(
-            m_stream, m_buffer, m_req,
-            [self = shared_from_this()](beast::error_code ec, std::size_t) {
-                if (ec) {
-                    return;
-                }
-                auto res = std::make_shared<HttpResponse>(self->m_owner->handleRequest(self->m_req));
-                res->keep_alive(false);
-                http::async_write(
-                    self->m_stream, *res,
-                    [self, res](beast::error_code, std::size_t) {
-                        self->m_stream.async_shutdown([self](beast::error_code) {});
-                    });
-            });
+        if (crowReq.method != crow::HTTPMethod::Options) {
+            return;
+        }
+        const HttpRequest req = owt_net::crow_bridge::fromCrow(crowReq);
+        HttpResponse response{http::status::no_content, req.version()};
+        m_owner->applyCorsHeaders(req, response);
+        for (const auto& [name, value] : response.headers().entries()) {
+            crowRes.add_header(name, value);
+        }
     }
 
-    beast::ssl_stream<beast::tcp_stream> m_stream;
-    beast::flat_buffer m_buffer;
-    HttpRequest m_req;
     ManagementApiServer* m_owner;
+    bool m_tlsEnabled = false;
+    std::unique_ptr<App> m_app;
+    std::future<void> m_future;
+    bool m_started = false;
 };
 
 ManagementApiServer::ManagementApiServer(ManagementApiConfig config)
@@ -356,47 +413,31 @@ bool ManagementApiServer::start()
         m_oidcJwks.reset();
     }
 
-    if (!m_config.tlsCertFile.empty() && !m_config.tlsKeyFile.empty()) {
-        try {
-            auto ctx = std::make_unique<ssl::context>(ssl::context::tls_server);
-            ctx->set_options(ssl::context::default_workarounds |
-                             ssl::context::no_sslv2 |
-                             ssl::context::no_sslv3 |
-                             ssl::context::single_dh_use);
-            ctx->use_certificate_chain_file(m_config.tlsCertFile);
-            ctx->use_private_key_file(m_config.tlsKeyFile, ssl::context::pem);
-            m_sslCtx = std::move(ctx);
-        } catch (const std::exception& ex) {
-            ELOG_ERROR("Failed to configure HTTPS TLS context: %s", ex.what());
+    try {
+        m_impl = std::make_unique<Impl>(this, m_config);
+        if (!m_impl->start()) {
+            ELOG_ERROR("Failed to start Management API server %s:%u",
+                       m_config.httpIp.c_str(), m_config.httpPort);
+            m_impl.reset();
             m_store.close();
             m_running.store(false, std::memory_order_release);
             return false;
         }
-    }
-
-    try {
-        const auto addr = boost::asio::ip::make_address(m_config.httpIp);
-        const tcp::endpoint ep(addr, m_config.httpPort);
-        m_acceptor = std::make_unique<tcp::acceptor>(m_ioc);
-        m_acceptor->open(ep.protocol());
-        m_acceptor->set_option(boost::asio::socket_base::reuse_address(true));
-        m_acceptor->bind(ep);
-        m_acceptor->listen(boost::asio::socket_base::max_listen_connections);
-        m_listeningPort.store(m_acceptor->local_endpoint().port(), std::memory_order_release);
+        m_tlsEnabled.store(m_impl->tlsEnabled(), std::memory_order_release);
+        m_listeningPort.store(m_impl->port(), std::memory_order_release);
     } catch (const std::exception& ex) {
-        ELOG_ERROR("Failed to bind Management API HTTP server %s:%u: %s",
+        ELOG_ERROR("Failed to start Management API server %s:%u: %s",
                    m_config.httpIp.c_str(), m_config.httpPort, ex.what());
-        m_acceptor.reset();
-        m_sslCtx.reset();
+        m_impl.reset();
+        m_tlsEnabled.store(false, std::memory_order_release);
+        m_listeningPort.store(0, std::memory_order_release);
         m_store.close();
         m_running.store(false, std::memory_order_release);
         return false;
     }
 
-    doAccept();
-    m_ioThread = std::jthread([this] { m_ioc.run(); });
     ELOG_INFO("ManagementApiServer listening on %s://%s:%u (kid=%s, oidc=%s, db=%s)",
-              m_sslCtx ? "https" : "http",
+              isTlsEnabled() ? "https" : "http",
               m_config.httpIp.c_str(),
               listeningPort(),
               m_signingKey.kid.c_str(),
@@ -410,43 +451,20 @@ void ManagementApiServer::stop()
     if (!m_running.exchange(false, std::memory_order_acq_rel)) {
         return;
     }
-    if (m_acceptor) {
-        boost::system::error_code ec;
-        m_acceptor->close(ec);
+    if (m_impl) {
+        m_impl->stop();
+        m_impl.reset();
     }
-    m_ioc.stop();
-    if (m_ioThread.joinable()) {
-        m_ioThread.join();
-    }
-    m_acceptor.reset();
-    m_sslCtx.reset();
+    m_tlsEnabled.store(false, std::memory_order_release);
+    m_listeningPort.store(0, std::memory_order_release);
     m_store.close();
-}
-
-void ManagementApiServer::doAccept()
-{
-    if (!m_running.load(std::memory_order_acquire) || !m_acceptor) {
-        return;
-    }
-    m_acceptor->async_accept([this](boost::system::error_code ec, tcp::socket socket) {
-        if (!ec) {
-            if (m_sslCtx) {
-                std::make_shared<SslHttpSession>(std::move(socket), *m_sslCtx, this)->run();
-            } else {
-                std::make_shared<HttpSession>(std::move(socket), this)->run();
-            }
-        }
-        if (m_running.load(std::memory_order_acquire)) {
-            doAccept();
-        }
-    });
 }
 
 void ManagementApiServer::applyCorsHeaders(const HttpRequest& req, HttpResponse& res) const
 {
     auto originIt = req.find(http::field::origin);
     if (m_config.corsAllowedOrigin == "*" && originIt != req.end()) {
-        res.set(http::field::access_control_allow_origin, originIt->value());
+        res.set(http::field::access_control_allow_origin, originIt->second);
         res.set(http::field::vary, "Origin");
         res.set(http::field::access_control_allow_credentials, "true");
     } else if (m_config.corsAllowedOrigin != "*") {
@@ -461,7 +479,7 @@ void ManagementApiServer::applyCorsHeaders(const HttpRequest& req, HttpResponse&
 }
 
 ManagementApiServer::HttpResponse ManagementApiServer::jsonResponse(
-    const HttpRequest& req, http::status status, const json& body, unsigned version)
+    const HttpRequest& req, owt_net::http::Status status, const json& body, unsigned version)
 {
     HttpResponse res{status, version};
     res.set(http::field::content_type, "application/json");
@@ -473,7 +491,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::jsonResponse(
 
 ManagementApiServer::HttpResponse ManagementApiServer::textResponse(
     const HttpRequest& req,
-    http::status status,
+    owt_net::http::Status status,
     const std::string& body,
     unsigned version,
     const std::string& contentType)
@@ -515,7 +533,7 @@ void ManagementApiServer::setRefreshCookie(HttpResponse& res,
     std::string cookie = "owt_refresh=" + rawToken +
                          "; HttpOnly; SameSite=Lax; Path=/v1/auth; Max-Age=" +
                          std::to_string(maxAgeSec);
-    if (m_sslCtx != nullptr) {
+    if (isTlsEnabled()) {
         cookie += "; Secure";
     }
     res.set(http::field::set_cookie, cookie);
