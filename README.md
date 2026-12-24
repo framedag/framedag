@@ -15,13 +15,13 @@ FrameDAG 是一个纯 **C++20** 重构的实时音视频与 WebRTC 媒体服务�
 | 服务 | 默认端口 | 协议 | 目录 |
 | --- | --- | --- | --- |
 | `framedag_cluster_manager` | `10080` | gRPC | `source/cluster_manager/cpp/` |
-| `framedag_webrtc_agent` | `50051` | gRPC + Trickle ICE / TURN / DTLS-SRTP | `source/agent/webrtc/cpp/` |
-| `framedag_audio_agent` | `50052` | gRPC + Internal TCP(S) | `source/agent/audio/cpp/` |
-| `framedag_video_agent` | `50053` | gRPC + Internal TCP(S) | `source/agent/video/cpp/` |
-| `framedag_media_hub` | `50054` | gRPC + Cascade Internal TCP(S) | `source/agent/media_hub/cpp/` |
-| `framedag_recording_agent` | `50055` | gRPC + Internal TCP(S) → MKV/MP4/WebM | `source/agent/recording/cpp/` |
-| `framedag_streaming_agent` | `50056` | gRPC + FFmpeg 6 RTMP/HLS/FLV/RTSP | `source/agent/streaming/cpp/` |
-| `framedag_sip_gateway` | `50058` / UDP `5060` | gRPC + RFC 3261 SIP/RTP | `source/agent/sip/cpp/` |
+| `framedag_webrtc_agent` | `50051` | gRPC + Trickle ICE / TURN / DTLS-SRTP | `source/agent/webrtc/` |
+| `framedag_audio_agent` | `50052` | gRPC + Internal TCP(S) | `source/agent/audio/` |
+| `framedag_video_agent` | `50053` | gRPC + Internal TCP(S) | `source/agent/video/` |
+| `framedag_media_hub` | `50054` | gRPC + Cascade Internal TCP(S) | `source/agent/media_hub/` |
+| `framedag_recording_agent` | `50055` | gRPC + Internal TCP(S) → MKV/MP4/WebM | `source/agent/recording/` |
+| `framedag_streaming_agent` | `50056` | gRPC + FFmpeg 6 RTMP/HLS/FLV/RTSP | `source/agent/streaming/` |
+| `framedag_sip_gateway` | `50058` / UDP `5060` | gRPC + RFC 3261 SIP/RTP | `source/agent/sip/` |
 | `framedag_management_api` | `3000` | HTTP(S)/1.1 REST (JWT/OIDC + SQLite 3 + CORS + Demo) | `source/management_api/cpp/` |
 | `framedag_portal` | `8080` | RFC 6455 WS/WSS + HTTP(S) WHIP/WHEP | `source/portal/cpp/` |
 
@@ -44,10 +44,10 @@ FrameDAG 是一个纯 **C++20** 重构的实时音视频与 WebRTC 媒体服务�
 
 ## 扩展模块（轻量化重建与解耦微服务）
 
-- **`recording`（[`framedag_recording_agent`](source/agent/recording/cpp/)）**：基于 `InternalClient` + `MediaRecorder` 的服务端无转码录制服务，支持单流或 MCU 合流封装为 MKV/MP4/WebM，支持 `MediaHub::AddServerSideMediaSubscription("recording")` 与 REST `/v1/sessions/:session/recordings`。
-- **`streaming` + WHIP/WHEP（[`framedag_streaming_agent`](source/agent/streaming/cpp/) + [`WhipWhepHandler`](source/portal/cpp/WhipWhepHandler.h)）**：基于 FFmpeg 6 `libavformat` 支持 RTMP/FLV、HLS、MPEG-TS、MKV、fMP4 推流以及 RTSP/RTMP/本地文件拉流（自动 `h264_mp4toannexb` / `hevc_mp4toannexb`）；Portal 原生提供 HTTP(S) `POST/PATCH/DELETE/OPTIONS /whip` 与 `/whep` 端点。
-- **`cascading`（[`CascadeBridge`](source/agent/media_hub/cpp/CascadeBridge.h)）**：在 `media_hub` 中提供跨集群 `InternalServer`/`InternalClient`（支持 TLS）流级联中继与 `GetMediaStreamInternalAddress`/`StartCascade`/`StopCascade`/`GetCascades` RPC 及 REST `/v1/sessions/:session/cascades`。
-- **`sip`（解耦外部网关 [`framedag_sip_gateway`](source/agent/sip/cpp/)）**：纯 C++20 轻量化 RFC 3261 UDP SIP + RFC 3550/6184 RTP 网关（零 `libre` 依赖），支持 `REGISTER`/`OPTIONS`/`INVITE`/`ACK`/`BYE`、呼入/呼出双向媒体桥接与 `InternalServer` 接入。
+- **`recording`（[`framedag_recording_agent`](source/agent/recording/)）**：基于 `InternalClient` + `MediaRecorder` 的服务端无转码录制服务，支持单流或 MCU 合流封装为 MKV/MP4/WebM，支持 `MediaHub::AddServerSideMediaSubscription("recording")` 与 REST `/v1/sessions/:session/recordings`。
+- **`streaming` + WHIP/WHEP（[`framedag_streaming_agent`](source/agent/streaming/) + [`WhipWhepHandler`](source/portal/cpp/WhipWhepHandler.h)）**：基于 FFmpeg 6 `libavformat` 支持 RTMP/FLV、HLS、MPEG-TS、MKV、fMP4 推流以及 RTSP/RTMP/本地文件拉流（自动 `h264_mp4toannexb` / `hevc_mp4toannexb`）；Portal 原生提供 HTTP(S) `POST/PATCH/DELETE/OPTIONS /whip` 与 `/whep` 端点。
+- **`cascading`（[`CascadeBridge`](source/agent/media_hub/CascadeBridge.h)）**：在 `media_hub` 中提供跨集群 `InternalServer`/`InternalClient`（支持 TLS）流级联中继与 `GetMediaStreamInternalAddress`/`StartCascade`/`StopCascade`/`GetCascades` RPC 及 REST `/v1/sessions/:session/cascades`。
+- **`sip`（解耦外部网关 [`framedag_sip_gateway`](source/agent/sip/)）**：纯 C++20 轻量化 RFC 3261 UDP SIP + RFC 3550/6184 RTP 网关（零 `libre` 依赖），支持 `REGISTER`/`OPTIONS`/`INVITE`/`ACK`/`BYE`、呼入/呼出双向媒体桥接与 `InternalServer` 接入。
 
 ## 构建与测试（Ubuntu 24.04）
 

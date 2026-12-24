@@ -130,16 +130,16 @@ flowchart TB
   - 通过 GoogleTest 验证流水线、FFmpeg 6 编解码闭环、跨 ABI 边界的 WebRTC M161 真实 RTP 收发帧重组与 Protobuf/gRPC。
 - **Phase 2（WebRTC 接入层 — 当前已落地）**：
   - 现代化 `source/core/framedag_base/internal/`（`TransportBase`, `TransportServer`, `TransportClient`, `InternalServer`, `InternalClient`）至纯 C++20 `io_context`/TLS/TCP。
-  - 在 `source/agent/webrtc/cpp/` 实现去 Licode/Node.js 的纯 C++20 栈：`DtlsSrtpTransport`（OpenSSL 3 DTLS 1.2 + ECDSA P-256 指纹校验 + `libsrtp2`）、`IceTransport`（`libnice` + 共享 GLib `GMainLoop`）、`SdpEngine`（Unified Plan 解析/协商/序列化）、`WebRtcTransport`（动态 PT 映射 + WebRTC M161 `rtc_adapter` 媒体桥接）。
+  - 在 `source/agent/webrtc/` 实现去 Licode/Node.js 的纯 C++20 栈：`DtlsSrtpTransport`（OpenSSL 3 DTLS 1.2 + ECDSA P-256 指纹校验 + `libsrtp2`）、`IceTransport`（`libnice` + 共享 GLib `GMainLoop`）、`SdpEngine`（Unified Plan 解析/协商/序列化）、`WebRtcTransport`（动态 PT 映射 + WebRTC M161 `rtc_adapter` 媒体桥接）。
   - 实现 `WebRtcAgentService`（全部 12 个 `framedag.webrtc_agent.WebRTCAgent` gRPC 接口与流式通知）、`WebRtcAgentConfig`（`toml++`）与独立可执行文件 `framedag_webrtc_agent`。
   - 通过 `tests/webrtc/` 5 个测试套验证 SDP、DTLS-SRTP、Internal TCP、真实 UDP/ICE/DTLS/SRTP/VP8/Opus 端到端回环与 gRPC 全生命周期。
 - **Phase 3（MCU 媒体处理 — 当前已落地）**：
-  - 在 `source/agent/audio/cpp/` 实现纯 C++20 `audio_agent`：`AudioCodec`（`libopus` + G.711 PCMU/PCMA + PCM + FFmpeg 6 `AVChannelLayout`/`swr_alloc_set_opts2` 回退）、`AudioMixerEngine`（20ms 混音线程、基于 `ownerId` 的回声消除 mix-minus、VAD 能量检测）、`AudioAgentConfig`（`toml++`）、`AudioAgentService`（全部 17 个 `framedag.audio_agent.AudioAgent` gRPC 接口与 `onAudioActiveness` 流式通知）及独立可执行文件 `framedag_audio_agent`。
-  - 在 `source/agent/video/cpp/` 实现纯 C++20 `video_agent`：`VideoLayoutEngine`（动态网格、模板、区域切换与 `setPrimary`）、`SoftVideoCompositor`（纯 C++20 + `I420Buffer` + `libyuv::I420Scale`，零 WebRTC/Boost 依赖，支持 Crop/Letterbox 与偶数对齐）、`VideoMixerEngine`（FFmpeg 6 解码/合屏/编码、`OutputFeedbackProxy` 关键帧与码率反馈透传）、`VideoAgentConfig`、`VideoAgentService`（全部 20 个 `framedag.video_agent.VideoAgent` gRPC 接口与 `onVideoLayoutChange` 流式通知）及独立可执行文件 `framedag_video_agent`。
+  - 在 `source/agent/audio/` 实现纯 C++20 `audio_agent`：`AudioCodec`（`libopus` + G.711 PCMU/PCMA + PCM + FFmpeg 6 `AVChannelLayout`/`swr_alloc_set_opts2` 回退）、`AudioMixerEngine`（20ms 混音线程、基于 `ownerId` 的回声消除 mix-minus、VAD 能量检测）、`AudioAgentConfig`（`toml++`）、`AudioAgentService`（全部 17 个 `framedag.audio_agent.AudioAgent` gRPC 接口与 `onAudioActiveness` 流式通知）及独立可执行文件 `framedag_audio_agent`。
+  - 在 `source/agent/video/` 实现纯 C++20 `video_agent`：`VideoLayoutEngine`（动态网格、模板、区域切换与 `setPrimary`）、`SoftVideoCompositor`（纯 C++20 + `I420Buffer` + `libyuv::I420Scale`，零 WebRTC/Boost 依赖，支持 Crop/Letterbox 与偶数对齐）、`VideoMixerEngine`（FFmpeg 6 解码/合屏/编码、`OutputFeedbackProxy` 关键帧与码率反馈透传）、`VideoAgentConfig`、`VideoAgentService`（全部 20 个 `framedag.video_agent.VideoAgent` gRPC 接口与 `onVideoLayoutChange` 流式通知）及独立可执行文件 `framedag_video_agent`。
   - 通过 `tests/mcu/` 5 个测试套验证 Opus/G.711 编解码、mix-minus 与 VAD、视频合屏色块与 VP8 闭环、Audio/Video gRPC 生命周期及三代理（Audio + Video + WebRTC）跨进程内部 TCP 媒体转发（全部 14/14 测试通过）。
 - **Phase 4（控制面服务 — 当前已落地）**：
   - 在 `source/cluster_manager/cpp/` 实现纯 C++20 `cluster_manager`：全部 13 个 `framedag.cluster_manager.ClusterManager` gRPC 接口、6 种调度策略（`least-used`/`most-used`/`last-used`/`round-robin`/`randomly-pick`/`weight-robin`）、区域/ISP/视频编解码能力匹配、任务预留与可中断心跳超时驱逐，以及独立可执行文件 `framedag_cluster_manager`。
-  - 在 `source/agent/media_hub/cpp/` 实现纯 C++20 `media_hub`：会话/端点/媒体流/媒体订阅/混流视图状态机、OAM gRPC 接口、基于 `MediaAgentBridge` 的 `ClusterManager`/`WebRtcAgent`/`AudioAgent`/`VideoAgent` 实时编排与 `onTransportProgress`/SDP/布局/VAD 通知中继，以及独立可执行文件 `framedag_media_hub`。
+  - 在 `source/agent/media_hub/` 实现纯 C++20 `media_hub`：会话/端点/媒体流/媒体订阅/混流视图状态机、OAM gRPC 接口、基于 `MediaAgentBridge` 的 `ClusterManager`/`WebRtcAgent`/`AudioAgent`/`VideoAgent` 实时编排与 `onTransportProgress`/SDP/布局/VAD 通知中继，以及独立可执行文件 `framedag_media_hub`。
   - 在 `source/management_api/cpp/` 实现纯 C++20 `management_api`：Crow HTTP/1.1 REST（支持 keep-alive 与 chunked request）服务、OpenSSL 3 HMAC-SHA256 `MAuth` 认证、SQLite 3 持久化（services/sessions/一次性签名 token）、通过 gRPC 代理至 `MediaHub` 的会话实时 OAM 接口，以及独立可执行文件 `framedag_management_api`。
   - 通过 `tests/control/` 3 个测试套验证集群调度与心跳驱逐、五服务（ClusterManager + WebRTC + Audio + Video + MediaHub）全链路编排、MAuth/SQLite 与 HTTP REST → gRPC OAM 代理（全部 17/17 测试通过）。
 - **Phase 5（信令网关、打包与清理 — 当前已落地）**：
@@ -153,7 +153,7 @@ flowchart TB
 
 ## 6. P0 生产加固（当前已落地）
 
-- **真实 Trickle ICE 与 TURN 中继（`source/agent/webrtc/cpp/`）**：
+- **真实 Trickle ICE 与 TURN 中继（`source/agent/webrtc/`）**：
   - `IceTransport` 接入 `libnice` `new-candidate-full` 信号实现候选即时 trickle，并通过 `m_emittedCandidates` 去重；支持空候选/`end-of-candidates` 调用 `nice_agent_peer_candidate_gathering_done`。
   - 支持 `nice_agent_set_relay_info`（`udp`/`tcp`/`tls`），并在 `WebRtcAgentConfig`（TOML）、`framedag_webrtc_agent` CLI（`--stun-*`/`--turn-*`）、`WebRtcAgentService` 与 `WebRtcTransport` 全链路透传。
 - **浏览器互通、Simulcast、RTCP 反馈与 H.265/AV1**：
@@ -193,16 +193,16 @@ flowchart TB
 
 ## 8. 扩展模块轻量化重建与解耦微服务（当前已落地）
 
-- **服务端录制 `recording`（`source/agent/recording/cpp/`，`framedag_recording_agent`，默认端口 `50055`）**：
+- **服务端录制 `recording`（`source/agent/recording/`，`framedag_recording_agent`，默认端口 `50055`）**：
   - 定义 `source/protos/recording_agent.proto`，基于 `InternalClient`（支持 TLS 与音视频同源去重）+ `MediaRecorder`（MKV/MP4/WebM 无转码封装）。
   - 支持 `StartRecording`/`StopRecording`/`GetRecording`/`ListRecordings` RPC 及 Prometheus 指标 `framedag_recording_sessions_total`/`framedag_recording_sessions_active`。
-- **推拉流 `streaming` + WHIP/WHEP（`source/agent/streaming/cpp/`，`framedag_streaming_agent`，默认端口 `50056`）**：
+- **推拉流 `streaming` + WHIP/WHEP（`source/agent/streaming/`，`framedag_streaming_agent`，默认端口 `50056`）**：
   - 定义 `source/protos/streaming_agent.proto`；`StreamingMuxer` 支持 RTMP/FLV、HLS、MPEG-TS、MKV、fMP4 推流；`StreamingDemuxer` 支持 RTSP/RTMP/本地文件拉流（自动 `h264_mp4toannexb`/`hevc_mp4toannexb` 与本地文件 20ms 发包节流）。
   - `PortalServer` 新增 [`WhipWhepHandler`](source/portal/cpp/WhipWhepHandler.h)，在 HTTP/HTTPS 同端口提供 `POST/PATCH/DELETE/OPTIONS /whip` 与 `/whep` 端点（异步线程执行 gRPC 与 Answer SDP 等待，不阻塞 `io_context`）。
-- **跨集群级联 `cascading`（`source/agent/media_hub/cpp/CascadeBridge.{h,cpp}`）**：
+- **跨集群级联 `cascading`（`source/agent/media_hub/CascadeBridge.{h,cpp}`）**：
   - `media_hub.proto` 新增 `GetMediaStreamInternalAddress`/`StartCascade`/`StopCascade`/`GetCascades` RPC。
   - `CascadeBridge` 延迟启动 `InternalServer`（支持 TLS），通过 `CascadeRelay`（`FrameDestination` + `FrameSource`）双向转发媒体帧与关键帧反馈。
-- **解耦 SIP 网关 `sip`（`source/agent/sip/cpp/`，`framedag_sip_gateway`，默认 gRPC `50058` / SIP UDP `5060`）**：
+- **解耦 SIP 网关 `sip`（`source/agent/sip/`，`framedag_sip_gateway`，默认 gRPC `50058` / SIP UDP `5060`）**：
   - 定义 `source/protos/sip_gateway.proto`；零 `libre` 依赖纯 C++20 实现 RFC 3261 `SipMessage`（含 MD5 Digest 认证与 SDP 构建/解析）与 `SipRtpBridge`（RFC 3550 + RFC 6184 FU-A 分片重组，`::poll` 50ms 退出防阻塞）。
   - 支持 `REGISTER`/`OPTIONS`/`INVITE`/`ACK`/`BYE`、呼入/呼出双向 RTP 桥接及 `InternalServer` 入站接入。
 - **控制面打通、运维脚本与验证**：
