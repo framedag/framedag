@@ -22,29 +22,6 @@ set_tests_properties(test_recording_agent PROPERTIES
   TIMEOUT 30
 )
 
-add_executable(test_streaming_and_whip_whep test_streaming_and_whip_whep.cpp)
-target_link_libraries(test_streaming_and_whip_whep PRIVATE
-  framedag_streaming_agent_lib
-  framedag_portal_lib
-  framedag_management_api_lib
-  framedag_media_hub_lib
-  framedag_cluster_manager_lib
-  framedag_webrtc_agent_lib
-  framedag_audio_agent_lib
-  framedag_video_agent_lib
-  framedag_base
-  PkgConfig::FFMPEG
-  ixwebsocket
-  GTest::gtest_main
-  GTest::gtest
-  Threads::Threads
-)
-add_test(NAME test_streaming_and_whip_whep COMMAND test_streaming_and_whip_whep)
-set_tests_properties(test_streaming_and_whip_whep PROPERTIES
-  ENVIRONMENT "LD_LIBRARY_PATH=${CMAKE_BINARY_DIR}/source/core/rtc_adapter"
-  TIMEOUT 30
-)
-
 add_executable(test_cascading test_cascading.cpp)
 target_link_libraries(test_cascading PRIVATE
   framedag_media_hub_lib

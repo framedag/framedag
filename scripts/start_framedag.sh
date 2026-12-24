@@ -26,8 +26,8 @@ REC_DIR="${FRAMEDAG_RECORDING_DIR:-${PID_DIR}/recordings}"
 TLS_CERT="${FRAMEDAG_TLS_CERT:-}"
 TLS_KEY="${FRAMEDAG_TLS_KEY:-}"
 DEMO_DIR="${FRAMEDAG_DEMO_DIR:-}"
-if [[ -z "${DEMO_DIR}" && -d "${ROOT_DIR}/demo" ]]; then
-  DEMO_DIR="${ROOT_DIR}/demo"
+if [[ -z "${DEMO_DIR}" && -d "${ROOT_DIR}/edge/demo" ]]; then
+  DEMO_DIR="${ROOT_DIR}/edge/demo"
 fi
 
 STUN_SERVER="${FRAMEDAG_STUN_SERVER:-}"
@@ -59,8 +59,8 @@ else
   BIN_STREAM="${BUILD_DIR}/source/agent/streaming/framedag_streaming_agent"
   BIN_SIP="${BUILD_DIR}/source/agent/sip/framedag_sip_gateway"
   BIN_MEDIA_HUB="${BUILD_DIR}/source/agent/media_hub/framedag_media_hub"
-  BIN_MGMT="${BUILD_DIR}/source/management_api/cpp/framedag_management_api"
-  BIN_PORTAL="${BUILD_DIR}/source/portal/cpp/framedag_portal"
+  BIN_MGMT="${BUILD_DIR}/edge/management_api/framedag_management_api"
+  BIN_PORTAL="${BUILD_DIR}/edge/portal/framedag_portal"
   export LD_LIBRARY_PATH="${BUILD_DIR}/source/core/rtc_adapter${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 fi
 

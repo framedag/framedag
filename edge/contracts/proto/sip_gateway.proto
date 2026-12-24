@@ -1,0 +1,77 @@
+syntax = "proto3";
+
+import "access_agent.proto";
+
+package framedag.sip_gateway;
+
+message InternalSource {
+  string id = 1;
+  string ip = 2;
+  int32 port = 3;
+  bool useTls = 4;
+  string tlsCaFile = 5;
+}
+
+message SipRegisterRequest {
+  string id = 1;
+  string sipServer = 2;
+  int32 sipPort = 3;
+  string username = 4;
+  string password = 5;
+  string displayName = 6;
+  string sessionId = 7;
+}
+
+message SipAccountStatus {
+  string id = 1;
+  string sipUri = 2;
+  string status = 3;
+  string sessionId = 4;
+}
+
+message SipMakeCallRequest {
+  string callId = 1;
+  string sessionId = 2;
+  string peerUri = 3;
+  bool audioIn = 4;
+  bool videoIn = 5;
+  optional InternalSource audioSource = 6;
+  optional InternalSource videoSource = 7;
+}
+
+message SipCallInfo {
+  string callId = 1;
+  string sessionId = 2;
+  string peerUri = 3;
+  string direction = 4;
+  string status = 5;
+  string inboundStreamId = 6;
+  string internalIp = 7;
+  int32 internalPort = 8;
+  uint64 rtpPacketsIn = 9;
+  uint64 rtpPacketsOut = 10;
+}
+
+message SipCallList {
+  repeated SipCallInfo calls = 1;
+}
+
+message SipCallEvent {
+  string callId = 1;
+  string sessionId = 2;
+  string peerUri = 3;
+  string state = 4;
+  string inboundStreamId = 5;
+  string internalIp = 6;
+  int32 internalPort = 7;
+}
+
+service SipGateway {
+  rpc RegisterAccount(SipRegisterRequest) returns (SipAccountStatus) {}
+  rpc UnregisterAccount(framedag.IdRequest) returns (framedag.SimpleReply) {}
+  rpc MakeCall(SipMakeCallRequest) returns (SipCallInfo) {}
+  rpc EndCall(framedag.IdRequest) returns (framedag.SimpleReply) {}
+  rpc ListCalls(framedag.Empty) returns (SipCallList) {}
+  rpc GetInternalAddress(framedag.Empty) returns (framedag.AddressReply) {}
+  rpc ListenToCallEvents(framedag.IdRequest) returns (stream SipCallEvent) {}
+}

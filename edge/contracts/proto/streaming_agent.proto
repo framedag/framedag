@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+import "access_agent.proto";
+
+package framedag.streaming_agent;
+
+message InternalSource {
+  string id = 1;
+  string ip = 2;
+  int32 port = 3;
+  bool useTls = 4;
+  string tlsCaFile = 5;
+}
+
+message StreamingOutRequest {
+  string id = 1;
+  string url = 2;
+  string format = 3;
+  optional int32 hlsTime = 4;
+  optional int32 hlsListSize = 5;
+  optional InternalSource audioSource = 6;
+  optional InternalSource videoSource = 7;
+}
+
+message StreamingInAgentRequest {
+  string id = 1;
+  string url = 2;
+  string transportProtocol = 3;
+  bool enableAudio = 4;
+  bool enableVideo = 5;
+}
+
+message StreamingSessionInfo {
+  string id = 1;
+  string direction = 2;
+  string status = 3;
+  string url = 4;
+  string format = 5;
+  string internalIp = 6;
+  int32 internalPort = 7;
+  bool hasAudio = 8;
+  bool hasVideo = 9;
+  string audioCodec = 10;
+  string videoCodec = 11;
+  int32 width = 12;
+  int32 height = 13;
+  uint64 packetsProcessed = 14;
+}
+
+message StreamingSessionList {
+  repeated StreamingSessionInfo sessions = 1;
+}
+
+service StreamingAgent {
+  rpc StartStreamingOut(StreamingOutRequest) returns (StreamingSessionInfo) {}
+  rpc StopStreamingOut(framedag.IdRequest) returns (framedag.SimpleReply) {}
+  rpc StartStreamingIn(StreamingInAgentRequest) returns (StreamingSessionInfo) {}
+  rpc StopStreamingIn(framedag.IdRequest) returns (framedag.SimpleReply) {}
+  rpc GetInternalAddress(framedag.Empty) returns (framedag.AddressReply) {}
+  rpc ListSessions(framedag.Empty) returns (StreamingSessionList) {}
+}

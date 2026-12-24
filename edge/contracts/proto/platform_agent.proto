@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+import "access_agent.proto";
+
+package framedag.platform_agent;
+
+// Internal media endpoint used by MediaHub to hand off a media stream
+// to the platform agent (same shape as the internal source structs used by other agents).
+message InternalSource {
+  string id = 1;
+  string ip = 2;
+  int32 port = 3;
+  bool useTls = 4;
+  string tlsCaFile = 5;
+}
+
+message StartMediaSessionRequest {
+  string id = 1;                  // MediaHub mediaSubscription id
+  string platform_stream_id = 2;  // Platform MediaStreamHub stream id
+  string session_id = 3;
+  string from_media_stream_id = 4;      // Resolved framedag media stream id
+  optional InternalSource audioSource = 5;
+  optional InternalSource videoSource = 6;
+  bool enableAudio = 7;
+  bool enableVideo = 8;
+  uint64 generation = 9;
+  string optionsJson = 10;
+}
+
+message MediaSessionInfo {
+  string id = 1;
+  string platform_stream_id = 2;
+  string session_id = 3;
+  string from_media_stream_id = 4;
+  string status = 5; // connecting | online | stopped | error
+  bool hasAudio = 6;
+  bool hasVideo = 7;
+  uint64 videoFrames = 8;
+  uint64 audioFrames = 9;
+  string lastError = 10;
+  string workerId = 11;
+  int64 timestampMs = 12;
+}
+
+message MediaSessionList {
+  repeated MediaSessionInfo sessions = 1;
+}
+
+service PlatformAgent {
+  rpc StartMediaSession(StartMediaSessionRequest) returns (MediaSessionInfo) {}
+  rpc StopMediaSession(framedag.IdRequest) returns (framedag.SimpleReply) {}
+  rpc GetMediaSession(framedag.IdRequest) returns (MediaSessionInfo) {}
+  rpc ListMediaSessions(framedag.Empty) returns (MediaSessionList) {}
+}

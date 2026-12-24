@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+import "access_agent.proto";
+
+package framedag.recording_agent;
+
+message InternalSource {
+  string id = 1;
+  string ip = 2;
+  int32 port = 3;
+  bool useTls = 4;
+  string tlsCaFile = 5;
+}
+
+message StartRecordingRequest {
+  string id = 1;
+  string container = 2;
+  string outputPath = 3;
+  optional InternalSource audioSource = 4;
+  optional InternalSource videoSource = 5;
+  // Segment duration for HLS recordings in seconds (default 4).
+  int32 segmentDurationSec = 6;
+}
+
+message RecordingInfo {
+  string id = 1;
+  string status = 2;
+  string container = 3;
+  string outputPath = 4;
+  uint64 videoFrames = 5;
+  uint64 audioFrames = 6;
+  string metadataPath = 7;
+}
+
+message RecordingList {
+  repeated RecordingInfo recordings = 1;
+}
+
+service RecordingAgent {
+  rpc StartRecording(StartRecordingRequest) returns (RecordingInfo) {}
+  rpc StopRecording(framedag.IdRequest) returns (RecordingInfo) {}
+  rpc GetRecording(framedag.IdRequest) returns (RecordingInfo) {}
+  rpc ListRecordings(framedag.Empty) returns (RecordingList) {}
+}
