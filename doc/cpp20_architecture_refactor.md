@@ -140,10 +140,10 @@ flowchart TB
 - **Phase 4（控制面服务 — 当前已落地）**：
   - 在 `source/cluster_manager/cpp/` 实现纯 C++20 `cluster_manager`：全部 13 个 `framedag.cluster_manager.ClusterManager` gRPC 接口、6 种调度策略（`least-used`/`most-used`/`last-used`/`round-robin`/`randomly-pick`/`weight-robin`）、区域/ISP/视频编解码能力匹配、任务预留与可中断心跳超时驱逐，以及独立可执行文件 `framedag_cluster_manager`。
   - 在 `source/agent/media_hub/` 实现纯 C++20 `media_hub`：会话/端点/媒体流/媒体订阅/混流视图状态机、OAM gRPC 接口、基于 `MediaAgentBridge` 的 `ClusterManager`/`WebRtcAgent`/`AudioAgent`/`VideoAgent` 实时编排与 `onTransportProgress`/SDP/布局/VAD 通知中继，以及独立可执行文件 `framedag_media_hub`。
-  - 在 `source/management_api/cpp/` 实现纯 C++20 `management_api`：Crow HTTP/1.1 REST（支持 keep-alive 与 chunked request）服务、OpenSSL 3 HMAC-SHA256 `MAuth` 认证、SQLite 3 持久化（services/sessions/一次性签名 token）、通过 gRPC 代理至 `MediaHub` 的会话实时 OAM 接口，以及独立可执行文件 `framedag_management_api`。
+  - 在 `framedag-edge/management_api/` 实现纯 C++20 `management_api`：Crow HTTP/1.1 REST（支持 keep-alive 与 chunked request）服务、OpenSSL 3 HMAC-SHA256 `MAuth` 认证、SQLite 3 持久化（services/sessions/一次性签名 token）、通过 gRPC 代理至 `MediaHub` 的会话实时 OAM 接口，以及独立可执行文件 `framedag_management_api`。
   - 通过 `tests/control/` 3 个测试套验证集群调度与心跳驱逐、五服务（ClusterManager + WebRTC + Audio + Video + MediaHub）全链路编排、MAuth/SQLite 与 HTTP REST → gRPC OAM 代理（全部 17/17 测试通过）。
 - **Phase 5（信令网关、打包与清理 — 当前已落地）**：
-  - 在 `source/portal/cpp/` 实现纯 C++20 `portal`：Crow RFC 6455 WebSocket 服务 + IXWebSocket 客户端协议验证、同端口 HTTP `GET /health`、通过 `ManagementApiServer` 校验一次性签名 Token（支持离线 HMAC 回退）、`ClusterManager` 调度与注册、完整 FrameDAG JSON 信令事件（`login`/`logout`/`refreshReconnectionTicket`/`text`/`publish`/`unpublish`/`subscribe`/`unsubscribe`/`soac`/`media-stream-control`/`media-subscription-control`）及 `MediaHub` 通知推送，产出独立二进制 `framedag_portal`（默认 `8080`）。
+  - 在 `framedag-edge/portal/` 实现纯 C++20 `portal`：Crow RFC 6455 WebSocket 服务 + IXWebSocket 客户端协议验证、同端口 HTTP `GET /health`、通过 `ManagementApiServer` 校验一次性签名 Token（支持离线 HMAC 回退）、`ClusterManager` 调度与注册、完整 FrameDAG JSON 信令事件（`login`/`logout`/`refreshReconnectionTicket`/`text`/`publish`/`unpublish`/`subscribe`/`unsubscribe`/`soac`/`media-stream-control`/`media-subscription-control`）及 `MediaHub` 通知推送，产出独立二进制 `framedag_portal`（默认 `8080`）。
   - 在 `tests/portal/test_portal_e2e.cpp` 完成七服务（ClusterManager + WebRtcAgent + AudioAgent + VideoAgent + MediaHub + ManagementApi + Portal）全链路端到端集成测试（HTTP MAuth 创建会话/签发 Token → Token 防重放 → WebSocket 登录/聊天/发布/真实 SDP Answer 中继/订阅 SFU 与 MCU 混流/流控/登出）。
   - 提供多阶段 `docker/Dockerfile`、`scripts/start_framedag.sh`、`deploy/systemd/framedag.service` 与更新后的 `README.md`。
   - 彻底清理全部遗留 Node.js（`.js`、`package.json`、`binding*.gyp`）、旧边缘模块与 M59/MSDK/VCM/Licode/补丁文件，仓库内 `.js`/`binding*.gyp`/`package.json` 数量清零。
@@ -162,11 +162,11 @@ flowchart TB
   - `FFmpegFrameEncoder` 配置 `libx265` `repeat-headers=1:log-level=error` 及 `libaom-av1` `usage=realtime`/`cpu-used=8`/`lag-in-frames=0`/`error-resilient=1`，实现 FFmpeg 6 ↔ WebRTC M161 的 H.265 与 AV1 端到端闭环。
 - **Internal TCP TLS、HTTPS/CORS/Demo 托管与 WSS**：
   - 修复 `TransportBase.cpp` 中 `TransportSession` SSL 构造函数对已移动 `service` 的解引用缺陷；`TransportServer`/`TransportClient`/`InternalServer`/`InternalClient` 补齐 OpenSSL 3 TLS 握手重载。
-  - `ManagementApiServer` 链接 `OpenSSL::SSL`，支持 HTTPS（`--tls-cert`/`--tls-key`）、全响应 CORS 头与 `OPTIONS` `204` 预检，以及 `--demo-dir` 托管单文件 `demo/index.html`。
+  - `ManagementApiServer` 链接 `OpenSSL::SSL`，支持 HTTPS（`--tls-cert`/`--tls-key`）、全响应 CORS 头与 `OPTIONS` `204` 预检，以及 `--demo-dir` 托管单文件 `framedag-edge/demo/index.html`。
   - `PortalServer` 支持 WSS（`PlainWs`/`SslWs` 与 `SslHttpUpgradeSession`）、集群注册 `ssl=true` 上报，以及 `--management-api-tls` HTTPS Token 校验客户端。
 - **运维脚本与零构建浏览器 Demo**：
   - 新增 `scripts/gen_dev_certs.sh`（生成含 SAN `localhost`/`127.0.0.1` 的自签名开发证书）。
-  - 新增单文件 `demo/index.html`（内联 CSS/JS，仓库保持 0 个 `.js` 文件），支持 WebCrypto MAuth、`ws://`/`wss://` 登录、合成画布或摄像头推流、SFU/MCU `mix` 订阅、静音与聊天。
+  - 新增单文件 `framedag-edge/demo/index.html`（内联 CSS/JS，仓库保持 0 个 `.js` 文件），支持 WebCrypto MAuth、`ws://`/`wss://` 登录、合成画布或摄像头推流、SFU/MCU `mix` 订阅、静音与聊天。
   - 更新 `scripts/start_framedag.sh` 支持 `FRAMEDAG_TLS_CERT`/`FRAMEDAG_TLS_KEY`/`FRAMEDAG_DEMO_DIR`/`FRAMEDAG_STUN_*`/`FRAMEDAG_TURN_*`。
 
 ---
@@ -179,7 +179,7 @@ flowchart TB
 - **集群 Worker 可靠性（`source/cluster_manager/cpp/ClusterWorkerClient.{h,cpp}`）**：
   - 抽象静态库 `framedag_cluster_client`，封装 `KeepAlive` 后台心跳线程、动态 `loadProvider` 负载上报、心跳失败自动重新 `Join`（记录 `rejoinCount()`）以及停止时 `Quit`。
   - 接入 `webrtc`/`audio`/`video`/`media_hub`（新增 `--cluster` 与 `--worker-id` 参数，同步更新 `scripts/start_framedag.sh`）以及 `PortalServer`。
-- **Portal WebSocket `relogin` 会话恢复（`source/portal/cpp/PortalServer.{h,cpp}`）**：
+- **Portal WebSocket `relogin` 会话恢复（`framedag-edge/portal/PortalServer.{h,cpp}`）**：
   - 在 `login` 与 `refreshReconnectionTicket` 时持久化 `TicketSessionRecord`；收到 `event="relogin"` 时校验 HMAC-SHA256 `reconnectionTicket` 签名与过期时间，通过 `MediaHub::AttachEndpoint` 以原 `endpointId` 恢复会话并刷新票据，同步递增 `framedag_portal_relogins_total`。
 - **零转码 `MediaRecorder` 与硬件编码探测（`source/core/framedag_base/`）**：
   - 新增 `MediaRecorder`（依赖 `libavformat`），支持 MKV / WebM / fragmented MP4（`frag_keyframe+empty_moov+default_base_moof`）封装 VP8/VP9/H.264/H.265/AV1 与 Opus/PCMU/PCMA；对于 MP4 内的 H.264/H.265 自动提取 Annex-B 参数集（SPS/PPS/VPS）填充 `codecpar->extradata` 以生成有效 `avcC`/`hvcC` 盒，并由 `libavformat` 完成单次包格式转换。
@@ -198,7 +198,7 @@ flowchart TB
   - 支持 `StartRecording`/`StopRecording`/`GetRecording`/`ListRecordings` RPC 及 Prometheus 指标 `framedag_recording_sessions_total`/`framedag_recording_sessions_active`。
 - **推拉流 `streaming` + WHIP/WHEP（`source/agent/streaming/`，`framedag_streaming_agent`，默认端口 `50056`）**：
   - 定义 `source/protos/streaming_agent.proto`；`StreamingMuxer` 支持 RTMP/FLV、HLS、MPEG-TS、MKV、fMP4 推流；`StreamingDemuxer` 支持 RTSP/RTMP/本地文件拉流（自动 `h264_mp4toannexb`/`hevc_mp4toannexb` 与本地文件 20ms 发包节流）。
-  - `PortalServer` 新增 [`WhipWhepHandler`](source/portal/cpp/WhipWhepHandler.h)，在 HTTP/HTTPS 同端口提供 `POST/PATCH/DELETE/OPTIONS /whip` 与 `/whep` 端点（异步线程执行 gRPC 与 Answer SDP 等待，不阻塞 `io_context`）。
+  - `PortalServer` 新增 [`WhipWhepHandler`](framedag-edge/portal/WhipWhepHandler.h)，在 HTTP/HTTPS 同端口提供 `POST/PATCH/DELETE/OPTIONS /whip` 与 `/whep` 端点（异步线程执行 gRPC 与 Answer SDP 等待，不阻塞 `io_context`）。
 - **跨集群级联 `cascading`（`source/agent/media_hub/CascadeBridge.{h,cpp}`）**：
   - `media_hub.proto` 新增 `GetMediaStreamInternalAddress`/`StartCascade`/`StopCascade`/`GetCascades` RPC。
   - `CascadeBridge` 延迟启动 `InternalServer`（支持 TLS），通过 `CascadeRelay`（`FrameDestination` + `FrameSource`）双向转发媒体帧与关键帧反馈。

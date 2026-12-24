@@ -18,17 +18,7 @@ RECORDING_PORT="${FRAMEDAG_RECORDING_PORT:-50055}"
 STREAMING_PORT="${FRAMEDAG_STREAMING_PORT:-50056}"
 SIP_PORT="${FRAMEDAG_SIP_GRPC_PORT:-50058}"
 SIP_UDP_PORT="${FRAMEDAG_SIP_UDP_PORT:-5060}"
-MGMT_PORT="${FRAMEDAG_MGMT_PORT:-3000}"
-PORTAL_PORT="${FRAMEDAG_PORTAL_PORT:-8080}"
-DB_PATH="${FRAMEDAG_DB_PATH:-${PID_DIR}/framedag_management.db}"
 REC_DIR="${FRAMEDAG_RECORDING_DIR:-${PID_DIR}/recordings}"
-
-TLS_CERT="${FRAMEDAG_TLS_CERT:-}"
-TLS_KEY="${FRAMEDAG_TLS_KEY:-}"
-DEMO_DIR="${FRAMEDAG_DEMO_DIR:-}"
-if [[ -z "${DEMO_DIR}" && -d "${ROOT_DIR}/edge/demo" ]]; then
-  DEMO_DIR="${ROOT_DIR}/edge/demo"
-fi
 
 STUN_SERVER="${FRAMEDAG_STUN_SERVER:-}"
 STUN_PORT="${FRAMEDAG_STUN_PORT:-}"
@@ -47,8 +37,6 @@ if [[ -n "${FRAMEDAG_BIN_DIR:-}" ]]; then
   BIN_STREAM="${FRAMEDAG_BIN_DIR}/framedag_streaming_agent"
   BIN_SIP="${FRAMEDAG_BIN_DIR}/framedag_sip_gateway"
   BIN_MEDIA_HUB="${FRAMEDAG_BIN_DIR}/framedag_media_hub"
-  BIN_MGMT="${FRAMEDAG_BIN_DIR}/framedag_management_api"
-  BIN_PORTAL="${FRAMEDAG_BIN_DIR}/framedag_portal"
   export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-/opt/framedag/lib}"
 else
   BIN_CM="${BUILD_DIR}/source/cluster_manager/cpp/framedag_cluster_manager"
@@ -59,12 +47,10 @@ else
   BIN_STREAM="${BUILD_DIR}/source/agent/streaming/framedag_streaming_agent"
   BIN_SIP="${BUILD_DIR}/source/agent/sip/framedag_sip_gateway"
   BIN_MEDIA_HUB="${BUILD_DIR}/source/agent/media_hub/framedag_media_hub"
-  BIN_MGMT="${BUILD_DIR}/edge/management_api/framedag_management_api"
-  BIN_PORTAL="${BUILD_DIR}/edge/portal/framedag_portal"
   export LD_LIBRARY_PATH="${BUILD_DIR}/source/core/rtc_adapter${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 fi
 
-SERVICES=(cluster_manager webrtc_agent audio_agent video_agent recording_agent streaming_agent sip_gateway media_hub management_api portal)
+SERVICES=(cluster_manager webrtc_agent audio_agent video_agent recording_agent streaming_agent sip_gateway media_hub)
 if [[ -n "${FRAMEDAG_PLATFORM_AGENT_BIN:-}" ]]; then
   SERVICES+=(platform_agent)
 fi
@@ -115,32 +101,6 @@ cmd_start() {
     fi
   fi
 
-  local mgmt_args=(
-    --ip "${IP}" --port "${MGMT_PORT}"
-    --db "${DB_PATH}"
-    --cluster "${IP}:${CM_PORT}"
-    --media-hub "${IP}:${MEDIA_HUB_PORT}"
-    --portal "${IP}:${PORTAL_PORT}"
-    --internal-token "${internal_token}"
-  )
-  if [[ -n "${FRAMEDAG_BOOTSTRAP_API_KEY:-}" ]]; then
-    mgmt_args+=(--bootstrap-api-key "${FRAMEDAG_BOOTSTRAP_API_KEY}")
-  fi
-  local portal_args=(
-    --ip "${IP}" --port "${PORTAL_PORT}"
-    --cluster "${IP}:${CM_PORT}"
-    --media-hub "${IP}:${MEDIA_HUB_PORT}"
-    --management-api "${IP}:${MGMT_PORT}"
-    --internal-token "${internal_token}"
-  )
-  if [[ -n "${TLS_CERT}" && -n "${TLS_KEY}" ]]; then
-    mgmt_args+=(--tls-cert "${TLS_CERT}" --tls-key "${TLS_KEY}")
-    portal_args+=(--tls-cert "${TLS_CERT}" --tls-key "${TLS_KEY}" --management-api-tls)
-  fi
-  if [[ -n "${DEMO_DIR}" ]]; then
-    mgmt_args+=(--demo-dir "${DEMO_DIR}")
-  fi
-
   start_one cluster_manager "${BIN_CM}" --ip "${IP}" --grpc-port "${CM_PORT}"
   sleep 0.3
   start_one webrtc_agent "${BIN_WEBRTC}" "${webrtc_args[@]}"
@@ -163,8 +123,6 @@ cmd_start() {
     --recording "${IP}:${RECORDING_PORT}" \
     --streaming "${IP}:${STREAMING_PORT}" \
     --sip "${IP}:${SIP_PORT}"
-  start_one management_api "${BIN_MGMT}" "${mgmt_args[@]}"
-  start_one portal "${BIN_PORTAL}" "${portal_args[@]}"
   if [[ -n "${FRAMEDAG_PLATFORM_AGENT_BIN:-}" ]]; then
     start_one platform_agent "${FRAMEDAG_PLATFORM_AGENT_BIN}" \
       --ip "${IP}" --port "${FRAMEDAG_PLATFORM_AGENT_PORT:-50080}" \
@@ -174,20 +132,11 @@ cmd_start() {
       --plugin-dir "${FRAMEDAG_PLATFORM_PLUGIN_DIR:-${ROOT_DIR}/build/plugins}"
   fi
 
-  local scheme="http"
-  local ws_scheme="ws"
-  if [[ -n "${TLS_CERT}" && -n "${TLS_KEY}" ]]; then
-    scheme="https"
-    ws_scheme="wss"
-  fi
-  echo "All 10 FrameDAG C++20 services started. Logs: ${LOG_DIR}"
-  echo "  Management API: ${scheme}://${IP}:${MGMT_PORT}"
-  echo "  Portal WS:      ${ws_scheme}://${IP}:${PORTAL_PORT}"
-  echo "  WHIP / WHEP:    ${scheme}://${IP}:${PORTAL_PORT}/whip | /whep"
-  echo "  SIP UDP:        ${IP}:${SIP_UDP_PORT}"
-  if [[ -n "${DEMO_DIR}" ]]; then
-    echo "  Browser Demo:   ${scheme}://${IP}:${MGMT_PORT}/"
-  fi
+  echo "All 8 FrameDAG media core services started. Logs: ${LOG_DIR}"
+  echo "  Cluster Manager: ${IP}:${CM_PORT}"
+  echo "  MediaHub gRPC:   ${IP}:${MEDIA_HUB_PORT}"
+  echo "  SIP UDP:         ${IP}:${SIP_UDP_PORT}"
+  echo "  Management/Portal/Console: start framedag-edge (scripts/start_edge.sh)"
 }
 
 cmd_stop() {

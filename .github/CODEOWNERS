@@ -19,7 +19,4 @@ source/cluster_manager @starwarfan @qwu16
 source/common @starwarfan
 source/core @starwarfan @taste1981
 source/data_access @starwarfan
-source/management_api @starwarfan
-source/management_console @starwarfan
-source/portal @starwarfan
 source/test @starwarfan @qwu16

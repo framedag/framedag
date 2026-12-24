@@ -73,13 +73,11 @@ COPY --from=builder /src/build/source/agent/webrtc/framedag_webrtc_agent /opt/fr
 COPY --from=builder /src/build/source/agent/audio/framedag_audio_agent /opt/framedag/bin/
 COPY --from=builder /src/build/source/agent/video/framedag_video_agent /opt/framedag/bin/
 COPY --from=builder /src/build/source/agent/media_hub/framedag_media_hub /opt/framedag/bin/
-COPY --from=builder /src/build/source/management_api/cpp/framedag_management_api /opt/framedag/bin/
-COPY --from=builder /src/build/source/portal/cpp/framedag_portal /opt/framedag/bin/
 COPY --from=builder /src/scripts/start_framedag.sh /opt/framedag/bin/start_framedag.sh
 
 ENV LD_LIBRARY_PATH=/opt/framedag/lib
 ENV FRAMEDAG_BIN_DIR=/opt/framedag/bin
 
-EXPOSE 3000 8080 10080 50051 50052 50053 50054
+EXPOSE 10080 50051 50052 50053 50054
 
 CMD ["/opt/framedag/bin/start_framedag.sh", "start"]

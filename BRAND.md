@@ -22,7 +22,7 @@ the FrameDAG rebrand is a clean break across brand and technical identifiers.
 ## Brand assets
 
 - Primary mark: [`brand/framedag-mark.svg`](brand/framedag-mark.svg)
-- Management Console favicon: [`source/management_console/public/favicon.svg`](source/management_console/public/favicon.svg)
+- Management Console favicon: [`framedag-edge/management_console/public/favicon.svg`](../framedag-edge/management_console/public/favicon.svg)
 - Shared palette (see also `framedag-platform/BRAND.md`):
   - Frame Ink `#18181B`
   - Frame Signal `#10B981`
@@ -35,7 +35,7 @@ the FrameDAG rebrand is a clean break across brand and technical identifiers.
 | Surface | FrameDAG value |
 | --- | --- |
 | CMake project | `framedag` |
-| Service binaries | `framedag_cluster_manager`, `framedag_webrtc_agent`, `framedag_audio_agent`, `framedag_video_agent`, `framedag_media_hub`, `framedag_recording_agent`, `framedag_streaming_agent`, `framedag_sip_gateway`, `framedag_management_api`, `framedag_portal` |
+| Service binaries | `framedag_cluster_manager`, `framedag_webrtc_agent`, `framedag_audio_agent`, `framedag_video_agent`, `framedag_media_hub`, `framedag_recording_agent`, `framedag_streaming_agent`, `framedag_sip_gateway` (MediaHub core); `framedag_management_api`, `framedag_portal` are provided by the separate `framedag-edge` repository |
 | ABI-isolated adapter | `libframedag_rtc_adapter.so` |
 | CMake options | `FRAMEDAG_BUILD_TESTS`, `FRAMEDAG_ENABLE_SANITIZERS`, `FRAMEDAG_WEBRTC_DIR` |
 | C++ namespaces | `framedag`, `framedag_base`, `framedag_auth`, `framedag_mgmt`, `framedag_portal`, `framedag_webrtc`, `framedag_audio`, `framedag_video`, `framedag_media_hub`, `framedag_cluster`, `framedag_sip`, `framedag_streaming`, `framedag_recording`, `framedag_net`, `framedag_common` |

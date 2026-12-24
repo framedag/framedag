@@ -1,6 +1,6 @@
 # FrameDAG Edge 拆分方案（Portal / Management API / Console）
 
-> 状态：执行中（2026-12-25）
+> 状态：已完成拆分（2026-12-25）
 >
 > 目标：将对外接入与管理面从 `framedag` 媒体核心仓库拆分为独立 git 仓库 **`framedag-edge`**。
 
@@ -104,6 +104,6 @@ framedag-edge/
 ## 4. 当前状态
 
 - [x] 方案文档落盘
-- [ ] Phase A：同仓库整理 `edge/` 边界与 SDK/契约
-- [ ] Phase B：创建独立 `framedag-edge` 仓库并移除 framedag 中 edge 目录
+- [x] Phase A：同仓库整理 `edge/` 边界与 SDK/契约
+- [x] Phase B：创建独立 `framedag-edge` 仓库并移除 framedag 中 edge 目录
 - [ ] Phase C：三仓库验证与提交
