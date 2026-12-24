@@ -1639,9 +1639,10 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             }
         }
 
-        // /v1/rooms/:room/{recordings|streaming-outs|analytics}[/:id]
+        // /v1/rooms/:room/{recordings|streaming-outs|analytics|platform-sources}[/:id]
         if (parts.size() >= 4 &&
-            (parts[3] == "recordings" || parts[3] == "streaming-outs" || parts[3] == "analytics")) {
+            (parts[3] == "recordings" || parts[3] == "streaming-outs" ||
+             parts[3] == "analytics" || parts[3] == "platform-sources")) {
             const std::string ep = resolveConferenceEndpoint(roomId, true);
             if (ep.empty()) {
                 return jsonResponse(req, http::status::service_unavailable,
@@ -1649,7 +1650,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             }
             auto stub = conferenceStub(ep);
             const std::string subType = (parts[3] == "recordings") ? "recording"
-                                        : (parts[3] == "streaming-outs" ? "streaming" : "analytics");
+                                        : (parts[3] == "streaming-outs" ? "streaming"
+                                        : (parts[3] == "platform-sources" ? "platform" : "analytics"));
 
             if (parts.size() == 4 && method == http::verb::get) {
                 grpc::ClientContext ctx;
@@ -1667,6 +1669,12 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     if (s.has_storage()) item["storage"] = s.storage();
                     if (s.has_url()) item["url"] = s.url();
                     if (s.has_analytics()) item["analytics"] = s.analytics();
+                    if (s.has_platform()) {
+                        item["platformStreamId"] = s.platform().platform_stream_id();
+                        item["agentId"] = s.platform().agent_id();
+                        item["status"] = s.platform().status();
+                        item["fromStreamId"] = s.platform().from_stream_id();
+                    }
                     arr.push_back(std::move(item));
                 }
                 return jsonResponse(req, http::status::ok, arr, ver);
@@ -1701,6 +1709,26 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 } else if (body.contains("protocol") && body["protocol"].is_string()) {
                     info->mutable_connection()->set_protocol(body["protocol"].get<std::string>());
                 }
+                if (body.contains("platformStreamId") && body["platformStreamId"].is_string()) {
+                    info->set_platform_stream_id(body["platformStreamId"].get<std::string>());
+                } else if (body.contains("id") && body["id"].is_string()) {
+                    info->set_platform_stream_id(body["id"].get<std::string>());
+                }
+                if (body.contains("targetAgentId") && body["targetAgentId"].is_string()) {
+                    info->set_agent_id(body["targetAgentId"].get<std::string>());
+                } else if (body.contains("agentId") && body["agentId"].is_string()) {
+                    info->set_agent_id(body["agentId"].get<std::string>());
+                }
+                if (body.contains("generation") && body["generation"].is_number_unsigned()) {
+                    info->set_generation(body["generation"].get<uint64_t>());
+                } else if (body.contains("generation") && body["generation"].is_number_integer()) {
+                    info->set_generation(static_cast<uint64_t>(body["generation"].get<int64_t>()));
+                }
+                if (body.contains("options") && body["options"].is_object()) {
+                    info->set_options_json(body["options"].dump());
+                } else if (body.contains("optionsJson") && body["optionsJson"].is_string()) {
+                    info->set_options_json(body["optionsJson"].get<std::string>());
+                }
                 framedag::conference_agent::Subscription rep;
                 auto st = stub->AddServerSideSubscription(&ctx, greq, &rep);
                 if (!st.ok()) {
@@ -1711,6 +1739,37 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 if (rep.has_storage()) item["storage"] = rep.storage();
                 if (rep.has_url()) item["url"] = rep.url();
                 if (rep.has_analytics()) item["analytics"] = rep.analytics();
+                if (rep.has_platform()) {
+                    item["platformStreamId"] = rep.platform().platform_stream_id();
+                    item["agentId"] = rep.platform().agent_id();
+                    item["status"] = rep.platform().status();
+                    item["fromStreamId"] = rep.platform().from_stream_id();
+                }
+                return jsonResponse(req, http::status::ok, item, ver);
+            }
+            if (parts.size() == 5 && method == http::verb::get) {
+                grpc::ClientContext ctx;
+                framedag::IdRequest greq;
+                greq.set_id(parts[4]);
+                framedag::conference_agent::Subscription rep;
+                auto st = stub->GetSubscriptionInfo(&ctx, greq, &rep);
+                if (!st.ok()) {
+                    return jsonResponse(req,
+                                        st.error_code() == grpc::StatusCode::NOT_FOUND
+                                            ? http::status::not_found
+                                            : http::status::internal_server_error,
+                                        json{{"error", st.error_message()}}, ver);
+                }
+                json item = {{"id", rep.id()}, {"type", subType}};
+                if (rep.has_storage()) item["storage"] = rep.storage();
+                if (rep.has_url()) item["url"] = rep.url();
+                if (rep.has_analytics()) item["analytics"] = rep.analytics();
+                if (rep.has_platform()) {
+                    item["platformStreamId"] = rep.platform().platform_stream_id();
+                    item["agentId"] = rep.platform().agent_id();
+                    item["status"] = rep.platform().status();
+                    item["fromStreamId"] = rep.platform().from_stream_id();
+                }
                 return jsonResponse(req, http::status::ok, item, ver);
             }
             if (parts.size() == 5 && method == http::verb::delete_) {

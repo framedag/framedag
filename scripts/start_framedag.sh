@@ -68,6 +68,9 @@ else
 fi
 
 SERVICES=(cluster_manager webrtc_agent audio_agent video_agent recording_agent streaming_agent analytics_agent sip_gateway conference_agent management_api portal)
+if [[ -n "${FRAMEDAG_PLATFORM_AGENT_BIN:-}" ]]; then
+  SERVICES+=(platform_agent)
+fi
 
 start_one() {
   local name="$1"
@@ -123,6 +126,9 @@ cmd_start() {
     --portal "${IP}:${PORTAL_PORT}"
     --internal-token "${internal_token}"
   )
+  if [[ -n "${FRAMEDAG_BOOTSTRAP_API_KEY:-}" ]]; then
+    mgmt_args+=(--bootstrap-api-key "${FRAMEDAG_BOOTSTRAP_API_KEY}")
+  fi
   local portal_args=(
     --ip "${IP}" --port "${PORTAL_PORT}"
     --cluster "${IP}:${CM_PORT}"
@@ -165,6 +171,14 @@ cmd_start() {
     --sip "${IP}:${SIP_PORT}"
   start_one management_api "${BIN_MGMT}" "${mgmt_args[@]}"
   start_one portal "${BIN_PORTAL}" "${portal_args[@]}"
+  if [[ -n "${FRAMEDAG_PLATFORM_AGENT_BIN:-}" ]]; then
+    start_one platform_agent "${FRAMEDAG_PLATFORM_AGENT_BIN}" \
+      --ip "${IP}" --port "${FRAMEDAG_PLATFORM_AGENT_PORT:-50080}" \
+      --worker-id "${FRAMEDAG_PLATFORM_AGENT_ID:-platform-1}" \
+      --cluster "${IP}:${CM_PORT}" \
+      --control "${FRAMEDAG_PLATFORM_CONTROL:-${IP}:50081}" \
+      --plugin-dir "${FRAMEDAG_PLATFORM_PLUGIN_DIR:-${ROOT_DIR}/build/plugins}"
+  fi
 
   local scheme="http"
   local ws_scheme="ws"

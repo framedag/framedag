@@ -47,6 +47,7 @@ void printUsage(const char* prog)
               << "  --streaming <addr>    Direct StreamingAgent gRPC address (ip:port)\n"
               << "  --analytics <addr>    Direct AnalyticsAgent gRPC address (ip:port)\n"
               << "  --sip <addr>          Direct SipGateway gRPC address (ip:port)\n"
+              << "  --platform <addr>     Direct PlatformAgent gRPC address (ip:port)\n"
               << "  --internal-ip <ip>    Cascade InternalServer advertise IP\n"
               << "  --tls-cert <path>     Optional TLS cert for cascade InternalServer\n"
               << "  --tls-key <path>      Optional TLS key for cascade InternalServer\n"
@@ -92,6 +93,8 @@ int main(int argc, char** argv)
             cfg.analyticsAgentAddress = argv[++i];
         } else if (arg == "--sip" && i + 1 < argc) {
             cfg.sipGatewayAddress = argv[++i];
+        } else if (arg == "--platform" && i + 1 < argc) {
+            cfg.platformAgentAddress = argv[++i];
         } else if (arg == "--internal-ip" && i + 1 < argc) {
             cfg.internalIp = argv[++i];
         } else if (arg == "--tls-cert" && i + 1 < argc) {

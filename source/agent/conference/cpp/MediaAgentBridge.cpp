@@ -1072,6 +1072,80 @@ bool MediaAgentBridge::stopAnalysis(const std::string& endpoint,
     return true;
 }
 
+
+bool MediaAgentBridge::resolvePlatformAgent(const std::string& targetAgentId,
+                                            const std::string& task,
+                                            std::string& endpointOut,
+                                            std::string& agentIdOut,
+                                            std::string& err)
+{
+    if (auto* stub = clusterStub()) {
+        if (!targetAgentId.empty()) {
+            grpc::ClientContext ctx;
+            framedag::cluster_manager::TaskRequest req;
+            req.set_id(targetAgentId);
+            framedag::cluster_manager::JoinInfo info;
+            auto st = stub->GetWorkerAttr(&ctx, req, &info);
+            if (st.ok()) {
+                const int port = info.info().grpcport() > 0 ? info.info().grpcport()
+                                                           : info.info().port();
+                if (!info.info().ip().empty() && port > 0) {
+                    endpointOut = info.info().ip() + ":" + std::to_string(port);
+                    agentIdOut = info.id().empty() ? targetAgentId : info.id();
+                    return true;
+                }
+            }
+            err = "platform agent not found in cluster: " + targetAgentId;
+            return false;
+        }
+        if (scheduleAgent("platform", task, endpointOut, err)) {
+            agentIdOut.clear();
+            return true;
+        }
+    }
+    if (!m_config.platformAgentAddress.empty()) {
+        endpointOut = m_config.platformAgentAddress;
+        agentIdOut = targetAgentId;
+        err.clear();
+        return true;
+    }
+    if (err.empty()) err = "no platform agent configured or available";
+    return false;
+}
+
+bool MediaAgentBridge::startPlatformMediaSession(
+    const std::string& endpoint,
+    const framedag::platform_agent::StartMediaSessionRequest& req,
+    framedag::platform_agent::MediaSessionInfo& repOut,
+    std::string& err)
+{
+    auto stub = framedag::platform_agent::PlatformAgent::NewStub(getOrCreateChannel(endpoint));
+    grpc::ClientContext ctx;
+    auto st = stub->StartMediaSession(&ctx, req, &repOut);
+    if (!st.ok()) {
+        err = st.error_message();
+        return false;
+    }
+    return true;
+}
+
+bool MediaAgentBridge::stopPlatformMediaSession(const std::string& endpoint,
+                                                const std::string& id,
+                                                std::string& err)
+{
+    auto stub = framedag::platform_agent::PlatformAgent::NewStub(getOrCreateChannel(endpoint));
+    grpc::ClientContext ctx;
+    framedag::IdRequest req;
+    req.set_id(id);
+    framedag::SimpleReply rep;
+    auto st = stub->StopMediaSession(&ctx, req, &rep);
+    if (!st.ok()) {
+        err = st.error_message();
+        return false;
+    }
+    return true;
+}
+
 bool MediaAgentBridge::resolveSipGateway(const std::string& task,
                                            std::string& endpointOut,
                                            std::string& err)

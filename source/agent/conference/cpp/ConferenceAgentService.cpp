@@ -1365,12 +1365,14 @@ grpc::Status ConferenceAgentService::DeleteStream(grpc::ServerContext* /*context
 
 grpc::Status ConferenceAgentService::GetSubscriptions(
     grpc::ServerContext* /*context*/,
-    const framedag::conference_agent::TypeRequest* /*request*/,
+    const framedag::conference_agent::TypeRequest* request,
     framedag::conference_agent::SubscriptionsReply* response)
 {
+    const std::string filterType = request ? request->type() : "";
     std::scoped_lock lock(m_mutex);
     for (const auto& [id, sub] : m_subscriptions) {
         (void)id;
+        if (!filterType.empty() && sub.serverSubType != filterType) continue;
         *response->add_result() = sub.proto;
     }
     return grpc::Status::OK;
@@ -1432,6 +1434,8 @@ grpc::Status ConferenceAgentService::DeleteSubscription(
                 m_bridge->stopStreamingOut(serverEp, request->id(), err);
             } else if (serverType == "analytics") {
                 m_bridge->stopAnalysis(serverEp, request->id(), err);
+            } else if (serverType == "platform") {
+                m_bridge->stopPlatformMediaSession(serverEp, request->id(), err);
             }
         } else {
             cleanupSubscription(request->id());
@@ -1782,6 +1786,51 @@ grpc::Status ConferenceAgentService::AddServerSideSubscription(
             return grpc::Status(grpc::StatusCode::INTERNAL, err);
         }
         entry.proto.set_analytics(arep.algorithm());
+    } else if (subType == "platform") {
+        std::string agentId;
+        const std::string targetAgent =
+            info.agent_id().empty() ? std::string() : info.agent_id();
+        const std::string task = info.platform_stream_id().empty() ? subId
+                                                                   : info.platform_stream_id();
+        if (!m_bridge->resolvePlatformAgent(targetAgent, task, endpoint, agentId, err)) {
+            return grpc::Status(grpc::StatusCode::UNAVAILABLE, err);
+        }
+        framedag::platform_agent::StartMediaSessionRequest preq;
+        preq.set_id(subId);
+        preq.set_platform_stream_id(info.platform_stream_id().empty()
+                                        ? subId
+                                        : info.platform_stream_id());
+        preq.set_room_id(request->roomid());
+        if (wantVideo && !info.media().video().from().empty()) {
+            preq.set_from_stream_id(info.media().video().from());
+        } else if (wantAudio && !info.media().audio().from().empty()) {
+            preq.set_from_stream_id(info.media().audio().from());
+        }
+        if (wantAudio) {
+            auto* s = preq.mutable_audiosource();
+            s->set_id(aId);
+            s->set_ip(aIp);
+            s->set_port(aPort);
+        }
+        if (wantVideo) {
+            auto* s = preq.mutable_videosource();
+            s->set_id(vId);
+            s->set_ip(vIp);
+            s->set_port(vPort);
+        }
+        preq.set_enableaudio(wantAudio);
+        preq.set_enablevideo(wantVideo);
+        preq.set_generation(info.generation());
+        if (!info.options_json().empty()) preq.set_optionsjson(info.options_json());
+        framedag::platform_agent::MediaSessionInfo prep;
+        if (!m_bridge->startPlatformMediaSession(endpoint, preq, prep, err)) {
+            return grpc::Status(grpc::StatusCode::INTERNAL, err);
+        }
+        auto* pinfo = entry.proto.mutable_platform();
+        pinfo->set_platform_stream_id(preq.platform_stream_id());
+        pinfo->set_from_stream_id(preq.from_stream_id());
+        pinfo->set_agent_id(agentId.empty() ? endpoint : agentId);
+        pinfo->set_status(prep.status().empty() ? "connecting" : prep.status());
     } else {
         return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
                             "Unsupported server-side subscription type: " + subType);

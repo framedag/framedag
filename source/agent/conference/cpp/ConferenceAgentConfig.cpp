@@ -39,6 +39,9 @@ ConferenceAgentConfig ConferenceAgentConfig::loadFromToml(std::string_view path)
         if (auto v = (*media)["video_address"].value<std::string>()) {
             cfg.videoAgentAddress = *v;
         }
+        if (auto p = (*media)["platform_address"].value<std::string>()) {
+            cfg.platformAgentAddress = *p;
+        }
     }
     if (auto conf = tbl["conference"].as_table()) {
         if (auto views = (*conf)["default_mix_views"].as_array()) {

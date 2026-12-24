@@ -200,7 +200,7 @@ private:
         std::string videoGenId;
         std::string audioEndpoint;
         std::string videoEndpoint;
-        std::string serverSubType; // "recording" | "streaming" | "analytics"
+        std::string serverSubType; // "recording" | "streaming" | "analytics" | "platform"
         std::string serverSubEndpoint;
     };
 

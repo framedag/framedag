@@ -24,6 +24,7 @@
 #include "cluster_manager.grpc.pb.h"
 #include "conference_agent.grpc.pb.h"
 #include "recording_agent.grpc.pb.h"
+#include "platform_agent.grpc.pb.h"
 #include "sip_gateway.grpc.pb.h"
 #include "streaming_agent.grpc.pb.h"
 #include "video_agent.grpc.pb.h"
@@ -211,6 +212,18 @@ public:
     bool stopStreamingIn(const std::string& endpoint, const std::string& id, std::string& err);
 
     bool resolveAnalyticsAgent(const std::string& task, std::string& endpointOut, std::string& err);
+    bool resolvePlatformAgent(const std::string& targetAgentId,
+                              const std::string& task,
+                              std::string& endpointOut,
+                              std::string& agentIdOut,
+                              std::string& err);
+    bool startPlatformMediaSession(const std::string& endpoint,
+                                   const framedag::platform_agent::StartMediaSessionRequest& req,
+                                   framedag::platform_agent::MediaSessionInfo& repOut,
+                                   std::string& err);
+    bool stopPlatformMediaSession(const std::string& endpoint,
+                                  const std::string& id,
+                                  std::string& err);
     bool startAnalysis(const std::string& endpoint,
                        const framedag::analytics_agent::StartAnalysisRequest& req,
                        framedag::analytics_agent::AnalysisSessionInfo& repOut,

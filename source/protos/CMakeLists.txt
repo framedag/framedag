@@ -20,6 +20,7 @@ set(FRAMEDAG_CORE_PROTOS
   streaming_agent.proto
   analytics_agent.proto
   sip_gateway.proto
+  platform_agent.proto
 )
 
 set(FRAMEDAG_PROTO_SRCS "")

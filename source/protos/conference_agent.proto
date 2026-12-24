@@ -348,10 +348,17 @@ message Subscription {
     SubAudio audio = 1;
     SubVideo video = 2;
   }
+  message PlatformSubInfo {
+    string platform_stream_id = 1;
+    string agent_id = 2;
+    string status = 3;
+    string from_stream_id = 4;
+  }
   SubMedia media = 2;
   optional string url = 3;
   optional string storage = 4;
   optional string analytics = 5;
+  optional PlatformSubInfo platform = 6;
 }
 
 // Subscription list
@@ -394,6 +401,10 @@ message ServerSubRequest {
       optional string container = 4;
     }
     SubscribeConnection connection = 3;
+    optional string platform_stream_id = 4;
+    optional string agent_id = 5;
+    optional uint64 generation = 6;
+    optional string options_json = 7;
   }
   SubscribeInfo subInfo = 2;
 }
