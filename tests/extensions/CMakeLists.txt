@@ -11,6 +11,7 @@ target_link_libraries(test_recording_agent PRIVATE
   framedag_media_hub_lib
   framedag_base
   PkgConfig::FFMPEG
+  nlohmann_json::nlohmann_json
   GTest::gtest_main
   GTest::gtest
   Threads::Threads

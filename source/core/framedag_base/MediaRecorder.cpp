@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <filesystem>
 
 #include "FFmpegUtils.h"
 
@@ -62,6 +63,7 @@ std::string inferContainerFormat(const std::string& path, const std::string& ove
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (ext == "mp4" || ext == "m4v") return "mp4";
     if (ext == "webm") return "webm";
+    if (ext == "m3u8") return "hls";
     return "matroska";
 }
 
@@ -355,6 +357,26 @@ bool MediaRecorder::ensureHeaderWrittenLocked()
     AVDictionaryHandle opts;
     if (fmtName == "mp4") {
         av_dict_set(opts.out(), "movflags", "frag_keyframe+empty_moov+default_base_moof", 0);
+    } else if (fmtName == "hls") {
+        const std::filesystem::path playlistPath(m_config.outputPath);
+        const std::filesystem::path segmentDir = playlistPath.parent_path();
+        if (!segmentDir.empty()) {
+            std::error_code ec;
+            std::filesystem::create_directories(segmentDir, ec);
+        }
+        std::string segmentPattern = "segment_%05d.m4s";
+        if (!segmentDir.empty()) {
+            segmentPattern = (segmentDir / "segment_%05d.m4s").string();
+        }
+        const std::string segmentTime =
+            std::to_string(std::max(1, m_config.hlsSegmentDurationSec));
+        av_dict_set(opts.out(), "hls_time", segmentTime.c_str(), 0);
+        av_dict_set(opts.out(), "hls_list_size", "0", 0);
+        av_dict_set(opts.out(), "hls_playlist_type", "event", 0);
+        av_dict_set(opts.out(), "hls_segment_type", "fmp4", 0);
+        av_dict_set(opts.out(), "hls_fmp4_init_filename", "init.mp4", 0);
+        av_dict_set(opts.out(), "hls_segment_filename", segmentPattern.c_str(), 0);
+        av_dict_set(opts.out(), "hls_flags", "independent_segments+temp_file", 0);
     }
     ret = avformat_write_header(m_fmtCtx, opts.out());
     if (ret < 0) {

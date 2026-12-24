@@ -65,7 +65,10 @@ private:
         std::string id;
         std::string container;
         std::string outputPath;
+        std::string metadataPath;
         std::string status = "recording";
+        int64_t startedAtMs = 0;
+        int64_t stoppedAtMs = 0;
         bool hasAudio = false;
         bool hasVideo = false;
         uint64_t finalVideoFrames = 0;
@@ -80,6 +83,8 @@ private:
     std::string resolveOutputPath(const std::string& id,
                                   const std::string& container,
                                   const std::string& requestedPath) const;
+    void finalizeHlsMetadata(const std::shared_ptr<RecordingSession>& session,
+                             int64_t stoppedAtMs);
 
     RecordingAgentConfig m_config;
     std::atomic<uint64_t> m_idCounter{1};

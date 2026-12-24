@@ -1,6 +1,7 @@
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 pkg_check_modules(GRPC REQUIRED IMPORTED_TARGET grpc++)
+find_package(nlohmann_json 3 REQUIRED)
 
 add_library(framedag_recording_agent_lib STATIC
   RecordingAgentService.cpp
@@ -17,6 +18,7 @@ target_link_libraries(framedag_recording_agent_lib
     framedag_common
     framedag_protos
     PkgConfig::GRPC
+    nlohmann_json::nlohmann_json
     Threads::Threads
 )
 

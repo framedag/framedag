@@ -7,12 +7,14 @@
 #include <cstdio>
 #include <filesystem>
 #include <cstring>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <thread>
 
 #include <gtest/gtest.h>
 #include <grpcpp/grpcpp.h>
+#include <nlohmann/json.hpp>
 
 extern "C" {
 #include <libavformat/avformat.h>
@@ -254,6 +256,127 @@ TEST(RecordingAgentTest, RecordsMkvAndMp4ViaGrpcAndMediaHubOrchestration)
     confServer->Shutdown();
     recSvc.shutdown();
     recServer->Shutdown();
+}
+
+TEST(RecordingAgentTest, RecordsSegmentedHlsWithMetadata)
+{
+    DummyServerListener srvListener;
+    InternalServer mediaServer("tcp", 0, 0, &srvListener);
+    ASSERT_GT(mediaServer.getListeningPort(), 0u);
+
+    RelaySource h264Src;
+    mediaServer.addSource("stream_hls", &h264Src);
+
+    const auto outDir =
+        std::filesystem::temp_directory_path() / "framedag_hls_rec_test";
+    std::error_code ec;
+    std::filesystem::remove_all(outDir, ec);
+
+    framedag_recording::RecordingAgentConfig recCfg;
+    recCfg.defaultOutputDir = (outDir / "default").string();
+    framedag_recording::RecordingAgentService recSvc(recCfg);
+    std::unique_ptr<grpc::Server> recServer;
+    const std::string recAddr = startGrpcServer(&recSvc, recServer);
+    auto recStub = framedag::recording_agent::RecordingAgent::NewStub(
+        grpc::CreateChannel(recAddr, grpc::InsecureChannelCredentials()));
+
+    const std::string bucketDir = (outDir / "hls-bucket").string();
+    const std::string playlistPath = bucketDir + "/index.m3u8";
+    const std::string metadataPath = bucketDir + "/metadata.json";
+
+    {
+        grpc::ClientContext ctx;
+        framedag::recording_agent::StartRecordingRequest req;
+        req.set_id("rec_hls_1");
+        req.set_container("hls");
+        req.set_outputpath(bucketDir);
+        req.set_segmentdurationsec(1);
+        req.mutable_videosource()->set_id("stream_hls");
+        req.mutable_videosource()->set_ip("127.0.0.1");
+        req.mutable_videosource()->set_port(
+            static_cast<int32_t>(mediaServer.getListeningPort()));
+        framedag::recording_agent::RecordingInfo rep;
+        ASSERT_TRUE(recStub->StartRecording(&ctx, req, &rep).ok());
+        EXPECT_EQ(rep.container(), "hls");
+        EXPECT_EQ(rep.outputpath(), playlistPath);
+        EXPECT_EQ(rep.metadatapath(), metadataPath);
+        EXPECT_EQ(rep.status(), "recording");
+    }
+
+    std::this_thread::sleep_for(150ms);
+
+    FFmpegFrameEncoder enc(FRAME_FORMAT_H264);
+    const int32_t sid = enc.generateStream(160, 120, 15, 300, 1, &h264Src);
+    ASSERT_GT(sid, 0);
+    for (int i = 0; i < 60; ++i) {
+        auto buf = makePattern(160, 120, static_cast<uint8_t>(i * 11));
+        RawVideoFrame raw{buf, static_cast<uint32_t>(i * 6000 + 90000)};
+        Frame vf{};
+        vf.format = FRAME_FORMAT_I420;
+        vf.payload = reinterpret_cast<uint8_t*>(&raw);
+        vf.timeStamp = raw.timestamp;
+        vf.additionalInfo.video.width = 160;
+        vf.additionalInfo.video.height = 120;
+        enc.onFrame(vf);
+        std::this_thread::sleep_for(10ms);
+    }
+    enc.degenerateStream(sid);
+    std::this_thread::sleep_for(250ms);
+
+    {
+        grpc::ClientContext sctx;
+        framedag::IdRequest sreq;
+        sreq.set_id("rec_hls_1");
+        framedag::recording_agent::RecordingInfo srep;
+        ASSERT_TRUE(recStub->StopRecording(&sctx, sreq, &srep).ok());
+        EXPECT_EQ(srep.status(), "stopped");
+        EXPECT_GT(srep.videoframes(), 0u);
+        EXPECT_EQ(srep.metadatapath(), metadataPath);
+    }
+
+    ASSERT_TRUE(std::filesystem::exists(playlistPath));
+    ASSERT_TRUE(std::filesystem::exists(bucketDir + "/init.mp4"));
+    ASSERT_TRUE(std::filesystem::exists(metadataPath));
+
+    std::string playlist;
+    {
+        std::ifstream in(playlistPath);
+        playlist.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    EXPECT_NE(playlist.find("#EXTM3U"), std::string::npos);
+    EXPECT_NE(playlist.find("#EXT-X-ENDLIST"), std::string::npos);
+    EXPECT_NE(playlist.find("init.mp4"), std::string::npos);
+    EXPECT_NE(playlist.find(".m4s"), std::string::npos);
+
+    nlohmann::json meta;
+    {
+        std::ifstream in(metadataPath);
+        in >> meta;
+    }
+    EXPECT_EQ(meta.value("id", ""), "rec_hls_1");
+    EXPECT_EQ(meta.value("container", ""), "hls");
+    EXPECT_EQ(meta.value("playlist", ""), playlistPath);
+    EXPECT_EQ(meta.value("initSegment", ""), "init.mp4");
+    EXPECT_GT(meta.value("startedAtMs", int64_t{0}), 0);
+    EXPECT_GE(meta.value("stoppedAtMs", int64_t{0}), meta.value("startedAtMs", int64_t{0}));
+    EXPECT_GT(meta.value("videoFrames", uint64_t{0}), 0u);
+    ASSERT_TRUE(meta.contains("segments"));
+    ASSERT_TRUE(meta["segments"].is_array());
+    EXPECT_GE(meta["segments"].size(), 2u);
+    uint64_t metadataDurationMs = 0;
+    for (const auto& seg : meta["segments"]) {
+        const std::string file = seg.value("file", "");
+        ASSERT_FALSE(file.empty());
+        EXPECT_TRUE(std::filesystem::exists(std::filesystem::path(bucketDir) / file));
+        EXPECT_GT(seg.value("durationMs", uint64_t{0}), 0u);
+        EXPECT_EQ(seg.value("startMs", uint64_t{0}), metadataDurationMs);
+        metadataDurationMs += seg.value("durationMs", uint64_t{0});
+    }
+    EXPECT_EQ(meta.value("durationMs", uint64_t{0}), metadataDurationMs);
+
+    recSvc.shutdown();
+    recServer->Shutdown();
+    std::filesystem::remove_all(outDir, ec);
 }
 
 TEST(RecordingAgentTest, ValidationLifecycleAndErrorBranches)

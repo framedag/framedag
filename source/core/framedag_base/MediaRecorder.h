@@ -31,6 +31,7 @@ public:
         std::string container; // Optional override: "matroska", "webm", "mp4"; empty = infer
         bool recordVideo = true;
         bool recordAudio = true;
+        int hlsSegmentDurationSec = 4;
     };
 
     explicit MediaRecorder(Config config);

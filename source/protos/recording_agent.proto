@@ -18,6 +18,8 @@ message StartRecordingRequest {
   string outputPath = 3;
   optional InternalSource audioSource = 4;
   optional InternalSource videoSource = 5;
+  // Segment duration for HLS recordings in seconds (default 4).
+  int32 segmentDurationSec = 6;
 }
 
 message RecordingInfo {
@@ -27,6 +29,7 @@ message RecordingInfo {
   string outputPath = 4;
   uint64 videoFrames = 5;
   uint64 audioFrames = 6;
+  string metadataPath = 7;
 }
 
 message RecordingList {
