@@ -3,6 +3,7 @@ import { ExternalLink, KeyRound, Loader2, LogIn, Settings2, ShieldCheck } from '
 import { toast } from 'sonner'
 
 import { BrandMark } from '@/components/BrandMark'
+import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -12,8 +13,10 @@ import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { useConsole } from '@/context/ConsoleContext'
+import { useI18n } from '@/i18n/I18nContext'
 
 export function LoginPage() {
+  const { t } = useI18n()
   const {
     config,
     authConfig,
@@ -41,9 +44,9 @@ export function LoginPage() {
     setErrorMsg(null)
     try {
       await loginWithPassword(username.trim(), password)
-      toast.success('登录成功')
+      toast.success(t('Signed in'))
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '登录失败')
+      setErrorMsg(err instanceof Error ? err.message : t('Sign in failed'))
     } finally {
       setSubmitting(false)
     }
@@ -55,9 +58,9 @@ export function LoginPage() {
     setErrorMsg(null)
     try {
       await loginWithApiKey(apiKey)
-      toast.success('已通过 API Key 建立会话')
+      toast.success(t('Session established with API Key'))
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'API Key 校验失败')
+      setErrorMsg(err instanceof Error ? err.message : t('API Key verification failed'))
     } finally {
       setSubmitting(false)
     }
@@ -68,7 +71,7 @@ export function LoginPage() {
     try {
       await startOidcRedirect()
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '无法发起 OIDC 登录')
+      setErrorMsg(err instanceof Error ? err.message : t('Unable to start OIDC sign-in'))
     }
   }
 
@@ -78,16 +81,17 @@ export function LoginPage() {
     setErrorMsg(null)
     try {
       await loginWithOidcIdToken(idToken)
-      toast.success('OIDC 登录成功')
+      toast.success(t('OIDC sign-in succeeded'))
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'OIDC ID Token 校验失败')
+      setErrorMsg(err instanceof Error ? err.message : t('OIDC ID Token verification failed'))
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <div className="min-h-screen w-full bg-background text-foreground flex flex-col items-center justify-center p-4">
+    <div className="relative min-h-screen w-full bg-background text-foreground flex flex-col items-center justify-center p-4">
+      <LanguageSwitcher className="absolute right-4 top-4" />
       <div className="w-full max-w-[440px] space-y-5">
         {/* Brand */}
         <div className="flex flex-col items-center text-center space-y-2">
@@ -95,7 +99,7 @@ export function LoginPage() {
           <div>
             <h1 className="text-xl font-semibold tracking-tight">FrameDAG Management Console</h1>
             <p className="text-xs text-muted-foreground mt-1">
-              Pure C++20 · Ed25519 JWT · Prefixed API Key · OIDC / JWKS
+              {t('Pure C++20 · Ed25519 JWT · Prefixed API Key · OIDC / JWKS')}
             </p>
           </div>
           <button
@@ -106,38 +110,38 @@ export function LoginPage() {
             {status === 'connected' ? (
               <Badge variant="success" className="gap-1.5">
                 <span className="size-1.5 rounded-full bg-emerald-500" />
-                API 已连接 ({config.apiBaseUrl})
+                {t('API connected')} ({config.apiBaseUrl})
               </Badge>
             ) : status === 'checking' ? (
-              <Badge variant="secondary">检测 API 连接中...</Badge>
+              <Badge variant="secondary">{t('Checking API connection...')}</Badge>
             ) : (
-              <Badge variant="destructive">API 未连接：{lastError ?? '点击配置'}</Badge>
+              <Badge variant="destructive">{t('API disconnected')}: {lastError ?? t('Click to configure')}</Badge>
             )}
           </button>
         </div>
 
         <Card>
           <CardHeader className="pb-4">
-            <CardTitle className="text-base">登录控制面</CardTitle>
+            <CardTitle className="text-base">{t('Sign in to Control Plane')}</CardTitle>
             <CardDescription>
-              使用管理员账号（HttpOnly Cookie 续期）、企业 OIDC SSO，或前缀化 API Key 直连。
+              {t('Use an admin account (HttpOnly Cookie refresh), enterprise OIDC SSO, or a prefixed API Key.')}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <Tabs defaultValue="password">
               <TabsList className="w-full grid grid-cols-2">
                 <TabsTrigger value="password" id="login-tab-password">
-                  <ShieldCheck className="size-3.5" /> 管理员登录
+                  <ShieldCheck className="size-3.5" /> {t('Admin Sign-in')}
                 </TabsTrigger>
                 <TabsTrigger value="apikey" id="login-tab-apikey">
-                  <KeyRound className="size-3.5" /> API Key 直连
+                  <KeyRound className="size-3.5" /> {t('API Key')}
                 </TabsTrigger>
               </TabsList>
 
               <TabsContent value="password">
                 <form onSubmit={handlePasswordSubmit} className="space-y-3.5 pt-1">
                   <div className="grid gap-1.5">
-                    <Label htmlFor="login-username">用户名</Label>
+                    <Label htmlFor="login-username">{t('Username')}</Label>
                     <Input
                       id="login-username"
                       autoComplete="username"
@@ -148,20 +152,20 @@ export function LoginPage() {
                     />
                   </div>
                   <div className="grid gap-1.5">
-                    <Label htmlFor="login-password">密码</Label>
+                    <Label htmlFor="login-password">{t('Password')}</Label>
                     <Input
                       id="login-password"
                       type="password"
                       autoComplete="current-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="输入管理员密码"
+                      placeholder={t('Enter admin password')}
                       required
                     />
                   </div>
                   <Button type="submit" className="w-full" disabled={submitting} id="btn-login-submit">
                     {submitting ? <Loader2 className="size-4 animate-spin" /> : <LogIn className="size-4" />}
-                    登录
+                    {t('Sign in')}
                   </Button>
                 </form>
               </TabsContent>
@@ -169,7 +173,7 @@ export function LoginPage() {
               <TabsContent value="apikey">
                 <form onSubmit={handleApiKeySubmit} className="space-y-3.5 pt-1">
                   <div className="grid gap-1.5">
-                    <Label htmlFor="login-apikey">API Key（仅保存在当前标签页内存）</Label>
+                    <Label htmlFor="login-apikey">{t('API Key (kept in memory for this tab only)')}</Label>
                     <Input
                       id="login-apikey"
                       type="password"
@@ -182,7 +186,7 @@ export function LoginPage() {
                   </div>
                   <Button type="submit" className="w-full" disabled={submitting} id="btn-apikey-login-submit">
                     {submitting ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />}
-                    验证并进入
+                    {t('Verify and continue')}
                   </Button>
                 </form>
               </TabsContent>
@@ -207,14 +211,14 @@ export function LoginPage() {
                     id="btn-oidc-redirect"
                   >
                     <ExternalLink className="size-4" />
-                    使用 OIDC / SSO 登录（PKCE）
+                    {t('Sign in with OIDC / SSO (PKCE)')}
                   </Button>
                   <button
                     type="button"
                     onClick={() => setShowIdTokenBox((s) => !s)}
                     className="w-full text-center text-xs text-muted-foreground hover:text-foreground cursor-pointer"
                   >
-                    {showIdTokenBox ? '收起 ID Token 粘贴框' : '或直接粘贴 OIDC ID Token'}
+                    {showIdTokenBox ? t('Hide ID Token input') : t('Or paste an OIDC ID Token')}
                   </button>
                   {showIdTokenBox && (
                     <form onSubmit={handleIdTokenSubmit} className="space-y-2">
@@ -226,7 +230,7 @@ export function LoginPage() {
                         className="font-mono text-xs"
                       />
                       <Button type="submit" variant="secondary" size="sm" className="w-full" disabled={submitting}>
-                        校验 ID Token 并登录
+                        {t('Verify ID Token and sign in')}
                       </Button>
                     </form>
                   )}
@@ -243,7 +247,7 @@ export function LoginPage() {
                 size="sm"
                 onClick={() => setConnectionDialogOpen(true)}
               >
-                <Settings2 className="size-3.5" /> 连接设置
+                <Settings2 className="size-3.5" /> {t('Connection Settings')}
               </Button>
               <Button
                 type="button"
@@ -252,14 +256,14 @@ export function LoginPage() {
                 onClick={enterDemoMode}
                 id="btn-enter-demo"
               >
-                进入演示模式
+                {t('Enter Demo Mode')}
               </Button>
             </div>
           </CardContent>
         </Card>
 
         <p className="text-[11px] text-center text-muted-foreground">
-          所有凭据均不写入 localStorage；Access JWT 仅存内存，刷新令牌由 HttpOnly Cookie 管理。
+          {t('Credentials are never written to localStorage. The access JWT stays in memory; the refresh token is managed by an HttpOnly Cookie.')}
         </p>
       </div>
     </div>

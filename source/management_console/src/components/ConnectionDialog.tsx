@@ -16,10 +16,12 @@ import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { useConsole } from '@/context/ConsoleContext'
+import { useI18n } from '@/i18n/I18nContext'
 import { FrameDAGManagementClient } from '@/lib/api'
 import type { EndpointConfig } from '@/lib/types'
 
 export function ConnectionDialog() {
+  const { t } = useI18n()
   const { config, updateConfig, connectionDialogOpen, setConnectionDialogOpen } = useConsole()
   const [draft, setDraft] = useState<EndpointConfig>(config)
   const [testing, setTesting] = useState(false)
@@ -34,7 +36,7 @@ export function ConnectionDialog() {
 
   const handleTest = async () => {
     if (draft.demoMode) {
-      setTestResult({ ok: true, msg: '演示模式已启用（无需连接真实后端）' })
+      setTestResult({ ok: true, msg: t('Demo mode is enabled (no real backend connection required)') })
       return
     }
     setTesting(true)
@@ -43,18 +45,22 @@ export function ConnectionDialog() {
       const probe = new FrameDAGManagementClient(draft, { getBearerToken: () => null })
       const health = await probe.checkHealth()
       if (!health.ok) {
-        setTestResult({ ok: false, msg: `健康检查失败：${health.error ?? '无法连接'}` })
+        setTestResult({ ok: false, msg: t('Health check failed: {error}', { error: health.error ?? t('Unable to connect') }) })
         return
       }
       const authCfg = await probe.getAuthConfig()
       setTestResult({
         ok: true,
-        msg: `连接成功 (${health.latencyMs}ms)，issuer=${authCfg.issuer}，OIDC=${authCfg.oidc?.enabled ? '已启用' : '未启用'}`,
+        msg: t('Connected ({latency}ms), issuer={issuer}, OIDC={oidc}', {
+          latency: health.latencyMs,
+          issuer: authCfg.issuer,
+          oidc: authCfg.oidc?.enabled ? t('enabled') : t('disabled'),
+        }),
       })
     } catch (err) {
       setTestResult({
         ok: false,
-        msg: err instanceof Error ? `探测失败：${err.message}` : '探测失败',
+        msg: err instanceof Error ? t('Probe failed: {error}', { error: err.message }) : t('Probe failed'),
       })
     } finally {
       setTesting(false)
@@ -64,7 +70,7 @@ export function ConnectionDialog() {
   const handleSave = () => {
     updateConfig(draft)
     setConnectionDialogOpen(false)
-    toast.success(draft.demoMode ? '已切换到演示模式' : '端点配置已保存')
+    toast.success(draft.demoMode ? t('Switched to Demo Mode') : t('Endpoint configuration saved'))
   }
 
   return (
@@ -73,10 +79,10 @@ export function ConnectionDialog() {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <PlugZap className="size-4" />
-            端点连接设置
+            {t('Endpoint Connection Settings')}
           </DialogTitle>
           <DialogDescription>
-            配置 C++20 framedag_management_api 与 Portal 地址；此配置不含任何密钥，不会将凭据写入 localStorage。
+            {t('Configure the C++20 framedag_management_api and Portal URLs. No secrets are stored in localStorage.')}
           </DialogDescription>
         </DialogHeader>
 
@@ -84,10 +90,10 @@ export function ConnectionDialog() {
           <div className="flex items-center justify-between rounded-lg border bg-muted/40 px-4 py-3">
             <div className="space-y-0.5">
               <Label htmlFor="conn-demo-mode" className="text-sm font-medium">
-                演示模式（本地 Mock 数据）
+                {t('Demo Mode (local mock data)')}
               </Label>
               <p className="text-xs text-muted-foreground">
-                未启动服务端时可预览全部页面与 JWT/API Key 流程
+                {t('Preview all pages and JWT/API Key flows without a running backend')}
               </p>
             </div>
             <Switch
@@ -101,19 +107,19 @@ export function ConnectionDialog() {
 
           <div className="grid gap-3.5">
             <div className="grid gap-1.5">
-              <Label htmlFor="conn-api-url">Management API 地址</Label>
+              <Label htmlFor="conn-api-url">{t('Management API URL')}</Label>
               <Input
                 id="conn-api-url"
                 value={draft.apiBaseUrl}
                 onChange={(e) => setDraft((d) => ({ ...d, apiBaseUrl: e.target.value }))}
-                placeholder="/framedag-api 或 http://127.0.0.1:3000"
+                placeholder={t('/framedag-api or http://127.0.0.1:3000')}
                 className="font-mono text-xs"
                 disabled={draft.demoMode}
               />
             </div>
 
             <div className="grid gap-1.5">
-              <Label htmlFor="conn-portal-url">Portal 地址（用于 WHIP/WHEP 与指标采集）</Label>
+              <Label htmlFor="conn-portal-url">{t('Portal URL (for WHIP/WHEP and metrics scraping)')}</Label>
               <Input
                 id="conn-portal-url"
                 value={draft.portalBaseUrl}
@@ -152,14 +158,14 @@ export function ConnectionDialog() {
             id="btn-test-connection"
           >
             {testing && <Loader2 className="size-3.5 animate-spin" />}
-            测试端点连通性
+            {t('Test Connection')}
           </Button>
           <div className="flex gap-2 justify-end">
             <Button type="button" variant="ghost" onClick={() => setConnectionDialogOpen(false)}>
-              取消
+              {t('Cancel')}
             </Button>
             <Button type="button" onClick={handleSave} id="btn-save-connection">
-              保存并应用
+              {t('Save and Apply')}
             </Button>
           </div>
         </DialogFooter>

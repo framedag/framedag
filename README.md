@@ -32,6 +32,7 @@ FrameDAG 是一个纯 **C++20** 重构的实时音视频与 WebRTC 媒体服务�
 - **浏览器互通、Simulcast、RTCP 反馈与 H.265/AV1**：支持省略 `a=ssrc:` 的动态 SSRC 绑定、按实际协商 PT 发送、`a=rid:` / `a=simulcast:` 解析与协商、即时 RFC 4585 RTCP PLI、`nack`/`pli`/`fir`/`goog-remb`/`transport-cc`/`abs-send-time` 协商，以及 FFmpeg 6 + WebRTC M161 的 **H.265 (HEVC)** 与 **AV1** 端到端媒体链路。
 - **TLS / HTTPS / WSS & Internal TCP TLS**：`TransportServer`/`TransportClient`/`InternalServer`/`InternalClient` 支持 OpenSSL 3 TLS 加密；`framedag_management_api` 支持 HTTPS、CORS/`OPTIONS` 预检及单文件 Demo 托管；`framedag_portal` 支持 WSS 与 HTTPS Token 校验。
 - **零构建单文件浏览器 Demo**：[`demo/index.html`](demo/index.html)（内联 CSS/JS，仓库保持 0 个 `.js` 文件），支持 API Key / JWT 鉴权、建房、Token、`ws://`/`wss://` 登录、摄像头或合成画布推流、SFU/MCU `mix` 订阅、静音与聊天。
+- **English / 简体中文双语界面**：浏览器 Demo 与 React Management Console 默认英文，支持界面语言切换并持久化到 `localStorage`（`framedag_locale`）；Console 文案集中在 `source/management_console/src/i18n/zh.ts`。
 
 ## P1 工程化、可靠性与可观测性
 

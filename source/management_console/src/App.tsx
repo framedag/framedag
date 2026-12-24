@@ -5,6 +5,7 @@ import { ConnectionDialog } from '@/components/ConnectionDialog'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ConsoleProvider, useConsole } from '@/context/ConsoleContext'
+import { I18nProvider, useI18n } from '@/i18n/I18nContext'
 import { ApiKeysPage } from '@/pages/ApiKeysPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { MetricsPage } from '@/pages/MetricsPage'
@@ -13,14 +14,15 @@ import { RoomDetailPage } from '@/pages/RoomDetailPage'
 import { RoomsPage } from '@/pages/RoomsPage'
 
 const PAGE_META: Record<NavPage, { breadcrumb: string; title: string }> = {
-  overview: { breadcrumb: '控制面', title: '集群总览' },
-  rooms: { breadcrumb: '控制面', title: '房间管理' },
-  apikeys: { breadcrumb: '安全', title: 'API Keys 与审计' },
-  metrics: { breadcrumb: '可观测性', title: '监控指标' },
+  overview: { breadcrumb: 'Control Plane', title: 'Cluster Overview' },
+  rooms: { breadcrumb: 'Control Plane', title: 'Room Management' },
+  apikeys: { breadcrumb: 'Security', title: 'API Keys & Audit' },
+  metrics: { breadcrumb: 'Observability', title: 'Metrics' },
 }
 
 function ConsoleApp() {
   const { theme, initializing, isAuthenticated } = useConsole()
+  const { t } = useI18n()
   const [navPage, setNavPage] = useState<NavPage>('overview')
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null)
 
@@ -35,13 +37,13 @@ function ConsoleApp() {
   }
 
   const meta = selectedRoomId
-    ? { breadcrumb: '房间管理', title: selectedRoomId }
+    ? { breadcrumb: t('Room Management'), title: selectedRoomId }
     : PAGE_META[navPage]
 
   if (initializing) {
     return (
       <div className="min-h-screen w-full bg-background text-muted-foreground flex items-center justify-center text-sm">
-        正在验证会话状态...
+        {t('Verifying session...')}
       </div>
     )
   }
@@ -61,8 +63,8 @@ function ConsoleApp() {
       <AppShell
         activePage={navPage}
         onNavigate={handleNavigate}
-        breadcrumb={meta.breadcrumb}
-        pageTitle={meta.title}
+        breadcrumb={t(meta.breadcrumb)}
+        pageTitle={t(meta.title)}
       >
         {selectedRoomId ? (
           <RoomDetailPage
@@ -92,10 +94,12 @@ function ConsoleApp() {
 
 export default function App() {
   return (
-    <TooltipProvider delayDuration={200}>
-      <ConsoleProvider>
-        <ConsoleApp />
-      </ConsoleProvider>
-    </TooltipProvider>
+    <I18nProvider>
+      <TooltipProvider delayDuration={200}>
+        <ConsoleProvider>
+          <ConsoleApp />
+        </ConsoleProvider>
+      </TooltipProvider>
+    </I18nProvider>
   )
 }

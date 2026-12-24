@@ -25,6 +25,7 @@
 - **API Keys 与审计 (`ApiKeysPage`)**：创建带精细 Scope 与有效期的 `framedag_sk_...` 密钥、一次性展示与 `curl` 示例、吊销/删除密钥，以及操作审计日志列表。
 - **监控指标 (`MetricsPage`)**：抓取并解析 `framedag_management_api`（默认 `:3000/metrics`）与 `framedag_portal`（默认 `:8080/metrics`）暴露的 Prometheus 指标。
 - **演示模式 & 明暗双主题**：支持无后端本地预览及 Zinc 浅色/深色主题切换。
+- **i18n 双语**：默认英文，支持 **English / 简体中文** 切换（登录页与顶栏均提供语言切换器），选择写入 `localStorage.framedag_locale`，并同步 `<html lang>`。中文文案位于 `src/i18n/zh.ts`，新增文案使用英文原文作为 key 调用 `t(...)`。
 
 ## 本地开发与构建
 

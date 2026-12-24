@@ -52,6 +52,7 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useConsole } from '@/context/ConsoleContext'
+import { useI18n } from '@/i18n/I18nContext'
 import { ApiError } from '@/lib/api'
 import { decodeJwt, type DecodedJwtResult } from '@/lib/jwt'
 import type {
@@ -75,6 +76,7 @@ function isConferenceUnavailable(err: unknown): boolean {
 }
 
 export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
+  const { t, formatTime } = useI18n()
   const { client, config, refreshKey } = useConsole()
   const [activeTab, setActiveTab] = useState('participants')
 
@@ -158,11 +160,11 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         setTokenRole((prev) => (r.roles.some((x) => x.role === prev) ? prev : r.roles[0].role))
       }
     } catch (err) {
-      setRoomError(err instanceof Error ? err.message : '加载房间详情失败')
+      setRoomError(err instanceof Error ? err.message : t('Failed to load room details'))
     } finally {
       setLoadingRoom(false)
     }
-  }, [client, roomId])
+  }, [client, roomId, t])
 
   const loadLiveState = useCallback(async () => {
     setLoadingLive(true)
@@ -213,7 +215,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
   const handleMintToken = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!tokenUser.trim()) {
-      toast.error('请输入用户名')
+      toast.error(t('Please enter a username'))
       return
     }
     setMinting(true)
@@ -227,9 +229,9 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
       })
       setMintedToken(token.trim())
       setDecodedToken(decodeJwt(token.trim()))
-      toast.success('令牌签发成功')
+      toast.success(t('Token issued'))
     } catch (err) {
-      toast.error(err instanceof Error ? `签发失败：${err.message}` : '签发失败')
+      toast.error(err instanceof Error ? t('Issue failed: {error}', { error: err.message }) : t('Issue failed'))
     } finally {
       setMinting(false)
     }
@@ -253,11 +255,11 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
           subscribe: { audio: permSubAudio, video: permSubVideo },
         },
       })
-      toast.success('已更新参会者权限')
+      toast.success(t('Participant permissions updated'))
       setEditingPart(null)
       await loadLiveState()
     } catch (err) {
-      toast.error(err instanceof Error ? `更新失败：${err.message}` : '更新失败')
+      toast.error(err instanceof Error ? t('Update failed: {error}', { error: err.message }) : t('Update failed'))
     } finally {
       setSavingPerm(false)
     }
@@ -266,10 +268,10 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
   const handleDropParticipant = async (p: Participant) => {
     try {
       await client.dropParticipant(roomId, p.id)
-      toast.success(`已移除参会者「${p.user}」`)
+      toast.success(t('Removed participant "{user}"', { user: p.user }))
       await loadLiveState()
     } catch (err) {
-      toast.error(err instanceof Error ? `移除失败：${err.message}` : '移除失败')
+      toast.error(err instanceof Error ? t('Remove failed: {error}', { error: err.message }) : t('Remove failed'))
     }
   }
 
@@ -282,27 +284,27 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
           value: nextActive ? 'active' : 'inactive',
         },
       ])
-      toast.success(`${nextActive ? '已恢复' : '已静音/关闭'} ${trackType} 轨道`)
+      toast.success(nextActive ? t('Resumed {type} track', { type: trackType }) : t('Muted/stopped {type} track', { type: trackType }))
       await loadLiveState()
     } catch (err) {
-      toast.error(err instanceof Error ? `操作失败：${err.message}` : '操作失败')
+      toast.error(err instanceof Error ? t('Operation failed: {error}', { error: err.message }) : t('Operation failed'))
     }
   }
 
   const handleDeleteStream = async (streamId: string) => {
     try {
       await client.deleteStream(roomId, streamId)
-      toast.success('已删除媒体流')
+      toast.success(t('Media stream deleted'))
       await loadLiveState()
     } catch (err) {
-      toast.error(err instanceof Error ? `删除失败：${err.message}` : '删除失败')
+      toast.error(err instanceof Error ? t('Delete failed: {error}', { error: err.message }) : t('Delete failed'))
     }
   }
 
   const handleAddStreamingIn = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!streamInUrl.trim()) {
-      toast.error('请输入拉流地址')
+      toast.error(t('Please enter a source URL'))
       return
     }
     setAddingStreamIn(true)
@@ -311,12 +313,12 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         url: streamInUrl.trim(),
         transportProtocol: streamInTransport,
       })
-      toast.success('已添加外部拉流')
+      toast.success(t('External stream input added'))
       setStreamInOpen(false)
       setStreamInUrl('')
       await loadLiveState()
     } catch (err) {
-      toast.error(err instanceof Error ? `拉流失败：${err.message}` : '拉流失败')
+      toast.error(err instanceof Error ? t('Ingest failed: {error}', { error: err.message }) : t('Ingest failed'))
     } finally {
       setAddingStreamIn(false)
     }
@@ -325,7 +327,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
   const handleStartRecording = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!recStreamId.trim()) {
-      toast.error('请选择或输入源流 ID')
+      toast.error(t('Select or enter a source stream ID'))
       return
     }
     setStartingRec(true)
@@ -335,12 +337,12 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         media: { audio: { from: recStreamId.trim() }, video: { from: recStreamId.trim() } },
         ...(recUrl.trim() ? { url: recUrl.trim() } : {}),
       })
-      toast.success('已启动服务端录制')
+      toast.success(t('Server-side recording started'))
       setRecOpen(false)
       setRecUrl('')
       await loadLiveState()
     } catch (err) {
-      toast.error(err instanceof Error ? `启动录制失败：${err.message}` : '启动录制失败')
+      toast.error(err instanceof Error ? t('Failed to start recording: {error}', { error: err.message }) : t('Failed to start recording'))
     } finally {
       setStartingRec(false)
     }
@@ -349,7 +351,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
   const handleStartStreamingOut = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!outStreamId.trim() || !outUrl.trim()) {
-      toast.error('请填写源流 ID 与目标推流地址')
+      toast.error(t('Enter a source stream ID and target stream URL'))
       return
     }
     setStartingOut(true)
@@ -359,12 +361,12 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         url: outUrl.trim(),
         media: { audio: { from: outStreamId.trim() }, video: { from: outStreamId.trim() } },
       })
-      toast.success('已启动转推输出')
+      toast.success(t('Streaming output started'))
       setOutOpen(false)
       setOutUrl('')
       await loadLiveState()
     } catch (err) {
-      toast.error(err instanceof Error ? `启动推流失败：${err.message}` : '启动推流失败')
+      toast.error(err instanceof Error ? t('Failed to start streaming: {error}', { error: err.message }) : t('Failed to start streaming'))
     } finally {
       setStartingOut(false)
     }
@@ -373,7 +375,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
   const handleStartAnalytics = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!anaStreamId.trim() || !anaAlgo.trim()) {
-      toast.error('请填写源流 ID 与分析算法')
+      toast.error(t('Enter a source stream ID and analytics algorithm'))
       return
     }
     setStartingAna(true)
@@ -382,11 +384,11 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         algorithm: anaAlgo.trim(),
         media: { video: { from: anaStreamId.trim() } },
       })
-      toast.success('已启动 AI 视频分析任务')
+      toast.success(t('AI video analytics task started'))
       setAnaOpen(false)
       await loadLiveState()
     } catch (err) {
-      toast.error(err instanceof Error ? `启动分析失败：${err.message}` : '启动分析失败')
+      toast.error(err instanceof Error ? t('Failed to start analytics: {error}', { error: err.message }) : t('Failed to start analytics'))
     } finally {
       setStartingAna(false)
     }
@@ -395,18 +397,18 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
   const handleMakeSipCall = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!sipPeer.trim()) {
-      toast.error('请输入 SIP 对端 URI')
+      toast.error(t('Please enter a SIP peer URI'))
       return
     }
     setCallingSip(true)
     try {
       await client.makeSipCall(roomId, sipPeer.trim())
-      toast.success('已发起 SIP 呼叫')
+      toast.success(t('SIP call initiated'))
       setSipOpen(false)
       setSipPeer('')
       await loadLiveState()
     } catch (err) {
-      toast.error(err instanceof Error ? `SIP 呼叫失败：${err.message}` : 'SIP 呼叫失败')
+      toast.error(err instanceof Error ? t('SIP call failed: {error}', { error: err.message }) : t('SIP call failed'))
     } finally {
       setCallingSip(false)
     }
@@ -415,7 +417,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
   const handleStartCascade = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!casAddr.trim() || !casRemoteStream.trim()) {
-      toast.error('请填写远端集群地址与远端流 ID')
+      toast.error(t('Enter a remote cluster address and remote stream ID'))
       return
     }
     setStartingCas(true)
@@ -426,14 +428,14 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         remoteStreamId: casRemoteStream.trim(),
         useTls: casUseTls,
       })
-      toast.success('已建立跨集群级联')
+      toast.success(t('Cross-cluster cascade established'))
       setCasOpen(false)
       setCasAddr('')
       setCasRemoteRoom('')
       setCasRemoteStream('')
       await loadLiveState()
     } catch (err) {
-      toast.error(err instanceof Error ? `级联失败：${err.message}` : '级联失败')
+      toast.error(err instanceof Error ? t('Cascade failed: {error}', { error: err.message }) : t('Cascade failed'))
     } finally {
       setStartingCas(false)
     }
@@ -452,26 +454,29 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             onClick={onBack}
             className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
           >
-            <ArrowLeft className="size-3.5" /> 返回房间列表
+            <ArrowLeft className="size-3.5" /> {t('Back to Rooms')}
           </button>
           {loadingRoom ? (
             <Skeleton className="h-8 w-56" />
           ) : roomError ? (
-            <h1 className="text-xl font-semibold text-destructive">加载房间失败：{roomError}</h1>
+            <h1 className="text-xl font-semibold text-destructive">{t('Failed to load room: {error}', { error: roomError })}</h1>
           ) : (
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-2xl font-semibold tracking-tight">{room?.name ?? roomId}</h1>
               <Badge variant="outline" className="font-mono text-xs gap-1">
                 {roomId}
               </Badge>
-              <CopyButton value={roomId} label="复制房间 ID" />
+              <CopyButton value={roomId} label={t('Copy room ID')} />
             </div>
           )}
           {room && (
             <p className="text-xs text-muted-foreground tabular-nums">
-              参会上限 {room.participantLimit} · 推流上限 {room.inputLimit} · 角色{' '}
-              {room.roles?.map((r) => r.role).join(', ') || '默认'} · 视图{' '}
-              {room.views?.map((v) => v.label).join(', ') || '无'}
+              {t('Participants {participants} · Inputs {inputs} · Roles {roles} · Views {views}', {
+                participants: room.participantLimit,
+                inputs: room.inputLimit,
+                roles: room.roles?.map((r) => r.role).join(', ') || t('Default'),
+                views: room.views?.map((v) => v.label).join(', ') || t('None'),
+              })}
             </p>
           )}
         </div>
@@ -479,11 +484,11 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         <div className="flex items-center gap-2 shrink-0">
           <Button variant="outline" size="sm" onClick={() => void loadLiveState()} disabled={loadingLive}>
             <RefreshCw className={`size-3.5 ${loadingLive ? 'animate-spin' : ''}`} />
-            刷新状态
+            {t('Refresh Status')}
           </Button>
           <Button size="sm" onClick={() => setActiveTab('tokens')} id="btn-quick-mint-tab">
             <KeyRound className="size-3.5" />
-            签发令牌
+            {t('Issue Token')}
           </Button>
         </div>
       </div>
@@ -493,9 +498,9 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         <div className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300">
           <Info className="size-4 mt-0.5 shrink-0" />
           <div className="space-y-0.5">
-            <div className="font-medium">Conference Agent 当前未连接（HTTP 503）</div>
+            <div className="font-medium">{t('Conference Agent is not connected (HTTP 503)')}</div>
             <div className="opacity-90">
-              管理面（房间配置、令牌签发、服务凭证、监控指标）均可正常使用；参会者、实时媒体流、录制、推流、AI 分析、SIP 与级联功能在启动 framedag_conference_agent 后自动可用。
+              {t('Management features (room config, token issuance, service credentials, metrics) remain available. Participants, live media streams, recording, streaming, AI analytics, SIP and cascading become available after starting framedag_conference_agent.')}
             </div>
           </div>
         </div>
@@ -505,19 +510,19 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
           <TabsTrigger value="participants" id="tab-participants">
-            <Users className="size-3.5" /> 参会者 ({participants.length})
+            <Users className="size-3.5" /> {t('Participants')} ({participants.length})
           </TabsTrigger>
           <TabsTrigger value="streams" id="tab-streams">
-            <Video className="size-3.5" /> 媒体流 ({streams.length})
+            <Video className="size-3.5" /> {t('Media Streams')} ({streams.length})
           </TabsTrigger>
           <TabsTrigger value="egress" id="tab-egress">
-            <Disc3 className="size-3.5" /> 录制与推流 ({recordings.length + streamingOuts.length})
+            <Disc3 className="size-3.5" /> {t('Recording & Streaming')} ({recordings.length + streamingOuts.length})
           </TabsTrigger>
           <TabsTrigger value="extensions" id="tab-extensions">
-            <Brain className="size-3.5" /> 扩展能力 ({analytics.length + sipCalls.length + cascades.length})
+            <Brain className="size-3.5" /> {t('Extensions')} ({analytics.length + sipCalls.length + cascades.length})
           </TabsTrigger>
           <TabsTrigger value="tokens" id="tab-tokens">
-            <KeyRound className="size-3.5" /> 令牌与 WHIP/WHEP
+            <KeyRound className="size-3.5" /> {t('Tokens & WHIP/WHEP')}
           </TabsTrigger>
         </TabsList>
 
@@ -525,23 +530,23 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         <TabsContent value="participants">
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">在线参会者</CardTitle>
-              <CardDescription>查看当前加入房间的客户端、角色及音视频发布/订阅权限</CardDescription>
+              <CardTitle className="text-base">{t('Online Participants')}</CardTitle>
+              <CardDescription>{t('View connected clients, roles and audio/video publish and subscribe permissions')}</CardDescription>
             </CardHeader>
             <CardContent className="p-0">
               {participants.length === 0 ? (
                 <div className="py-12 text-center text-sm text-muted-foreground">
-                  {agentOffline ? 'Conference Agent 离线，暂无法查询在线参会者' : '当前房间暂无在线参会者'}
+                  {agentOffline ? t('Conference Agent is offline; online participants cannot be queried') : t('No online participants in this room')}
                 </div>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>用户</TableHead>
-                      <TableHead>参会者 ID</TableHead>
-                      <TableHead>角色</TableHead>
-                      <TableHead>权限</TableHead>
-                      <TableHead className="text-right">操作</TableHead>
+                      <TableHead>{t('User')}</TableHead>
+                      <TableHead>{t('Participant ID')}</TableHead>
+                      <TableHead>{t('Role')}</TableHead>
+                      <TableHead>{t('Permissions')}</TableHead>
+                      <TableHead className="text-right">{t('Actions')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -555,30 +560,30 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                         <TableCell>
                           <div className="flex flex-wrap gap-1 text-[10px]">
                             <Badge variant={p.permission?.publish?.audio ? 'success' : 'outline'}>
-                              发·音
+                              {t('Pub A')}
                             </Badge>
                             <Badge variant={p.permission?.publish?.video ? 'success' : 'outline'}>
-                              发·视
+                              {t('Pub V')}
                             </Badge>
                             <Badge variant={p.permission?.subscribe?.audio ? 'info' : 'outline'}>
-                              收·音
+                              {t('Sub A')}
                             </Badge>
                             <Badge variant={p.permission?.subscribe?.video ? 'info' : 'outline'}>
-                              收·视
+                              {t('Sub V')}
                             </Badge>
                           </div>
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="inline-flex items-center gap-1">
                             <Button variant="ghost" size="sm" onClick={() => openEditPerm(p)}>
-                              <Shield className="size-3.5" /> 权限
+                              <Shield className="size-3.5" /> {t('Permissions')}
                             </Button>
                             <Button
                               variant="ghost"
                               size="icon-sm"
                               className="text-destructive hover:text-destructive"
                               onClick={() => void handleDropParticipant(p)}
-                              title="踢出房间"
+                              title={t('Kick from room')}
                             >
                               <Trash2 className="size-3.5" />
                             </Button>
@@ -598,27 +603,27 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
           <Card>
             <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
               <div>
-                <CardTitle className="text-base">房间媒体流</CardTitle>
-                <CardDescription>管理 forward/mixed 流轨道状态，或从外部 RTSP/RTMP 拉流接入</CardDescription>
+                <CardTitle className="text-base">{t('Room Media Streams')}</CardTitle>
+                <CardDescription>{t('Manage forward/mixed stream track state or ingest external RTSP/RTMP sources')}</CardDescription>
               </div>
               <Button size="sm" onClick={() => setStreamInOpen(true)} disabled={agentOffline}>
-                <Plus className="size-3.5" /> 拉流接入 (Streaming In)
+                <Plus className="size-3.5" /> {t('Streaming In')}
               </Button>
             </CardHeader>
             <CardContent className="p-0">
               {streams.length === 0 ? (
                 <div className="py-12 text-center text-sm text-muted-foreground">
-                  {agentOffline ? 'Conference Agent 离线，暂无法查询实时媒体流' : '当前房间暂无活跃媒体流'}
+                  {agentOffline ? t('Conference Agent is offline; live media streams cannot be queried') : t('No active media streams in this room')}
                 </div>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>流 ID</TableHead>
-                      <TableHead>类型</TableHead>
-                      <TableHead>音视频轨道</TableHead>
-                      <TableHead>视图</TableHead>
-                      <TableHead className="text-right">操作</TableHead>
+                      <TableHead>{t('Stream ID')}</TableHead>
+                      <TableHead>{t('Type')}</TableHead>
+                      <TableHead>{t('Tracks')}</TableHead>
+                      <TableHead>{t('Views')}</TableHead>
+                      <TableHead className="text-right">{t('Actions')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -632,7 +637,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                           <TableCell className="font-mono text-xs">
                             <div className="flex items-center gap-1">
                               <span className="truncate max-w-[160px]">{st.id}</span>
-                              <CopyButton value={st.id} label="复制流 ID" />
+                              <CopyButton value={st.id} label={t('Copy stream ID')} />
                             </div>
                           </TableCell>
                           <TableCell>
@@ -669,7 +674,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                                   variant="ghost"
                                   size="icon-sm"
                                   onClick={() => void handleToggleTrack(st, 'audio', !audioActive)}
-                                  title={audioActive ? '静音音频' : '恢复音频'}
+                                  title={audioActive ? t('Mute audio') : t('Resume audio')}
                                 >
                                   {audioActive ? (
                                     <Volume2 className="size-3.5" />
@@ -684,7 +689,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                                   size="sm"
                                   onClick={() => void handleToggleTrack(st, 'video', !videoActive)}
                                 >
-                                  {videoActive ? '暂停视频' : '恢复视频'}
+                                  {videoActive ? t('Pause video') : t('Resume video')}
                                 </Button>
                               )}
                               <Button
@@ -692,7 +697,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                                 size="icon-sm"
                                 className="text-destructive hover:text-destructive"
                                 onClick={() => void handleDeleteStream(st.id)}
-                                title="删除流"
+                                title={t('Delete stream')}
                               >
                                 <Trash2 className="size-3.5" />
                               </Button>
@@ -714,24 +719,24 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
               <div>
                 <CardTitle className="text-base flex items-center gap-2">
-                  <Disc3 className="size-4 text-muted-foreground" /> 服务端录制
+                  <Disc3 className="size-4 text-muted-foreground" /> {t('Server Recording')}
                 </CardTitle>
-                <CardDescription>将房间音视频流录制为 MP4 / MKV 文件</CardDescription>
+                <CardDescription>{t('Record room audio/video streams to MP4 / MKV files')}</CardDescription>
               </div>
               <Button size="sm" onClick={() => setRecOpen(true)} disabled={agentOffline}>
-                <Plus className="size-3.5" /> 开始录制
+                <Plus className="size-3.5" /> {t('Start Recording')}
               </Button>
             </CardHeader>
             <CardContent className="p-0">
               {recordings.length === 0 ? (
-                <div className="py-8 text-center text-sm text-muted-foreground">暂无进行中的录制任务</div>
+                <div className="py-8 text-center text-sm text-muted-foreground">{t('No active recording tasks')}</div>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>任务 ID</TableHead>
-                      <TableHead>存储路径 / URL</TableHead>
-                      <TableHead className="text-right">操作</TableHead>
+                      <TableHead>{t('Task ID')}</TableHead>
+                      <TableHead>{t('Storage Path / URL')}</TableHead>
+                      <TableHead className="text-right">{t('Actions')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -749,14 +754,14 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                             onClick={async () => {
                               try {
                                 await client.stopRecording(roomId, r.id)
-                                toast.success('已停止录制')
+                                toast.success(t('Recording stopped'))
                                 await loadLiveState()
                               } catch (err) {
-                                toast.error(err instanceof Error ? err.message : '停止失败')
+                                toast.error(err instanceof Error ? err.message : t('Stop failed'))
                               }
                             }}
                           >
-                            停止
+                            {t('Stop')}
                           </Button>
                         </TableCell>
                       </TableRow>
@@ -771,24 +776,24 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
               <div>
                 <CardTitle className="text-base flex items-center gap-2">
-                  <Radio className="size-4 text-muted-foreground" /> 转推输出 (Streaming Out)
+                  <Radio className="size-4 text-muted-foreground" /> {t('Streaming Out')}
                 </CardTitle>
-                <CardDescription>将房间媒体流转推至 RTMP / HLS / RTSP CDN</CardDescription>
+                <CardDescription>{t('Forward room media streams to RTMP / HLS / RTSP CDNs')}</CardDescription>
               </div>
               <Button size="sm" onClick={() => setOutOpen(true)} disabled={agentOffline}>
-                <Plus className="size-3.5" /> 启动推流
+                <Plus className="size-3.5" /> {t('Start Streaming')}
               </Button>
             </CardHeader>
             <CardContent className="p-0">
               {streamingOuts.length === 0 ? (
-                <div className="py-8 text-center text-sm text-muted-foreground">暂无进行中的推流任务</div>
+                <div className="py-8 text-center text-sm text-muted-foreground">{t('No active streaming tasks')}</div>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>任务 ID</TableHead>
-                      <TableHead>目标地址</TableHead>
-                      <TableHead className="text-right">操作</TableHead>
+                      <TableHead>{t('Task ID')}</TableHead>
+                      <TableHead>{t('Target URL')}</TableHead>
+                      <TableHead className="text-right">{t('Actions')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -804,14 +809,14 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                             onClick={async () => {
                               try {
                                 await client.stopStreamingOut(roomId, o.id)
-                                toast.success('已停止推流')
+                                toast.success(t('Streaming stopped'))
                                 await loadLiveState()
                               } catch (err) {
-                                toast.error(err instanceof Error ? err.message : '停止失败')
+                                toast.error(err instanceof Error ? err.message : t('Stop failed'))
                               }
                             }}
                           >
-                            停止
+                            {t('Stop')}
                           </Button>
                         </TableCell>
                       </TableRow>
@@ -829,24 +834,24 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
               <div>
                 <CardTitle className="text-base flex items-center gap-2">
-                  <Brain className="size-4 text-muted-foreground" /> AI 视频分析 (Analytics)
+                  <Brain className="size-4 text-muted-foreground" /> {t('AI Video Analytics')}
                 </CardTitle>
-                <CardDescription>挂载独立进程 framedag_analytics_agent 执行智能分析流水线</CardDescription>
+                <CardDescription>{t('Runs analytics pipelines in the standalone framedag_analytics_agent process')}</CardDescription>
               </div>
               <Button size="sm" onClick={() => setAnaOpen(true)} disabled={agentOffline}>
-                <Plus className="size-3.5" /> 启动分析
+                <Plus className="size-3.5" /> {t('Start Analytics')}
               </Button>
             </CardHeader>
             <CardContent className="p-0">
               {analytics.length === 0 ? (
-                <div className="py-8 text-center text-sm text-muted-foreground">暂无运行中的分析任务</div>
+                <div className="py-8 text-center text-sm text-muted-foreground">{t('No running analytics tasks')}</div>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>任务 ID</TableHead>
-                      <TableHead>算法</TableHead>
-                      <TableHead className="text-right">操作</TableHead>
+                      <TableHead>{t('Task ID')}</TableHead>
+                      <TableHead>{t('Algorithm')}</TableHead>
+                      <TableHead className="text-right">{t('Actions')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -866,14 +871,14 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                             onClick={async () => {
                               try {
                                 await client.stopAnalytics(roomId, a.id)
-                                toast.success('已停止分析任务')
+                                toast.success(t('Analytics task stopped'))
                                 await loadLiveState()
                               } catch (err) {
-                                toast.error(err instanceof Error ? err.message : '停止失败')
+                                toast.error(err instanceof Error ? err.message : t('Stop failed'))
                               }
                             }}
                           >
-                            停止
+                            {t('Stop')}
                           </Button>
                         </TableCell>
                       </TableRow>
@@ -888,25 +893,25 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
               <div>
                 <CardTitle className="text-base flex items-center gap-2">
-                  <PhoneCall className="size-4 text-muted-foreground" /> SIP 呼叫桥接
+                  <PhoneCall className="size-4 text-muted-foreground" /> {t('SIP Call Bridging')}
                 </CardTitle>
-                <CardDescription>通过 framedag_sip_gateway 呼出或管理会议内 SIP 终端</CardDescription>
+                <CardDescription>{t('Place or manage in-room SIP calls through framedag_sip_gateway')}</CardDescription>
               </div>
               <Button size="sm" onClick={() => setSipOpen(true)} disabled={agentOffline}>
-                <Plus className="size-3.5" /> 发起呼叫
+                <Plus className="size-3.5" /> {t('Place Call')}
               </Button>
             </CardHeader>
             <CardContent className="p-0">
               {sipCalls.length === 0 ? (
-                <div className="py-8 text-center text-sm text-muted-foreground">暂无活跃 SIP 呼叫</div>
+                <div className="py-8 text-center text-sm text-muted-foreground">{t('No active SIP calls')}</div>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>呼叫 ID</TableHead>
-                      <TableHead>对端 URI</TableHead>
-                      <TableHead>方向</TableHead>
-                      <TableHead className="text-right">操作</TableHead>
+                      <TableHead>{t('Call ID')}</TableHead>
+                      <TableHead>{t('Peer URI')}</TableHead>
+                      <TableHead>{t('Direction')}</TableHead>
+                      <TableHead className="text-right">{t('Actions')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -925,14 +930,14 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                             onClick={async () => {
                               try {
                                 await client.endSipCall(roomId, c.id)
-                                toast.success('已挂断 SIP 呼叫')
+                                toast.success(t('SIP call ended'))
                                 await loadLiveState()
                               } catch (err) {
-                                toast.error(err instanceof Error ? err.message : '挂断失败')
+                                toast.error(err instanceof Error ? err.message : t('Hang up failed'))
                               }
                             }}
                           >
-                            挂断
+                            {t('Hang Up')}
                           </Button>
                         </TableCell>
                       </TableRow>
@@ -947,26 +952,26 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
               <div>
                 <CardTitle className="text-base flex items-center gap-2">
-                  <Globe2 className="size-4 text-muted-foreground" /> 跨集群级联 (Cascading)
+                  <Globe2 className="size-4 text-muted-foreground" /> {t('Cross-Cluster Cascading')}
                 </CardTitle>
-                <CardDescription>订阅远端 FrameDAG 集群的媒体流并引入当前房间</CardDescription>
+                <CardDescription>{t('Subscribe to media streams from a remote FrameDAG cluster into this room')}</CardDescription>
               </div>
               <Button size="sm" onClick={() => setCasOpen(true)} disabled={agentOffline}>
-                <Plus className="size-3.5" /> 建立级联
+                <Plus className="size-3.5" /> {t('Create Cascade')}
               </Button>
             </CardHeader>
             <CardContent className="p-0">
               {cascades.length === 0 ? (
-                <div className="py-8 text-center text-sm text-muted-foreground">暂无活跃级联连接</div>
+                <div className="py-8 text-center text-sm text-muted-foreground">{t('No active cascade connections')}</div>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>级联 ID</TableHead>
-                      <TableHead>远端地址</TableHead>
-                      <TableHead>远端流 ID</TableHead>
-                      <TableHead>状态</TableHead>
-                      <TableHead className="text-right">操作</TableHead>
+                      <TableHead>{t('Cascade ID')}</TableHead>
+                      <TableHead>{t('Remote Address')}</TableHead>
+                      <TableHead>{t('Remote Stream ID')}</TableHead>
+                      <TableHead>{t('Status')}</TableHead>
+                      <TableHead className="text-right">{t('Actions')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -988,14 +993,14 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                             onClick={async () => {
                               try {
                                 await client.stopCascade(roomId, c.id)
-                                toast.success('已断开级联')
+                                toast.success(t('Cascade disconnected'))
                                 await loadLiveState()
                               } catch (err) {
-                                toast.error(err instanceof Error ? err.message : '断开失败')
+                                toast.error(err instanceof Error ? err.message : t('Disconnect failed'))
                               }
                             }}
                           >
-                            断开
+                            {t('Disconnect')}
                           </Button>
                         </TableCell>
                       </TableRow>
@@ -1012,14 +1017,14 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">签发一次性入会令牌</CardTitle>
-                <CardDescription>调用 POST /v1/rooms/:room/tokens 生成标准 Ed25519 (EdDSA) Room JWT</CardDescription>
+                <CardTitle className="text-base">{t('Issue One-Time Join Token')}</CardTitle>
+                <CardDescription>{t('Calls POST /v1/rooms/:room/tokens to generate a standard Ed25519 (EdDSA) Room JWT')}</CardDescription>
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleMintToken} className="space-y-4">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="grid gap-1.5">
-                      <Label htmlFor="tok-user">用户名</Label>
+                      <Label htmlFor="tok-user">{t('Username')}</Label>
                       <Input
                         id="tok-user"
                         value={tokenUser}
@@ -1028,7 +1033,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                       />
                     </div>
                     <div className="grid gap-1.5">
-                      <Label htmlFor="tok-role">角色</Label>
+                      <Label htmlFor="tok-role">{t('Role')}</Label>
                       <Input
                         id="tok-role"
                         value={tokenRole}
@@ -1039,7 +1044,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="grid gap-1.5">
-                      <Label htmlFor="tok-region">区域偏好（可选）</Label>
+                      <Label htmlFor="tok-region">{t('Region preference (optional)')}</Label>
                       <Input
                         id="tok-region"
                         value={tokenRegion}
@@ -1048,7 +1053,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                       />
                     </div>
                     <div className="grid gap-1.5">
-                      <Label htmlFor="tok-isp">运营商偏好（可选）</Label>
+                      <Label htmlFor="tok-isp">{t('ISP preference (optional)')}</Label>
                       <Input
                         id="tok-isp"
                         value={tokenIsp}
@@ -1059,7 +1064,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                   </div>
                   <Button type="submit" disabled={minting} id="btn-mint-token">
                     <KeyRound className="size-4" />
-                    {minting ? '签发中...' : '生成 Room JWT'}
+                    {minting ? t('Issuing...') : t('Generate Room JWT')}
                   </Button>
                 </form>
 
@@ -1070,11 +1075,11 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                         <span className="text-xs font-medium">Room JWT (EdDSA / Ed25519)</span>
                         {decodedToken?.expiresAt && (
                           <Badge variant={decodedToken.isExpired ? 'destructive' : 'success'} className="text-[10px]">
-                            {decodedToken.isExpired ? '已过期' : `过期于 ${decodedToken.expiresAt.toLocaleTimeString('zh-CN')}`}
+                            {decodedToken.isExpired ? t('Expired') : t('Expires at {time}', { time: formatTime(decodedToken.expiresAt) })}
                           </Badge>
                         )}
                       </div>
-                      <CopyButton value={mintedToken} label="复制 JWT" size="sm" />
+                      <CopyButton value={mintedToken} label={t('Copy JWT')} size="sm" />
                     </div>
                     <pre
                       id="minted-token-output"
@@ -1111,14 +1116,14 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
 
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">WHIP / WHEP 接入命令</CardTitle>
-                <CardDescription>使用标准 WebRTC HTTP 协议推流或拉流（基于 Portal 网关）</CardDescription>
+                <CardTitle className="text-base">{t('WHIP / WHEP Commands')}</CardTitle>
+                <CardDescription>{t('Publish or pull streams using standard WebRTC HTTP through the Portal gateway')}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs font-medium">
-                    <span>WHIP 推流端点</span>
-                    <CopyButton value={whipUrl} label="复制 URL" size="sm" />
+                    <span>{t('WHIP Publish Endpoint')}</span>
+                    <CopyButton value={whipUrl} label={t('Copy URL')} size="sm" />
                   </div>
                   <pre className="rounded-md border bg-muted/40 p-2.5 font-mono text-[11px] overflow-x-auto">
 {`curl -X POST "${whipUrl}" \\
@@ -1130,8 +1135,8 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs font-medium">
-                    <span>WHEP 拉流端点</span>
-                    <CopyButton value={whepUrl} label="复制 URL" size="sm" />
+                    <span>{t('WHEP Pull Endpoint')}</span>
+                    <CopyButton value={whepUrl} label={t('Copy URL')} size="sm" />
                   </div>
                   <pre className="rounded-md border bg-muted/40 p-2.5 font-mono text-[11px] overflow-x-auto">
 {`curl -X POST "${whepUrl}" \\
@@ -1150,35 +1155,35 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
       <Dialog open={editingPart !== null} onOpenChange={(o) => !o && setEditingPart(null)}>
         <DialogContent className="sm:max-w-[400px]">
           <DialogHeader>
-            <DialogTitle>调整参会者权限</DialogTitle>
+            <DialogTitle>{t('Adjust Participant Permissions')}</DialogTitle>
             <DialogDescription>
               {editingPart?.user}（<span className="font-mono text-xs">{editingPart?.id}</span>）
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-2 text-sm">
             <label className="flex items-center justify-between">
-              <span>允许发布音频</span>
+              <span>{t('Allow audio publish')}</span>
               <Switch checked={permPubAudio} onCheckedChange={setPermPubAudio} />
             </label>
             <label className="flex items-center justify-between">
-              <span>允许发布视频</span>
+              <span>{t('Allow video publish')}</span>
               <Switch checked={permPubVideo} onCheckedChange={setPermPubVideo} />
             </label>
             <label className="flex items-center justify-between">
-              <span>允许订阅音频</span>
+              <span>{t('Allow audio subscribe')}</span>
               <Switch checked={permSubAudio} onCheckedChange={setPermSubAudio} />
             </label>
             <label className="flex items-center justify-between">
-              <span>允许订阅视频</span>
+              <span>{t('Allow video subscribe')}</span>
               <Switch checked={permSubVideo} onCheckedChange={setPermSubVideo} />
             </label>
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setEditingPart(null)}>
-              取消
+              {t('Cancel')}
             </Button>
             <Button onClick={handleSavePerm} disabled={savingPerm}>
-              {savingPerm ? '保存中...' : '保存'}
+              {savingPerm ? t('Saving...') : t('Save')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1189,12 +1194,12 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         <DialogContent className="sm:max-w-[440px]">
           <form onSubmit={handleAddStreamingIn}>
             <DialogHeader>
-              <DialogTitle>外部拉流接入 (Streaming In)</DialogTitle>
-              <DialogDescription>支持 RTSP / RTMP / HTTP-FLV 等媒体源地址</DialogDescription>
+              <DialogTitle>{t('External Stream In (Streaming In)')}</DialogTitle>
+              <DialogDescription>{t('Supports RTSP / RTMP / HTTP-FLV source URLs')}</DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-1.5">
-                <Label htmlFor="in-url">源流地址</Label>
+                <Label htmlFor="in-url">{t('Source URL')}</Label>
                 <Input
                   id="in-url"
                   placeholder="rtsp://192.168.1.10:554/stream"
@@ -1204,7 +1209,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label>传输协议</Label>
+                <Label>{t('Transport Protocol')}</Label>
                 <Select value={streamInTransport} onValueChange={setStreamInTransport}>
                   <SelectTrigger>
                     <SelectValue />
@@ -1218,10 +1223,10 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             </div>
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => setStreamInOpen(false)}>
-                取消
+                {t('Cancel')}
               </Button>
               <Button type="submit" disabled={addingStreamIn}>
-                {addingStreamIn ? '接入中...' : '确认拉流'}
+                {addingStreamIn ? t('Adding...') : t('Add Stream')}
               </Button>
             </DialogFooter>
           </form>
@@ -1233,11 +1238,11 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         <DialogContent className="sm:max-w-[440px]">
           <form onSubmit={handleStartRecording}>
             <DialogHeader>
-              <DialogTitle>启动服务端录制</DialogTitle>
+              <DialogTitle>{t('Start Server Recording')}</DialogTitle>
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-1.5">
-                <Label htmlFor="rec-stream">源流 ID</Label>
+                <Label htmlFor="rec-stream">{t('Source Stream ID')}</Label>
                 <Input
                   id="rec-stream"
                   value={recStreamId}
@@ -1247,7 +1252,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label>封装格式</Label>
+                <Label>{t('Container Format')}</Label>
                 <Select value={recContainer} onValueChange={setRecContainer}>
                   <SelectTrigger>
                     <SelectValue />
@@ -1259,7 +1264,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 </Select>
               </div>
               <div className="grid gap-1.5">
-                <Label htmlFor="rec-url">输出路径（可选）</Label>
+                <Label htmlFor="rec-url">{t('Output path (optional)')}</Label>
                 <Input
                   id="rec-url"
                   value={recUrl}
@@ -1271,10 +1276,10 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             </div>
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => setRecOpen(false)}>
-                取消
+                {t('Cancel')}
               </Button>
               <Button type="submit" disabled={startingRec}>
-                {startingRec ? '启动中...' : '开始录制'}
+                {startingRec ? t('Starting...') : t('Start Recording')}
               </Button>
             </DialogFooter>
           </form>
@@ -1286,11 +1291,11 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         <DialogContent className="sm:max-w-[440px]">
           <form onSubmit={handleStartStreamingOut}>
             <DialogHeader>
-              <DialogTitle>启动转推输出</DialogTitle>
+              <DialogTitle>{t('Start Streaming Output')}</DialogTitle>
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-1.5">
-                <Label htmlFor="out-stream">源流 ID</Label>
+                <Label htmlFor="out-stream">{t('Source Stream ID')}</Label>
                 <Input
                   id="out-stream"
                   value={outStreamId}
@@ -1299,7 +1304,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label>协议</Label>
+                <Label>{t('Protocol')}</Label>
                 <Select value={outProtocol} onValueChange={setOutProtocol}>
                   <SelectTrigger>
                     <SelectValue />
@@ -1312,7 +1317,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 </Select>
               </div>
               <div className="grid gap-1.5">
-                <Label htmlFor="out-url">推流目标 URL</Label>
+                <Label htmlFor="out-url">{t('Target Stream URL')}</Label>
                 <Input
                   id="out-url"
                   value={outUrl}
@@ -1324,10 +1329,10 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             </div>
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => setOutOpen(false)}>
-                取消
+                {t('Cancel')}
               </Button>
               <Button type="submit" disabled={startingOut}>
-                {startingOut ? '启动中...' : '启动推流'}
+                {startingOut ? t('Starting...') : t('Start Streaming')}
               </Button>
             </DialogFooter>
           </form>
@@ -1339,11 +1344,11 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         <DialogContent className="sm:max-w-[440px]">
           <form onSubmit={handleStartAnalytics}>
             <DialogHeader>
-              <DialogTitle>启动 AI 分析任务</DialogTitle>
+              <DialogTitle>{t('Start AI Analytics Task')}</DialogTitle>
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-1.5">
-                <Label htmlFor="ana-stream">源视频流 ID</Label>
+                <Label htmlFor="ana-stream">{t('Source Video Stream ID')}</Label>
                 <Input
                   id="ana-stream"
                   value={anaStreamId}
@@ -1352,7 +1357,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label htmlFor="ana-algo">算法插件名称</Label>
+                <Label htmlFor="ana-algo">{t('Analytics Plugin Name')}</Label>
                 <Input
                   id="ana-algo"
                   value={anaAlgo}
@@ -1364,10 +1369,10 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             </div>
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => setAnaOpen(false)}>
-                取消
+                {t('Cancel')}
               </Button>
               <Button type="submit" disabled={startingAna}>
-                {startingAna ? '启动中...' : '确认启动'}
+                {startingAna ? t('Starting...') : t('Start')}
               </Button>
             </DialogFooter>
           </form>
@@ -1379,11 +1384,11 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         <DialogContent className="sm:max-w-[440px]">
           <form onSubmit={handleMakeSipCall}>
             <DialogHeader>
-              <DialogTitle>发起 SIP 呼叫</DialogTitle>
+              <DialogTitle>{t('Place SIP Call')}</DialogTitle>
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-1.5">
-                <Label htmlFor="sip-peer">对端 SIP URI</Label>
+                <Label htmlFor="sip-peer">{t('Peer SIP URI')}</Label>
                 <Input
                   id="sip-peer"
                   value={sipPeer}
@@ -1395,10 +1400,10 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             </div>
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => setSipOpen(false)}>
-                取消
+                {t('Cancel')}
               </Button>
               <Button type="submit" disabled={callingSip}>
-                {callingSip ? '呼叫中...' : '拨号'}
+                {callingSip ? t('Calling...') : t('Dial')}
               </Button>
             </DialogFooter>
           </form>
@@ -1410,11 +1415,11 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         <DialogContent className="sm:max-w-[460px]">
           <form onSubmit={handleStartCascade}>
             <DialogHeader>
-              <DialogTitle>建立跨集群级联</DialogTitle>
+              <DialogTitle>{t('Create Cross-Cluster Cascade')}</DialogTitle>
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-1.5">
-                <Label htmlFor="cas-addr">远端 Conference 地址</Label>
+                <Label htmlFor="cas-addr">{t('Remote Conference Address')}</Label>
                 <Input
                   id="cas-addr"
                   value={casAddr}
@@ -1424,7 +1429,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label htmlFor="cas-room">远端房间 ID（可选）</Label>
+                <Label htmlFor="cas-room">{t('Remote Room ID (optional)')}</Label>
                 <Input
                   id="cas-room"
                   value={casRemoteRoom}
@@ -1433,7 +1438,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label htmlFor="cas-stream">远端流 ID</Label>
+                <Label htmlFor="cas-stream">{t('Remote Stream ID')}</Label>
                 <Input
                   id="cas-stream"
                   value={casRemoteStream}
@@ -1442,16 +1447,16 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 />
               </div>
               <label className="flex items-center justify-between text-sm">
-                <span>启用 TLS 加密传输</span>
+                <span>{t('Enable TLS encrypted transport')}</span>
                 <Switch checked={casUseTls} onCheckedChange={setCasUseTls} />
               </label>
             </div>
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => setCasOpen(false)}>
-                取消
+                {t('Cancel')}
               </Button>
               <Button type="submit" disabled={startingCas}>
-                {startingCas ? '连接中...' : '建立级联'}
+                {startingCas ? t('Connecting...') : t('Create Cascade')}
               </Button>
             </DialogFooter>
           </form>

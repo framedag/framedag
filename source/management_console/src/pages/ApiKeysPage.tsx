@@ -35,20 +35,14 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useConsole } from '@/context/ConsoleContext'
+import { useI18n } from '@/i18n/I18nContext'
 import { ALL_SCOPES, type ApiKeyRecord, type AuditLogRecord } from '@/lib/types'
 
-function formatTimeMs(ts: number): string {
-  if (!ts) return '—'
-  return new Date(ts).toLocaleString('zh-CN', { hour12: false })
-}
-
-function formatExpirySec(sec: number): string {
-  if (!sec) return '永不过期'
-  return new Date(sec * 1000).toLocaleDateString('zh-CN')
-}
-
 export function ApiKeysPage() {
+  const { t, formatDate, formatDateTime } = useI18n()
   const { client, config, user, hasScope, refreshKey } = useConsole()
+  const formatTimeMs = (ts: number) => (ts ? formatDateTime(ts, { hour12: false }) : '—')
+  const formatExpirySec = (sec: number) => (sec ? formatDate(sec * 1000) : t('Never expires'))
   const [keys, setKeys] = useState<ApiKeyRecord[]>([])
   const [logs, setLogs] = useState<AuditLogRecord[]>([])
   const [loading, setLoading] = useState(true)
@@ -84,11 +78,11 @@ export function ApiKeysPage() {
       setKeys(Array.isArray(kList) ? kList : [])
       setLogs(Array.isArray(aList) ? aList : [])
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载 API Keys 失败')
+      setError(err instanceof Error ? err.message : t('Failed to load API Keys'))
     } finally {
       setLoading(false)
     }
-  }, [client, canManage])
+  }, [client, canManage, t])
 
   useEffect(() => {
     void loadData()
@@ -103,11 +97,11 @@ export function ApiKeysPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!newName.trim()) {
-      toast.error('请输入 API Key 名称')
+      toast.error(t('Please enter an API Key name'))
       return
     }
     if (selectedScopes.length === 0) {
-      toast.error('请至少选择一个权限 Scope')
+      toast.error(t('Select at least one permission scope'))
       return
     }
     setCreating(true)
@@ -120,10 +114,10 @@ export function ApiKeysPage() {
       setCreateOpen(false)
       setNewName('')
       setCreatedKey(created)
-      toast.success(`已创建 API Key「${created.name}」`)
+      toast.success(t('Created API Key "{name}"', { name: created.name }))
       await loadData()
     } catch (err) {
-      toast.error(err instanceof Error ? `创建失败：${err.message}` : '创建失败')
+      toast.error(err instanceof Error ? t('Create failed: {error}', { error: err.message }) : t('Create failed'))
     } finally {
       setCreating(false)
     }
@@ -132,10 +126,10 @@ export function ApiKeysPage() {
   const handleRevoke = async (k: ApiKeyRecord) => {
     try {
       await client.revokeApiKey(k.id)
-      toast.success(`已吊销 ${k.name}`)
+      toast.success(t('Revoked {name}', { name: k.name }))
       await loadData()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '吊销失败')
+      toast.error(err instanceof Error ? err.message : t('Revoke failed'))
     }
   }
 
@@ -143,11 +137,11 @@ export function ApiKeysPage() {
     if (!deletingKey) return
     try {
       await client.deleteApiKey(deletingKey.id)
-      toast.success(`已删除 ${deletingKey.name}`)
+      toast.success(t('Deleted {name}', { name: deletingKey.name }))
       setDeletingKey(null)
       await loadData()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '删除失败')
+      toast.error(err instanceof Error ? err.message : t('Delete failed'))
     }
   }
 
@@ -159,15 +153,15 @@ export function ApiKeysPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">API Keys 与审计</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{t('API Keys & Audit')}</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            签发前缀化 Scoped Bearer Key（服务端仅存储 SHA-256 哈希），并查看管理操作审计记录。
+            {t('Issue prefixed scoped Bearer Keys (only SHA-256 hashes are stored server-side) and review management audit logs.')}
           </p>
         </div>
         {canManage && (
           <Button onClick={() => setCreateOpen(true)} id="btn-apikeys-create">
             <Plus className="size-4" />
-            创建 API Key
+            {t('Create API Key')}
           </Button>
         )}
       </div>
@@ -177,9 +171,9 @@ export function ApiKeysPage() {
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
             <ShieldCheck className="size-4 text-muted-foreground" />
-            当前会话身份
+            {t('Current Session Identity')}
           </CardTitle>
-          <CardDescription>Access JWT 仅存内存，受保护请求使用标准 Authorization: Bearer。</CardDescription>
+          <CardDescription>{t('Access JWTs are kept in memory only; protected requests use standard Authorization: Bearer.')}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-2 text-xs">
           <Badge variant="success">{user?.name ?? 'unknown'}</Badge>
@@ -198,7 +192,7 @@ export function ApiKeysPage() {
       {!canManage ? (
         <Card>
           <CardContent className="py-12 text-center text-sm text-muted-foreground">
-            当前身份缺少 <span className="font-mono">keys:manage</span> 权限，无法查看或管理 API Keys。
+            {t('The current identity lacks the')} <span className="font-mono">keys:manage</span> {t('scope and cannot view or manage API Keys.')}
           </CardContent>
         </Card>
       ) : (
@@ -208,7 +202,7 @@ export function ApiKeysPage() {
               <KeyRound className="size-3.5" /> API Keys ({keys.length})
             </TabsTrigger>
             <TabsTrigger value="audit" id="tab-audit-logs">
-              <History className="size-3.5" /> 审计日志 ({logs.length})
+              <History className="size-3.5" /> {t('Audit Logs')} ({logs.length})
             </TabsTrigger>
           </TabsList>
 
@@ -224,18 +218,18 @@ export function ApiKeysPage() {
                   <div className="py-12 text-center text-sm text-destructive">{error}</div>
                 ) : keys.length === 0 ? (
                   <div className="py-12 text-center text-sm text-muted-foreground">
-                    暂无 API Key，点击右上角创建首个业务后端密钥。
+                    {t('No API Keys yet. Create your first backend key in the top right.')}
                   </div>
                 ) : (
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>名称</TableHead>
-                        <TableHead>前缀</TableHead>
+                        <TableHead>{t('Name')}</TableHead>
+                        <TableHead>{t('Prefix')}</TableHead>
                         <TableHead>Scopes</TableHead>
-                        <TableHead>状态 / 过期</TableHead>
-                        <TableHead>最近使用</TableHead>
-                        <TableHead className="text-right">操作</TableHead>
+                        <TableHead>{t('Status / Expiry')}</TableHead>
+                        <TableHead>{t('Last Used')}</TableHead>
+                        <TableHead className="text-right">{t('Actions')}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -247,7 +241,7 @@ export function ApiKeysPage() {
                             <TableCell className="font-mono text-xs text-muted-foreground">
                               <div className="flex items-center gap-1">
                                 <span>{k.prefix}…</span>
-                                <CopyButton value={k.prefix} label="复制前缀" />
+                                <CopyButton value={k.prefix} label={t('Copy prefix')} />
                               </div>
                             </TableCell>
                             <TableCell>
@@ -261,12 +255,12 @@ export function ApiKeysPage() {
                             </TableCell>
                             <TableCell className="text-xs">
                               {k.revoked ? (
-                                <Badge variant="destructive">已吊销</Badge>
+                                <Badge variant="destructive">{t('Revoked')}</Badge>
                               ) : expired ? (
-                                <Badge variant="warning">已过期</Badge>
+                                <Badge variant="warning">{t('Expired')}</Badge>
                               ) : (
                                 <div className="flex flex-col gap-0.5">
-                                  <Badge variant="success">有效</Badge>
+                                  <Badge variant="success">{t('Active')}</Badge>
                                   <span className="text-[11px] text-muted-foreground tabular-nums">
                                     {formatExpirySec(k.expiresAt)}
                                   </span>
@@ -283,9 +277,9 @@ export function ApiKeysPage() {
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => void handleRevoke(k)}
-                                    title="立即吊销"
+                                    title={t('Revoke now')}
                                   >
-                                    <Ban className="size-3.5" /> 吊销
+                                    <Ban className="size-3.5" /> {t('Revoke')}
                                   </Button>
                                 )}
                                 <Button
@@ -293,7 +287,7 @@ export function ApiKeysPage() {
                                   size="icon-sm"
                                   className="text-destructive hover:text-destructive"
                                   onClick={() => setDeletingKey(k)}
-                                  title="删除记录"
+                                  title={t('Delete record')}
                                 >
                                   <Trash2 className="size-3.5" />
                                 </Button>
@@ -313,16 +307,16 @@ export function ApiKeysPage() {
             <Card>
               <CardContent className="p-0">
                 {logs.length === 0 ? (
-                  <div className="py-12 text-center text-sm text-muted-foreground">暂无审计日志</div>
+                  <div className="py-12 text-center text-sm text-muted-foreground">{t('No audit logs')}</div>
                 ) : (
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>时间</TableHead>
-                        <TableHead>操作者</TableHead>
-                        <TableHead>动作</TableHead>
-                        <TableHead>资源</TableHead>
-                        <TableHead className="text-right">状态</TableHead>
+                        <TableHead>{t('Time')}</TableHead>
+                        <TableHead>{t('Actor')}</TableHead>
+                        <TableHead>{t('Action')}</TableHead>
+                        <TableHead>{t('Resource')}</TableHead>
+                        <TableHead className="text-right">{t('Status')}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -362,17 +356,17 @@ export function ApiKeysPage() {
         <DialogContent className="sm:max-w-[520px]">
           <form onSubmit={handleCreate}>
             <DialogHeader>
-              <DialogTitle>创建 Scoped API Key</DialogTitle>
+              <DialogTitle>{t('Create Scoped API Key')}</DialogTitle>
               <DialogDescription>
-                遵循最小权限原则勾选业务后端所需 Scope。完整密钥仅在创建完成后展示一次。
+                {t('Select only the scopes required by your backend following least privilege. The full key is shown only once after creation.')}
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-1.5">
-                <Label htmlFor="apikey-name">密钥名称</Label>
+                <Label htmlFor="apikey-name">{t('Key Name')}</Label>
                 <Input
                   id="apikey-name"
-                  placeholder="例如：billing-backend-prod"
+                  placeholder={t('e.g. billing-backend-prod')}
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   autoFocus
@@ -380,23 +374,23 @@ export function ApiKeysPage() {
               </div>
 
               <div className="grid gap-1.5">
-                <Label>有效期</Label>
+                <Label>{t('Expiry')}</Label>
                 <Select value={ttlChoice} onValueChange={(v) => setTtlChoice(v as typeof ttlChoice)}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="86400">1 天</SelectItem>
-                    <SelectItem value="604800">7 天</SelectItem>
-                    <SelectItem value="2592000">30 天</SelectItem>
-                    <SelectItem value="7776000">90 天</SelectItem>
-                    <SelectItem value="0">永不过期</SelectItem>
+                    <SelectItem value="86400">{t('1 day')}</SelectItem>
+                    <SelectItem value="604800">{t('7 days')}</SelectItem>
+                    <SelectItem value="2592000">{t('30 days')}</SelectItem>
+                    <SelectItem value="7776000">{t('90 days')}</SelectItem>
+                    <SelectItem value="0">{t('Never expires')}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
 
               <div className="space-y-2">
-                <Label>权限范围（Scopes）</Label>
+                <Label>{t('Permission Scopes')}</Label>
                 <div className="rounded-lg border divide-y max-h-[240px] overflow-y-auto">
                   {ALL_SCOPES.map((sc) => (
                     <label
@@ -405,12 +399,12 @@ export function ApiKeysPage() {
                     >
                       <div>
                         <div className="font-medium text-foreground">
-                          {sc.label}{' '}
+                          {t(sc.label)}{' '}
                           <span className="font-mono text-[10px] text-muted-foreground ml-1">
                             {sc.id}
                           </span>
                         </div>
-                        <div className="text-muted-foreground mt-0.5">{sc.desc}</div>
+                        <div className="text-muted-foreground mt-0.5">{t(sc.desc)}</div>
                       </div>
                       <Switch
                         checked={selectedScopes.includes(sc.id)}
@@ -423,10 +417,10 @@ export function ApiKeysPage() {
             </div>
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
-                取消
+                {t('Cancel')}
               </Button>
               <Button type="submit" disabled={creating} id="btn-apikeys-create-submit">
-                {creating ? '创建中...' : '生成密钥'}
+                {creating ? t('Creating...') : t('Generate Key')}
               </Button>
             </DialogFooter>
           </form>
@@ -437,17 +431,17 @@ export function ApiKeysPage() {
       <Dialog open={createdKey !== null} onOpenChange={(o) => !o && setCreatedKey(null)}>
         <DialogContent className="sm:max-w-[540px]">
           <DialogHeader>
-            <DialogTitle>API Key 已创建</DialogTitle>
+            <DialogTitle>{t('API Key Created')}</DialogTitle>
             <DialogDescription>
-              请立即复制保存完整密钥。服务端仅存储 SHA-256 哈希，关闭弹窗后无法再次查看明文。
+              {t('Copy and save the full key now. Only its SHA-256 hash is stored server-side; the plaintext cannot be viewed again after closing this dialog.')}
             </DialogDescription>
           </DialogHeader>
           {createdKey?.key && (
             <div className="space-y-3 py-2">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs font-medium">
-                  <span>完整 Bearer API Key</span>
-                  <CopyButton value={createdKey.key} label="复制 API Key" size="sm" />
+                  <span>{t('Full Bearer API Key')}</span>
+                  <CopyButton value={createdKey.key} label={t('Copy API Key')} size="sm" />
                 </div>
                 <pre
                   id="created-api-key-value"
@@ -457,7 +451,7 @@ export function ApiKeysPage() {
                 </pre>
               </div>
               <div className="space-y-1.5">
-                <span className="text-xs font-medium text-muted-foreground">curl 调用示例</span>
+                <span className="text-xs font-medium text-muted-foreground">{t('curl example')}</span>
                 <pre className="rounded-md border bg-muted/20 p-3 font-mono text-[11px] overflow-x-auto">
 {`curl -H "Authorization: Bearer ${createdKey.key}" \\
   "${apiEndpointDisplay}/v1/rooms"`}
@@ -467,7 +461,7 @@ export function ApiKeysPage() {
           )}
           <DialogFooter>
             <Button onClick={() => setCreatedKey(null)} id="btn-apikey-saved">
-              我已安全保存
+              {t('I have saved it securely')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -477,17 +471,17 @@ export function ApiKeysPage() {
       <Dialog open={deletingKey !== null} onOpenChange={(o) => !o && setDeletingKey(null)}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
-            <DialogTitle>确认删除 API Key？</DialogTitle>
+            <DialogTitle>{t('Delete API Key?')}</DialogTitle>
             <DialogDescription>
-              即将永久删除「{deletingKey?.name}」（<span className="font-mono text-xs">{deletingKey?.prefix}…</span>）。
+              {t('This will permanently delete "{name}"', { name: deletingKey?.name ?? '' })} (<span className="font-mono text-xs">{deletingKey?.prefix}…</span>).
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setDeletingKey(null)}>
-              取消
+              {t('Cancel')}
             </Button>
             <Button variant="destructive" onClick={() => void handleDelete()}>
-              确认删除
+              {t('Confirm Delete')}
             </Button>
           </DialogFooter>
         </DialogContent>

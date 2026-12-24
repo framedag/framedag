@@ -189,13 +189,13 @@ export interface PrometheusMetric {
 }
 
 export const ALL_SCOPES = [
-  { id: 'rooms:read', label: '房间读取', desc: '查询房间列表与详情' },
-  { id: 'rooms:write', label: '房间写入', desc: '创建、修改与删除房间' },
-  { id: 'participants:manage', label: '会控管理', desc: '踢人、静音、录制、推流、AI、SIP 与级联' },
-  { id: 'tokens:create', label: '令牌签发', desc: '签发 Room JWT 入会令牌' },
-  { id: 'keys:manage', label: '密钥与审计', desc: '管理 API Keys 与查看审计日志' },
-  { id: 'users:manage', label: '用户管理', desc: '管理控制台管理员账号' },
-  { id: 'metrics:read', label: '指标读取', desc: '读取受保护监控指标' },
+  { id: 'rooms:read', label: 'Room read', desc: 'List rooms and view room details' },
+  { id: 'rooms:write', label: 'Room write', desc: 'Create, modify and delete rooms' },
+  { id: 'participants:manage', label: 'Conference control', desc: 'Kick, mute, record, stream, AI analysis, SIP and cascading' },
+  { id: 'tokens:create', label: 'Token issue', desc: 'Issue Room JWT join tokens' },
+  { id: 'keys:manage', label: 'Keys & audit', desc: 'Manage API Keys and view audit logs' },
+  { id: 'users:manage', label: 'User management', desc: 'Manage console administrator accounts' },
+  { id: 'metrics:read', label: 'Metrics read', desc: 'Read protected monitoring metrics' },
 ] as const
 
 export interface IFrameDAGManagementClient {

@@ -3,6 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { FrameDAGManagementClient } from '@/lib/api'
 import { randomBase64Url, sha256Base64Url } from '@/lib/jwt'
 import { MockFrameDAGManagementClient } from '@/lib/mockApi'
+import { useI18n } from '@/i18n/I18nContext'
 import type {
   AuthConfigResponse,
   AuthMode,
@@ -85,6 +86,7 @@ function loadInitialTheme(): Theme {
 }
 
 export function ConsoleProvider({ children }: { children: React.ReactNode }) {
+  const { t } = useI18n()
   const [config, setConfig] = useState<EndpointConfig>(loadInitialEndpoint)
   const [theme, setTheme] = useState<Theme>(loadInitialTheme)
   const [authConfig, setAuthConfig] = useState<AuthConfigResponse | null>(null)
@@ -160,12 +162,12 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
     setLatencyMs(health.latencyMs)
     if (!health.ok) {
       setStatus('disconnected')
-      setLastError(health.error ?? '无法连接 Management API')
+      setLastError(health.error ?? t('Unable to connect to Management API'))
       return
     }
     setStatus('connected')
     setLastError(null)
-  }, [client, config.demoMode])
+  }, [client, config.demoMode, t])
 
   // Boot: fetch health + /v1/auth/config, handle OIDC callback if present, else try silent HttpOnly refresh
   useEffect(() => {
@@ -189,7 +191,7 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
       setLatencyMs(health.latencyMs)
       if (!health.ok) {
         setStatus('disconnected')
-        setLastError(health.error ?? '无法连接 Management API')
+        setLastError(health.error ?? t('Unable to connect to Management API'))
         setInitializing(false)
         return
       }
@@ -230,7 +232,7 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
             }
           } catch (err) {
             if (!cancelled) {
-              setLastError(err instanceof Error ? err.message : 'OIDC 登录失败')
+              setLastError(err instanceof Error ? err.message : t('OIDC sign-in failed'))
             }
           }
         }
@@ -255,7 +257,7 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [client, config.demoMode, mockClient, setSessionAuth])
+  }, [client, config.demoMode, mockClient, setSessionAuth, t])
 
   const updateConfig = useCallback((next: EndpointConfig) => {
     setConfig(next)
@@ -285,7 +287,7 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
     async (apiKey: string) => {
       const trimmed = apiKey.trim()
       if (!trimmed.startsWith('framedag_sk_')) {
-        throw new Error('API Key 格式无效，应以 framedag_sk_ 开头')
+        throw new Error(t('Invalid API Key format, expected the framedag_sk_ prefix'))
       }
       const probe = new FrameDAGManagementClient(config, { getBearerToken: () => trimmed })
       const me = await probe.me()
@@ -294,7 +296,7 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
       setLastError(null)
       setRefreshKey((k) => k + 1)
     },
-    [config, setSessionAuth],
+    [config, setSessionAuth, t],
   )
 
   const loginWithOidcIdToken = useCallback(
@@ -311,7 +313,7 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
   const startOidcRedirect = useCallback(async () => {
     const oidc = authConfig?.oidc
     if (!oidc?.enabled || !oidc.authorizationEndpoint || !oidc.clientId) {
-      throw new Error('服务端未完成 OIDC authorization_endpoint / clientId 配置')
+      throw new Error(t('Server OIDC authorization_endpoint / clientId is not configured'))
     }
     const verifier = randomBase64Url(32)
     const challenge = await sha256Base64Url(verifier)
@@ -330,7 +332,7 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
       code_challenge_method: 'S256',
     })
     window.location.assign(`${oidc.authorizationEndpoint}?${params.toString()}`)
-  }, [authConfig])
+  }, [authConfig, t])
 
   const enterDemoMode = useCallback(() => {
     updateConfig({ ...config, demoMode: true })

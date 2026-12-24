@@ -35,9 +35,9 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useConsole } from '@/context/ConsoleContext'
+import { useI18n } from '@/i18n/I18nContext'
 import { parsePrometheusText } from '@/lib/prometheus'
 import type { ApiKeyRecord, RoomConfig } from '@/lib/types'
-import { formatNumber } from '@/lib/utils'
 
 interface OverviewPageProps {
   onOpenRoom: (roomId: string) => void
@@ -47,17 +47,17 @@ interface OverviewPageProps {
 }
 
 const CLUSTER_MODULES = [
-  { name: 'framedag_cluster_manager', port: '10080', role: '节点注册、心跳与负载均衡' },
-  { name: 'framedag_webrtc_agent', port: '50051', role: 'WebRTC M161 媒体接入与传输' },
-  { name: 'framedag_audio_agent', port: '50052', role: '音频混音与编解码流水线' },
-  { name: 'framedag_video_agent', port: '50053', role: '视频合流与转码流水线' },
-  { name: 'framedag_conference_agent', port: '50054', role: '房间状态机、信令与级联' },
-  { name: 'framedag_recording_agent', port: '50055', role: 'MP4/MKV 服务端录制' },
-  { name: 'framedag_streaming_agent', port: '50056', role: 'RTMP/HLS/RTSP 拉流与推流' },
-  { name: 'framedag_analytics_agent', port: '50057', role: '独立进程 AI 视频分析' },
-  { name: 'framedag_sip_gateway', port: '50058 / 5060', role: 'SIP 信令与 RTP 桥接' },
-  { name: 'framedag_management_api', port: '3000', role: '控制面 REST、Ed25519 JWKS 与 OIDC' },
-  { name: 'framedag_portal', port: '8080', role: 'WS/WSS 信令与 WHIP/WHEP 网关' },
+  { name: 'framedag_cluster_manager', port: '10080', role: 'Node registration, heartbeat and load balancing' },
+  { name: 'framedag_webrtc_agent', port: '50051', role: 'WebRTC M161 media ingress and transport' },
+  { name: 'framedag_audio_agent', port: '50052', role: 'Audio mixing and codec pipeline' },
+  { name: 'framedag_video_agent', port: '50053', role: 'Video mixing and transcoding pipeline' },
+  { name: 'framedag_conference_agent', port: '50054', role: 'Room state machine, signaling and cascading' },
+  { name: 'framedag_recording_agent', port: '50055', role: 'Server-side MP4/MKV recording' },
+  { name: 'framedag_streaming_agent', port: '50056', role: 'RTMP/HLS/RTSP ingest and egress' },
+  { name: 'framedag_analytics_agent', port: '50057', role: 'Standalone AI video analytics process' },
+  { name: 'framedag_sip_gateway', port: '50058 / 5060', role: 'SIP signaling and RTP bridging' },
+  { name: 'framedag_management_api', port: '3000', role: 'Control plane REST, Ed25519 JWKS and OIDC' },
+  { name: 'framedag_portal', port: '8080', role: 'WS/WSS signaling and WHIP/WHEP gateway' },
 ]
 
 export function OverviewPage({
@@ -66,6 +66,9 @@ export function OverviewPage({
   onNavigateApiKeys,
   onNavigateMetrics,
 }: OverviewPageProps) {
+  const { t, formatNumber: formatLocaleNumber } = useI18n()
+  const formatNumber = (n: number) =>
+    Math.abs(n) >= 1000 ? formatLocaleNumber(n, { maximumFractionDigits: 2 }) : Number.isInteger(n) ? String(n) : n.toFixed(2)
   const { client, user, status, lastError, refreshKey, setConnectionDialogOpen, enterDemoMode, hasScope } =
     useConsole()
 
@@ -96,7 +99,7 @@ export function OverviewPage({
         setRooms(Array.isArray(roomRes.value) ? roomRes.value : [])
       } else {
         setRooms([])
-        setLoadError(roomRes.reason instanceof Error ? roomRes.reason.message : '加载房间失败')
+        setLoadError(roomRes.reason instanceof Error ? roomRes.reason.message : t('Failed to load rooms'))
       }
 
       if (keyRes.status === 'fulfilled') {
@@ -119,7 +122,7 @@ export function OverviewPage({
     } finally {
       setLoading(false)
     }
-  }, [client, hasScope])
+  }, [client, hasScope, t])
 
   useEffect(() => {
     void fetchOverview()
@@ -129,7 +132,7 @@ export function OverviewPage({
     e.preventDefault()
     const name = newName.trim()
     if (!name) {
-      toast.error('请输入房间名称')
+      toast.error(t('Please enter a room name'))
       return
     }
     setCreating(true)
@@ -141,12 +144,12 @@ export function OverviewPage({
           inputLimit: Number(newInputLimit) || 20,
         },
       })
-      toast.success(`已创建房间「${created.name}」`)
+      toast.success(t('Created room "{name}"', { name: created.name }))
       setCreateOpen(false)
       setNewName('')
       await fetchOverview()
     } catch (err) {
-      toast.error(err instanceof Error ? `创建失败：${err.message}` : '创建房间失败')
+      toast.error(err instanceof Error ? t('Create failed: {error}', { error: err.message }) : t('Failed to create room'))
     } finally {
       setCreating(false)
     }
@@ -157,19 +160,19 @@ export function OverviewPage({
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">集群总览</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{t('Cluster Overview')}</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            查看 pure C++20 FrameDAG 控制面状态、活跃房间与服务凭证摘要。
+            {t('Monitor the pure C++20 FrameDAG control plane, active rooms and service credential summary.')}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" onClick={() => setConnectionDialogOpen(true)}>
             <ShieldCheck className="size-4" />
-            连接设置
+            {t('Connection Settings')}
           </Button>
           <Button onClick={() => setCreateOpen(true)} id="btn-overview-create-room">
             <Plus className="size-4" />
-            创建房间
+            {t('Create Room')}
           </Button>
         </div>
       </div>
@@ -180,22 +183,22 @@ export function OverviewPage({
           <div className="flex items-start gap-3">
             <AlertTriangle className="size-4 text-destructive mt-0.5 shrink-0" />
             <div className="space-y-0.5 text-sm">
-              <div className="font-medium text-foreground">无法连接到 Management API</div>
+              <div className="font-medium text-foreground">{t('Unable to connect to Management API')}</div>
               <div className="text-xs text-muted-foreground">
-                {lastError ?? loadError ?? '请检查 API 地址、CORS 或登录状态。'}
+                {lastError ?? loadError ?? t('Check the API URL, CORS configuration or sign-in state.')}
               </div>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <Button size="sm" variant="outline" onClick={() => setConnectionDialogOpen(true)}>
-              配置端点
+              {t('Configure Endpoint')}
             </Button>
             <Button
               size="sm"
               onClick={enterDemoMode}
               id="btn-enable-demo"
             >
-              启用演示模式
+              {t('Enable Demo Mode')}
             </Button>
           </div>
         </div>
@@ -206,7 +209,7 @@ export function OverviewPage({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center justify-between">
-              <span>活跃房间数</span>
+              <span>{t('Active Rooms')}</span>
               <Video className="size-4 text-muted-foreground" />
             </CardDescription>
             <CardTitle className="text-2xl tabular-nums">
@@ -219,7 +222,7 @@ export function OverviewPage({
               onClick={onNavigateRooms}
               className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 cursor-pointer"
             >
-              进入房间管理 <ArrowRight className="size-3" />
+              {t('Open Room Management')} <ArrowRight className="size-3" />
             </button>
           </CardContent>
         </Card>
@@ -246,7 +249,7 @@ export function OverviewPage({
               onClick={onNavigateApiKeys}
               className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 cursor-pointer"
             >
-              管理 Scoped API Keys <ArrowRight className="size-3" />
+              {t('Manage Scoped API Keys')} <ArrowRight className="size-3" />
             </button>
           </CardContent>
         </Card>
@@ -254,7 +257,7 @@ export function OverviewPage({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center justify-between">
-              <span>API 请求总数</span>
+              <span>{t('Total API Requests')}</span>
               <Activity className="size-4 text-muted-foreground" />
             </CardDescription>
             <CardTitle className="text-2xl tabular-nums">
@@ -267,7 +270,7 @@ export function OverviewPage({
               onClick={onNavigateMetrics}
               className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 cursor-pointer"
             >
-              查看 Prometheus 指标 <ArrowRight className="size-3" />
+              {t('View Prometheus Metrics')} <ArrowRight className="size-3" />
             </button>
           </CardContent>
         </Card>
@@ -275,7 +278,7 @@ export function OverviewPage({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center justify-between">
-              <span>已签发令牌数</span>
+              <span>{t('Tokens Issued')}</span>
               <ShieldCheck className="size-4 text-muted-foreground" />
             </CardDescription>
             <CardTitle className="text-2xl tabular-nums">
@@ -284,7 +287,7 @@ export function OverviewPage({
           </CardHeader>
           <CardContent>
             <span className="text-xs text-muted-foreground">
-              当前身份：<span className="font-mono">{user?.name ?? '—'}</span>
+              {t('Current identity')}: <span className="font-mono">{user?.name ?? '—'}</span>
             </span>
           </CardContent>
         </Card>
@@ -295,11 +298,11 @@ export function OverviewPage({
         <Card className="xl:col-span-2">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
             <div>
-              <CardTitle>房间快速入口</CardTitle>
-              <CardDescription className="mt-1">点击任意房间进入参会者、媒体流、录制与令牌工作台</CardDescription>
+              <CardTitle>{t('Quick Room Access')}</CardTitle>
+              <CardDescription className="mt-1">{t('Open any room to manage participants, media streams, recording and tokens')}</CardDescription>
             </div>
             <Button variant="ghost" size="sm" onClick={onNavigateRooms}>
-              全部房间 <ArrowRight className="size-3.5" />
+              {t('All Rooms')} <ArrowRight className="size-3.5" />
             </Button>
           </CardHeader>
           <CardContent className="p-0">
@@ -312,23 +315,23 @@ export function OverviewPage({
             ) : rooms.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-center px-6">
                 <Video className="size-8 text-muted-foreground/50 mb-2" />
-                <p className="text-sm font-medium">暂无房间</p>
+                <p className="text-sm font-medium">{t('No rooms yet')}</p>
                 <p className="text-xs text-muted-foreground mt-1 mb-4">
-                  创建一个会议房间后即可签发令牌并接入 WebRTC / WHIP / WHEP 流。
+                  {t('Create a meeting room to issue tokens and connect WebRTC / WHIP / WHEP streams.')}
                 </p>
                 <Button size="sm" onClick={() => setCreateOpen(true)}>
-                  <Plus className="size-3.5" /> 创建首个房间
+                  <Plus className="size-3.5" /> {t('Create First Room')}
                 </Button>
               </div>
             ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>房间名称</TableHead>
-                    <TableHead>房间 ID</TableHead>
-                    <TableHead className="text-right">上限</TableHead>
-                    <TableHead className="text-right">视图</TableHead>
-                    <TableHead className="text-right">操作</TableHead>
+                    <TableHead>{t('Room Name')}</TableHead>
+                    <TableHead>{t('Room ID')}</TableHead>
+                    <TableHead className="text-right">{t('Limits')}</TableHead>
+                    <TableHead className="text-right">{t('Views')}</TableHead>
+                    <TableHead className="text-right">{t('Actions')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -338,7 +341,7 @@ export function OverviewPage({
                       <TableCell>
                         <div className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
                           <span className="max-w-[140px] truncate">{room._id}</span>
-                          <CopyButton value={room._id} label="复制房间 ID" />
+                          <CopyButton value={room._id} label={t('Copy room ID')} />
                         </div>
                       </TableCell>
                       <TableCell className="text-right tabular-nums text-xs text-muted-foreground">
@@ -353,7 +356,7 @@ export function OverviewPage({
                           size="sm"
                           onClick={() => onOpenRoom(room._id)}
                         >
-                          工作台
+                          {t('Workbench')}
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -368,9 +371,9 @@ export function OverviewPage({
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2">
               <Server className="size-4 text-muted-foreground" />
-              C++20 服务拓扑
+              {t('C++20 Service Topology')}
             </CardTitle>
-            <CardDescription>11 个独立原生二进制服务组件</CardDescription>
+            <CardDescription>{t('11 independent native binary service components')}</CardDescription>
           </CardHeader>
           <CardContent className="p-0">
             <div className="divide-y">
@@ -381,7 +384,7 @@ export function OverviewPage({
                 >
                   <div className="min-w-0">
                     <div className="font-mono font-medium text-foreground truncate">{mod.name}</div>
-                    <div className="text-muted-foreground truncate mt-0.5">{mod.role}</div>
+                    <div className="text-muted-foreground truncate mt-0.5">{t(mod.role)}</div>
                   </div>
                   <Badge variant="outline" className="font-mono text-[10px] shrink-0 tabular-nums">
                     :{mod.port}
@@ -398,17 +401,17 @@ export function OverviewPage({
         <DialogContent className="sm:max-w-[440px]">
           <form onSubmit={handleQuickCreateRoom}>
             <DialogHeader>
-              <DialogTitle>创建会议房间</DialogTitle>
+              <DialogTitle>{t('Create Meeting Room')}</DialogTitle>
               <DialogDescription>
-                调用 POST /v1/rooms 创建新房间，默认包含 presenter 与 viewer 角色权限。
+                {t('Calls POST /v1/rooms to create a room with default presenter and viewer role permissions.')}
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-1.5">
-                <Label htmlFor="quick-room-name">房间名称</Label>
+                <Label htmlFor="quick-room-name">{t('Room Name')}</Label>
                 <Input
                   id="quick-room-name"
-                  placeholder="例如：weekly-standup"
+                  placeholder={t('e.g. weekly-standup')}
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   autoFocus
@@ -416,7 +419,7 @@ export function OverviewPage({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="quick-part-limit">参会人数上限</Label>
+                  <Label htmlFor="quick-part-limit">{t('Participant Limit')}</Label>
                   <Input
                     id="quick-part-limit"
                     type="number"
@@ -426,7 +429,7 @@ export function OverviewPage({
                   />
                 </div>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="quick-input-limit">推流路数上限</Label>
+                  <Label htmlFor="quick-input-limit">{t('Input Limit')}</Label>
                   <Input
                     id="quick-input-limit"
                     type="number"
@@ -439,10 +442,10 @@ export function OverviewPage({
             </div>
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
-                取消
+                {t('Cancel')}
               </Button>
               <Button type="submit" disabled={creating} id="btn-submit-quick-room">
-                {creating ? '创建中...' : '确认创建'}
+                {creating ? t('Creating...') : t('Create')}
               </Button>
             </DialogFooter>
           </form>

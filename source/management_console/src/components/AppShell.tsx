@@ -15,10 +15,12 @@ import {
 } from 'lucide-react'
 
 import { BrandMark } from '@/components/BrandMark'
+import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { useConsole } from '@/context/ConsoleContext'
+import { useI18n } from '@/i18n/I18nContext'
 import { cn } from '@/lib/utils'
 
 export type NavPage = 'overview' | 'rooms' | 'apikeys' | 'metrics'
@@ -32,13 +34,14 @@ interface AppShellProps {
 }
 
 const NAV_ITEMS: Array<{ id: NavPage; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'overview', label: '集群总览', icon: LayoutDashboard },
-  { id: 'rooms', label: '房间管理', icon: Video },
+  { id: 'overview', label: 'Cluster Overview', icon: LayoutDashboard },
+  { id: 'rooms', label: 'Room Management', icon: Video },
   { id: 'apikeys', label: 'API Keys', icon: KeyRound },
-  { id: 'metrics', label: '监控指标', icon: Activity },
+  { id: 'metrics', label: 'Metrics', icon: Activity },
 ]
 
 export function AppShell({ activePage, onNavigate, breadcrumb, pageTitle, children }: AppShellProps) {
+  const { t } = useI18n()
   const {
     config,
     user,
@@ -58,28 +61,28 @@ export function AppShell({ activePage, onNavigate, breadcrumb, pageTitle, childr
         return (
           <Badge variant="success" className="gap-1.5 cursor-pointer">
             <span className="size-1.5 rounded-full bg-emerald-500" />
-            已连接{latencyMs !== null ? ` · ${latencyMs}ms` : ''}
+            {t('Connected')}{latencyMs !== null ? ` · ${latencyMs}ms` : ''}
           </Badge>
         )
       case 'demo':
         return (
           <Badge variant="info" className="gap-1.5 cursor-pointer">
             <span className="size-1.5 rounded-full bg-sky-500" />
-            演示模式
+            {t('Demo Mode')}
           </Badge>
         )
       case 'checking':
         return (
           <Badge variant="secondary" className="gap-1.5 cursor-pointer">
             <span className="size-1.5 rounded-full bg-muted-foreground animate-pulse" />
-            连接检测中
+            {t('Checking connection')}
           </Badge>
         )
       default:
         return (
           <Badge variant="destructive" className="gap-1.5 cursor-pointer">
             <span className="size-1.5 rounded-full bg-destructive" />
-            未连接
+            {t('Disconnected')}
           </Badge>
         )
     }
@@ -98,16 +101,16 @@ export function AppShell({ activePage, onNavigate, breadcrumb, pageTitle, childr
           type="button"
           className="ml-auto lg:hidden text-muted-foreground hover:text-foreground cursor-pointer"
           onClick={() => setMobileOpen(false)}
-          aria-label="关闭菜单"
+          aria-label={t('Close menu')}
         >
           <X className="size-4" />
         </button>
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 space-y-1 p-3" aria-label="主导航">
+      <nav className="flex-1 space-y-1 p-3" aria-label={t('Main navigation')}>
         <div className="px-2.5 pb-1.5 pt-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-          控制面管理
+          {t('Control Plane')}
         </div>
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon
@@ -129,7 +132,7 @@ export function AppShell({ activePage, onNavigate, breadcrumb, pageTitle, childr
               )}
             >
               <Icon className="size-4 shrink-0 opacity-85" />
-              <span>{item.label}</span>
+              <span>{t(item.label)}</span>
             </button>
           )
         })}
@@ -165,7 +168,7 @@ export function AppShell({ activePage, onNavigate, breadcrumb, pageTitle, childr
             }}
           >
             <Settings2 className="size-3.5" />
-            端点
+            {t('Endpoint')}
           </Button>
           <Button
             type="button"
@@ -173,10 +176,10 @@ export function AppShell({ activePage, onNavigate, breadcrumb, pageTitle, childr
             size="sm"
             id="btn-logout"
             onClick={() => void logout()}
-            title="退出登录"
+            title={t('Sign out')}
           >
             <LogOut className="size-3.5" />
-            退出
+            {t('Sign out')}
           </Button>
         </div>
       </div>
@@ -209,7 +212,7 @@ export function AppShell({ activePage, onNavigate, breadcrumb, pageTitle, childr
             size="icon-sm"
             className="lg:hidden"
             onClick={() => setMobileOpen(true)}
-            aria-label="打开菜单"
+            aria-label={t('Open menu')}
           >
             <Menu className="size-4" />
           </Button>
@@ -234,12 +237,13 @@ export function AppShell({ activePage, onNavigate, breadcrumb, pageTitle, childr
               {statusBadge}
             </button>
             <Separator orientation="vertical" className="h-5 mx-0.5 hidden sm:block" />
+            <LanguageSwitcher />
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
               onClick={triggerRefresh}
-              title="刷新数据"
+              title={t('Refresh data')}
               id="btn-global-refresh"
             >
               <RefreshCw className="size-4" />
@@ -249,7 +253,7 @@ export function AppShell({ activePage, onNavigate, breadcrumb, pageTitle, childr
               variant="ghost"
               size="icon-sm"
               onClick={toggleTheme}
-              title={theme === 'dark' ? '切换为浅色模式' : '切换为深色模式'}
+              title={theme === 'dark' ? t('Switch to light mode') : t('Switch to dark mode')}
               id="btn-theme-toggle"
             >
               {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}

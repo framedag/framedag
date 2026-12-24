@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -49,6 +49,11 @@
     color: var(--muted);
   }
   .badge.connected { background: rgba(34, 197, 94, 0.2); color: #4ade80; }
+  .header-right { display: flex; align-items: center; gap: 10px; }
+  .lang-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; padding: 2px; gap: 2px; background: var(--panel-alt); }
+  .lang-switch button { padding: 3px 8px; font-size: 11px; background: transparent; color: var(--muted); border-radius: 4px; }
+  .lang-switch button.active { background: var(--panel); color: var(--text); }
+  .lang-switch button:hover { background: var(--panel); color: var(--text); }
   .layout {
     display: grid;
     grid-template-columns: 330px 1fr;
@@ -185,39 +190,45 @@
 </head>
 <body>
 <header>
-  <h1>FrameDAG C++20 / WebRTC M161 测试控制台</h1>
-  <span id="connStatus" class="badge">未连接</span>
+  <h1 data-i18n="title">FrameDAG C++20 / WebRTC M161 Test Console</h1>
+  <div class="header-right">
+    <div class="lang-switch" role="group" aria-label="Language">
+      <button type="button" data-locale="en" class="active">EN</button>
+      <button type="button" data-locale="zh">中文</button>
+    </div>
+    <span id="connStatus" class="badge" data-i18n="status.disconnected">Disconnected</span>
+  </div>
 </header>
 
 <div class="layout">
   <div>
     <div class="card">
-      <h2>连接与鉴权 (Bearer API Key / WSS)</h2>
-      <label for="mgmtUrl">Management API 地址</label>
+      <h2 data-i18n="section.connect">Connection &amp; Auth (Bearer API Key / WSS)</h2>
+      <label for="mgmtUrl" data-i18n="label.mgmtUrl">Management API URL</label>
       <input id="mgmtUrl" type="text">
       <label for="apiKey">API Key (framedag_sk_...)</label>
-      <input id="apiKey" type="password" placeholder="粘贴 framedag_sk_... API Key">
+      <input id="apiKey" type="password" data-i18n-placeholder="placeholder.apiKey" placeholder="Paste framedag_sk_... API Key">
       <label for="roomId">Room ID</label>
-      <input id="roomId" type="text" placeholder="点击创建房间或输入已有 Room ID">
-      <label for="userName">用户名</label>
+      <input id="roomId" type="text" data-i18n-placeholder="placeholder.roomId" placeholder="Create a room or enter an existing Room ID">
+      <label for="userName" data-i18n="label.userName">Username</label>
       <input id="userName" type="text" value="browser-user">
-      <label for="role">角色</label>
+      <label for="role" data-i18n="label.role">Role</label>
       <input id="role" type="text" value="presenter">
       <div class="row">
-        <button id="btnCreateRoom" class="secondary">创建房间</button>
-        <button id="btnJoin">加入房间</button>
-        <button id="btnLeave" class="danger" disabled>退出</button>
+        <button id="btnCreateRoom" class="secondary" data-i18n="btn.createRoom">Create Room</button>
+        <button id="btnJoin" data-i18n="btn.join">Join Room</button>
+        <button id="btnLeave" class="danger" disabled data-i18n="btn.leave">Leave</button>
       </div>
     </div>
 
     <div class="card">
-      <h2>本地推流 (Unified Plan + Trickle ICE)</h2>
-      <label for="mediaSource">媒体源</label>
+      <h2 data-i18n="section.publish">Local Publish (Unified Plan + Trickle ICE)</h2>
+      <label for="mediaSource" data-i18n="label.mediaSource">Media Source</label>
       <select id="mediaSource">
-        <option value="synthetic">合成画布 + 测试音频 (无摄像头可用)</option>
-        <option value="camera">摄像头 + 麦克风 (getUserMedia)</option>
+        <option value="synthetic" data-i18n="opt.synthetic">Synthetic canvas + test audio (no camera required)</option>
+        <option value="camera" data-i18n="opt.camera">Camera + microphone (getUserMedia)</option>
       </select>
-      <label for="videoCodec">首选视频编码</label>
+      <label for="videoCodec" data-i18n="label.videoCodec">Preferred Video Codec</label>
       <select id="videoCodec">
         <option value="VP8">VP8</option>
         <option value="VP9">VP9</option>
@@ -226,50 +237,50 @@
         <option value="AV1">AV1</option>
       </select>
       <div class="row">
-        <button id="btnPublish" class="ok" disabled>开始推流</button>
-        <button id="btnUnpublish" class="danger" disabled>停止推流</button>
+        <button id="btnPublish" class="ok" disabled data-i18n="btn.publish">Start Publishing</button>
+        <button id="btnUnpublish" class="danger" disabled data-i18n="btn.unpublish">Stop Publishing</button>
       </div>
       <div class="row">
-        <button id="btnToggleAudio" class="secondary" disabled>静音音频</button>
-        <button id="btnToggleVideo" class="secondary" disabled>静音视频</button>
+        <button id="btnToggleAudio" class="secondary" disabled data-i18n="btn.muteAudio">Mute Audio</button>
+        <button id="btnToggleVideo" class="secondary" disabled data-i18n="btn.muteVideo">Mute Video</button>
       </div>
     </div>
 
     <div class="card">
-      <h2>房间流 (SFU / MCU Mix)</h2>
+      <h2 data-i18n="section.streams">Room Streams (SFU / MCU Mix)</h2>
       <div id="streamList" class="list"></div>
     </div>
 
     <div class="card">
-      <h2>参与者</h2>
+      <h2 data-i18n="section.participants">Participants</h2>
       <div id="participantList" class="list"></div>
     </div>
   </div>
 
   <div>
     <div class="card">
-      <h2>视频画面</h2>
+      <h2 data-i18n="section.videos">Video</h2>
       <div id="videoGrid" class="videos">
         <div class="video-tile">
           <video id="localVideo" autoplay muted playsinline></video>
-          <div class="video-label">本地预览</div>
+          <div class="video-label" data-i18n="label.localPreview">Local Preview</div>
         </div>
       </div>
     </div>
 
     <div class="card">
-      <h2>聊天消息</h2>
+      <h2 data-i18n="section.chat">Chat</h2>
       <div id="chatMessages" class="chat-messages"></div>
       <div class="row" style="margin-top:0;">
-        <input id="chatInput" type="text" placeholder="输入消息并回车或点击发送" style="flex:1;">
-        <button id="btnSendChat" disabled>发送</button>
+        <input id="chatInput" type="text" data-i18n-placeholder="placeholder.chat" placeholder="Type a message and press Enter or click Send" style="flex:1;">
+        <button id="btnSendChat" disabled data-i18n="btn.send">Send</button>
       </div>
     </div>
 
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-        <h2 style="margin:0;">信令 / ICE / SDP 日志</h2>
-        <button id="btnClearLog" class="secondary">清空</button>
+        <h2 style="margin:0;" data-i18n="section.log">Signaling / ICE / SDP Log</h2>
+        <button id="btnClearLog" class="secondary" data-i18n="btn.clearLog">Clear</button>
       </div>
       <div id="logBox"></div>
     </div>
@@ -280,6 +291,188 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   $('mgmtUrl').value = window.location.origin;
+
+  const I18N = {
+    en: {
+      'title': 'FrameDAG C++20 / WebRTC M161 Test Console',
+      'status.disconnected': 'Disconnected',
+      'status.connected': 'Connected ({id})',
+      'section.connect': 'Connection & Auth (Bearer API Key / WSS)',
+      'label.mgmtUrl': 'Management API URL',
+      'placeholder.apiKey': 'Paste framedag_sk_... API Key',
+      'placeholder.roomId': 'Create a room or enter an existing Room ID',
+      'label.userName': 'Username',
+      'label.role': 'Role',
+      'btn.createRoom': 'Create Room',
+      'btn.join': 'Join Room',
+      'btn.leave': 'Leave',
+      'section.publish': 'Local Publish (Unified Plan + Trickle ICE)',
+      'label.mediaSource': 'Media Source',
+      'opt.synthetic': 'Synthetic canvas + test audio (no camera required)',
+      'opt.camera': 'Camera + microphone (getUserMedia)',
+      'label.videoCodec': 'Preferred Video Codec',
+      'btn.publish': 'Start Publishing',
+      'btn.unpublish': 'Stop Publishing',
+      'btn.muteAudio': 'Mute Audio',
+      'btn.unmuteAudio': 'Unmute Audio',
+      'btn.muteVideo': 'Mute Video',
+      'btn.unmuteVideo': 'Unmute Video',
+      'section.streams': 'Room Streams (SFU / MCU Mix)',
+      'section.participants': 'Participants',
+      'section.videos': 'Video',
+      'label.localPreview': 'Local Preview',
+      'section.chat': 'Chat',
+      'placeholder.chat': 'Type a message and press Enter or click Send',
+      'btn.send': 'Send',
+      'section.log': 'Signaling / ICE / SDP Log',
+      'btn.clearLog': 'Clear',
+      'btn.subscribe': 'Subscribe',
+      'btn.unsubscribe': 'Unsubscribe',
+      'video.subscribed': 'Subscribed: {id}',
+      'err.wsClosed': 'WebSocket is not connected',
+      'log.ignoreSoac': 'Ignoring soac for unknown session: id={id} type={type}',
+      'log.answer': 'Received answer ({id}), len={len}',
+      'log.offer': 'Received offer ({id}), len={len}',
+      'log.soacError': 'soac handling error: {error}',
+      'log.streamAdded': 'Stream added: {id} ({type})',
+      'log.streamRemoved': 'Stream removed: {id}',
+      'log.participantJoined': 'Participant joined: {id}',
+      'log.participantLeft': 'Participant left: {id}',
+      'log.notify': 'Notification {event}: {data}',
+      'log.roomCreated': 'Room created: {id}',
+      'log.roomCreateFailed': 'Failed to create room: {error}',
+      'log.needRoom': 'Create or enter a Room ID first',
+      'log.tokenOk': 'Token acquired, connecting to {url} (secure={secure})',
+      'log.loginOk': 'Logged in: participantId={id}, room streams={count}',
+      'log.loginFailed': 'Login failed: {error}',
+      'log.wsError': 'WebSocket error (trust or open the HTTPS address first if using a self-signed certificate)',
+      'log.wsClosed': 'WebSocket disconnected',
+      'log.joinFailed': 'Failed to join room: {error}',
+      'log.iceSendFailed': 'Failed to send ICE candidate: {error}',
+      'log.pubState': 'Publish PC state: {state}',
+      'log.published': 'Publishing id={id}, codec={codec}',
+      'log.publishFailed': 'Publish failed: {error}',
+      'log.subIceSendFailed': 'Failed to send subscribe ICE candidate: {error}',
+      'log.subState': 'Subscribe PC ({id}) state: {state}',
+      'log.trackReceived': 'Remote track received: {kind} (stream={stream})',
+      'log.subStarted': 'Started subscription subId={id} -> {stream}',
+      'log.subFailed': 'Subscription failed: {error}',
+      'log.unsubscribed': 'Unsubscribed: {id}',
+      'log.trackMuted': '{kind} muted',
+      'log.trackUnmuted': '{kind} unmuted',
+      'log.streamControlFailed': 'stream-control failed: {error}',
+      'log.chatSendFailed': 'Failed to send chat: {error}',
+    },
+    zh: {
+      'title': 'FrameDAG C++20 / WebRTC M161 测试控制台',
+      'status.disconnected': '未连接',
+      'status.connected': '已连接 ({id})',
+      'section.connect': '连接与鉴权 (Bearer API Key / WSS)',
+      'label.mgmtUrl': 'Management API 地址',
+      'placeholder.apiKey': '粘贴 framedag_sk_... API Key',
+      'placeholder.roomId': '点击创建房间或输入已有 Room ID',
+      'label.userName': '用户名',
+      'label.role': '角色',
+      'btn.createRoom': '创建房间',
+      'btn.join': '加入房间',
+      'btn.leave': '退出',
+      'section.publish': '本地推流 (Unified Plan + Trickle ICE)',
+      'label.mediaSource': '媒体源',
+      'opt.synthetic': '合成画布 + 测试音频 (无摄像头可用)',
+      'opt.camera': '摄像头 + 麦克风 (getUserMedia)',
+      'label.videoCodec': '首选视频编码',
+      'btn.publish': '开始推流',
+      'btn.unpublish': '停止推流',
+      'btn.muteAudio': '静音音频',
+      'btn.unmuteAudio': '恢复音频',
+      'btn.muteVideo': '静音视频',
+      'btn.unmuteVideo': '恢复视频',
+      'section.streams': '房间流 (SFU / MCU Mix)',
+      'section.participants': '参与者',
+      'section.videos': '视频画面',
+      'label.localPreview': '本地预览',
+      'section.chat': '聊天消息',
+      'placeholder.chat': '输入消息并回车或点击发送',
+      'btn.send': '发送',
+      'section.log': '信令 / ICE / SDP 日志',
+      'btn.clearLog': '清空',
+      'btn.subscribe': '订阅',
+      'btn.unsubscribe': '取消订阅',
+      'video.subscribed': '订阅: {id}',
+      'err.wsClosed': 'WebSocket 未连接',
+      'log.ignoreSoac': '忽略未知会话的 soac: id={id} type={type}',
+      'log.answer': '收到 answer ({id}), len={len}',
+      'log.offer': '收到 offer ({id}), len={len}',
+      'log.soacError': 'soac 处理错误: {error}',
+      'log.streamAdded': '新增流: {id} ({type})',
+      'log.streamRemoved': '移除流: {id}',
+      'log.participantJoined': '参与者加入: {id}',
+      'log.participantLeft': '参与者离开: {id}',
+      'log.notify': '通知 {event}: {data}',
+      'log.roomCreated': '已创建房间: {id}',
+      'log.roomCreateFailed': '创建房间失败: {error}',
+      'log.needRoom': '请先创建或输入 Room ID',
+      'log.tokenOk': '获取 token 成功，连接 {url} (secure={secure})',
+      'log.loginOk': '登录成功: participantId={id}, 房间流={count}',
+      'log.loginFailed': '登录失败: {error}',
+      'log.wsError': 'WebSocket 错误 (若使用自签名证书请先信任或访问对应 HTTPS 地址)',
+      'log.wsClosed': 'WebSocket 已断开',
+      'log.joinFailed': '加入房间失败: {error}',
+      'log.iceSendFailed': '发送 ICE candidate 失败: {error}',
+      'log.pubState': 'Publish PC 状态: {state}',
+      'log.published': '已发布推流 id={id}, codec={codec}',
+      'log.publishFailed': '推流失败: {error}',
+      'log.subIceSendFailed': '发送订阅 ICE candidate 失败: {error}',
+      'log.subState': 'Subscribe PC ({id}) 状态: {state}',
+      'log.trackReceived': '收到远端轨道: {kind} (stream={stream})',
+      'log.subStarted': '发起订阅 subId={id} -> {stream}',
+      'log.subFailed': '订阅失败: {error}',
+      'log.unsubscribed': '已取消订阅: {id}',
+      'log.trackMuted': '{kind} 已静音',
+      'log.trackUnmuted': '{kind} 已恢复',
+      'log.streamControlFailed': 'stream-control 失败: {error}',
+      'log.chatSendFailed': '发送聊天失败: {error}',
+    },
+  };
+  const STORAGE_KEY = 'framedag_locale';
+  let locale = (() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      return saved === 'zh' || saved === 'en' ? saved : 'en';
+    } catch (_) {
+      return 'en';
+    }
+  })();
+  function t(key, vars = {}) {
+    const template = (I18N[locale] && I18N[locale][key]) || I18N.en[key] || key;
+    return template.replace(/\{(\w+)\}/g, (_, name) =>
+      Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : `{${name}}`);
+  }
+  function applyLocale() {
+    document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      el.textContent = t(el.dataset.i18n);
+    });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+      el.setAttribute('placeholder', t(el.dataset.i18nPlaceholder));
+    });
+    document.querySelectorAll('.lang-switch button').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.locale === locale);
+    });
+    try { localStorage.setItem(STORAGE_KEY, locale); } catch (_) {}
+    refreshDynamicLabels();
+  }
+  function refreshDynamicLabels() {
+    const badge = $('connStatus');
+    const connected = Boolean(state.ws && state.ws.readyState === WebSocket.OPEN && state.participantId);
+    badge.textContent = connected ? t('status.connected', { id: state.participantId || '' }) : t('status.disconnected');
+    $('btnToggleAudio').textContent = state.audioMuted ? t('btn.unmuteAudio') : t('btn.muteAudio');
+    $('btnToggleVideo').textContent = state.videoMuted ? t('btn.unmuteVideo') : t('btn.muteVideo');
+    document.querySelectorAll('.video-label[data-stream-id]').forEach((el) => {
+      el.textContent = t('video.subscribed', { id: el.dataset.streamId });
+    });
+    renderStreams();
+  }
 
   const state = {
     ws: null,
@@ -316,7 +509,7 @@
 
   function setConnected(connected) {
     const badge = $('connStatus');
-    badge.textContent = connected ? `已连接 (${state.participantId || ''})` : '未连接';
+    badge.textContent = connected ? t('status.connected', { id: state.participantId || '' }) : t('status.disconnected');
     badge.classList.toggle('connected', connected);
     $('btnJoin').disabled = connected;
     $('btnLeave').disabled = !connected;
@@ -367,7 +560,7 @@
   function wsSend(event, data) {
     return new Promise((resolve, reject) => {
       if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
-        return reject(new Error('WebSocket 未连接'));
+        return reject(new Error(t('err.wsClosed')));
       }
       const id = state.reqId++;
       state.pending.set(id, { resolve, reject, event });
@@ -403,11 +596,11 @@
       const existingSub = Array.from(state.subs.entries()).find(([, v]) => v.streamId === s.id);
       if (existingSub) {
         btn.className = 'danger';
-        btn.textContent = '取消订阅';
+        btn.textContent = t('btn.unsubscribe');
         btn.onclick = () => unsubscribeStream(existingSub[0]);
       } else {
         btn.className = 'secondary';
-        btn.textContent = '订阅';
+        btn.textContent = t('btn.subscribe');
         btn.onclick = () => subscribeStream(s.id);
       }
       item.appendChild(meta);
@@ -489,14 +682,14 @@
       }
     }
     if (!pc) {
-      log(`忽略未知会话的 soac: id=${id} type=${sig.type}`);
+      log(t('log.ignoreSoac', { id, type: sig.type }));
       return;
     }
     if (sig.type === 'answer' && sig.sdp) {
-      log(`收到 answer (${id}), len=${sig.sdp.length}`);
+      log(t('log.answer', { id, len: sig.sdp.length }));
       await pc.setRemoteDescription({ type: 'answer', sdp: sig.sdp });
     } else if (sig.type === 'offer' && sig.sdp) {
-      log(`收到 offer (${id}), len=${sig.sdp.length}`);
+      log(t('log.offer', { id, len: sig.sdp.length }));
       await pc.setRemoteDescription({ type: 'offer', sdp: sig.sdp });
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
@@ -517,29 +710,29 @@
     const event = msg.event;
     const data = msg.data || {};
     if (event === 'soac') {
-      handleSoacNotification(data).catch((e) => log(`soac 处理错误: ${e.message}`));
+      handleSoacNotification(data).catch((e) => log(t('log.soacError', { error: e.message })));
     } else if (event === 'stream') {
       if (data.status === 'add' && data.data) {
         state.streams.set(data.data.id, data.data);
-        log(`新增流: ${data.data.id} (${data.data.type})`);
+        log(t('log.streamAdded', { id: data.data.id, type: data.data.type }));
       } else if (data.status === 'remove' && data.id) {
         state.streams.delete(data.id);
-        log(`移除流: ${data.id}`);
+        log(t('log.streamRemoved', { id: data.id }));
       }
       renderStreams();
     } else if (event === 'participant') {
       if (data.action === 'join' && data.data) {
         state.participants.set(data.data.id, data.data);
-        log(`参与者加入: ${data.data.user || data.data.id}`);
+        log(t('log.participantJoined', { id: data.data.user || data.data.id }));
       } else if (data.action === 'leave' && data.data) {
         state.participants.delete(data.data);
-        log(`参与者离开: ${data.data}`);
+        log(t('log.participantLeft', { id: data.data }));
       }
       renderParticipants();
     } else if (event === 'text') {
       appendChat(msg.from || 'unknown', data.message || '');
     } else {
-      log(`通知 ${event}: ${JSON.stringify(data)}`);
+      log(t('log.notify', { event, data: JSON.stringify(data) }));
     }
   }
 
@@ -548,16 +741,16 @@
       const raw = await apiRequest('POST', '/v1/rooms', { name: 'demo-room' });
       const room = JSON.parse(raw);
       $('roomId').value = room._id || room.id || '';
-      log(`已创建房间: ${$('roomId').value}`);
+      log(t('log.roomCreated', { id: $('roomId').value }));
     } catch (e) {
-      log(`创建房间失败: ${e.message}`);
+      log(t('log.roomCreateFailed', { error: e.message }));
     }
   }
 
   async function joinRoom() {
     const roomId = $('roomId').value.trim();
     if (!roomId) {
-      log('请先创建或输入 Room ID');
+      log(t('log.needRoom'));
       return;
     }
     try {
@@ -568,7 +761,7 @@
       const decoded = decodeToken(tokenStr);
       const wsProto = decoded.secure ? 'wss' : 'ws';
       const wsUrl = `${wsProto}://${decoded.host}/`;
-      log(`获取 token 成功，连接 ${wsUrl} (secure=${decoded.secure})`);
+      log(t('log.tokenOk', { url: wsUrl, secure: decoded.secure }));
 
       const ws = new WebSocket(wsUrl);
       state.ws = ws;
@@ -583,9 +776,9 @@
           renderParticipants();
           renderStreams();
           setConnected(true);
-          log(`登录成功: participantId=${state.participantId}, 房间流=${state.streams.size}`);
+          log(t('log.loginOk', { id: state.participantId, count: state.streams.size }));
         } catch (err) {
-          log(`登录失败: ${err.message}`);
+          log(t('log.loginFailed', { error: err.message }));
           ws.close();
         }
       };
@@ -600,13 +793,13 @@
           handleServerNotification(msg);
         }
       };
-      ws.onerror = () => log('WebSocket 错误 (若使用自签名证书请先信任或访问对应 HTTPS 地址)');
+      ws.onerror = () => log(t('log.wsError'));
       ws.onclose = () => {
-        log('WebSocket 已断开');
+        log(t('log.wsClosed'));
         cleanupSession();
       };
     } catch (e) {
-      log(`加入房间失败: ${e.message}`);
+      log(t('log.joinFailed', { error: e.message }));
     }
   }
 
@@ -681,17 +874,17 @@
               sdpMLineIndex: String(ev.candidate.sdpMLineIndex ?? 0),
             } : { candidate: 'end-of-candidates', sdpMid: '0', sdpMLineIndex: '0' },
           },
-        }).catch((e) => log(`发送 ICE candidate 失败: ${e.message}`));
+        }).catch((e) => log(t('log.iceSendFailed', { error: e.message })));
       };
-      pc.onconnectionstatechange = () => log(`Publish PC 状态: ${pc.connectionState}`);
+      pc.onconnectionstatechange = () => log(t('log.pubState', { state: pc.connectionState }));
 
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       await wsSend('soac', { id: state.pubId, signaling: { type: 'offer', sdp: offer.sdp } });
-      log(`已发布推流 id=${state.pubId}, codec=${codec}`);
+      log(t('log.published', { id: state.pubId, codec }));
       setConnected(true);
     } catch (e) {
-      log(`推流失败: ${e.message}`);
+      log(t('log.publishFailed', { error: e.message }));
       stopLocalPublish(false);
     }
   }
@@ -721,8 +914,8 @@
     state.pubTransportId = null;
     state.audioMuted = false;
     state.videoMuted = false;
-    $('btnToggleAudio').textContent = '静音音频';
-    $('btnToggleVideo').textContent = '静音视频';
+    $('btnToggleAudio').textContent = t('btn.muteAudio');
+    $('btnToggleVideo').textContent = t('btn.muteVideo');
     setConnected(!!(state.ws && state.ws.readyState === WebSocket.OPEN && state.participantId));
   }
 
@@ -745,7 +938,8 @@
       video.playsInline = true;
       const label = document.createElement('div');
       label.className = 'video-label';
-      label.textContent = `订阅: ${streamId}`;
+      label.dataset.streamId = streamId;
+      label.textContent = t('video.subscribed', { id: streamId });
       tile.appendChild(video);
       tile.appendChild(label);
       $('videoGrid').appendChild(tile);
@@ -758,7 +952,7 @@
       video.srcObject = remoteStream;
       pc.ontrack = (ev) => {
         remoteStream.addTrack(ev.track);
-        log(`收到远端轨道: ${ev.track.kind} (stream=${streamId})`);
+        log(t('log.trackReceived', { kind: ev.track.kind, stream: streamId }));
       };
       pc.onicecandidate = (ev) => {
         wsSend('soac', {
@@ -771,9 +965,9 @@
               sdpMLineIndex: String(ev.candidate.sdpMLineIndex ?? 0),
             } : { candidate: 'end-of-candidates', sdpMid: '0', sdpMLineIndex: '0' },
           },
-        }).catch((e) => log(`发送订阅 ICE candidate 失败: ${e.message}`));
+        }).catch((e) => log(t('log.subIceSendFailed', { error: e.message })));
       };
-      pc.onconnectionstatechange = () => log(`Subscribe PC (${streamId}) 状态: ${pc.connectionState}`);
+      pc.onconnectionstatechange = () => log(t('log.subState', { id: streamId, state: pc.connectionState }));
 
       state.subs.set(subId, { streamId, transportId, pc, tileEl: tile });
       renderStreams();
@@ -781,9 +975,9 @@
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       await wsSend('soac', { id: subId, signaling: { type: 'offer', sdp: offer.sdp } });
-      log(`发起订阅 subId=${subId} -> ${streamId}`);
+      log(t('log.subStarted', { id: subId, stream: streamId }));
     } catch (e) {
-      log(`订阅失败: ${e.message}`);
+      log(t('log.subFailed', { error: e.message }));
     }
   }
 
@@ -795,7 +989,7 @@
     sub.tileEl.remove();
     state.subs.delete(subId);
     renderStreams();
-    log(`已取消订阅: ${subId}`);
+    log(t('log.unsubscribed', { id: subId }));
   }
 
   async function toggleMute(trackKind) {
@@ -810,16 +1004,16 @@
       });
       if (isAudio) {
         state.audioMuted = nextMuted;
-        $('btnToggleAudio').textContent = nextMuted ? '恢复音频' : '静音音频';
+        $('btnToggleAudio').textContent = nextMuted ? t('btn.unmuteAudio') : t('btn.muteAudio');
         state.localStream?.getAudioTracks().forEach((t) => { t.enabled = !nextMuted; });
       } else {
         state.videoMuted = nextMuted;
-        $('btnToggleVideo').textContent = nextMuted ? '恢复视频' : '静音视频';
+        $('btnToggleVideo').textContent = nextMuted ? t('btn.unmuteVideo') : t('btn.muteVideo');
         state.localStream?.getVideoTracks().forEach((t) => { t.enabled = !nextMuted; });
       }
-      log(`${trackKind} 已${nextMuted ? '静音' : '恢复'}`);
+      log(t(nextMuted ? 'log.trackMuted' : 'log.trackUnmuted', { kind: trackKind }));
     } catch (e) {
-      log(`stream-control 失败: ${e.message}`);
+      log(t('log.streamControlFailed', { error: e.message }));
     }
   }
 
@@ -831,7 +1025,7 @@
       await wsSend('text', { to: 'all', message: msg });
       input.value = '';
     } catch (e) {
-      log(`发送聊天失败: ${e.message}`);
+      log(t('log.chatSendFailed', { error: e.message }));
     }
   }
 
@@ -845,6 +1039,13 @@
   $('btnSendChat').onclick = sendChat;
   $('chatInput').onkeydown = (e) => { if (e.key === 'Enter') sendChat(); };
   $('btnClearLog').onclick = () => { $('logBox').textContent = ''; };
+  document.querySelectorAll('.lang-switch button').forEach((btn) => {
+    btn.onclick = () => {
+      locale = btn.dataset.locale === 'zh' ? 'zh' : 'en';
+      applyLocale();
+    };
+  });
+  applyLocale();
 })();
 </script>
 </body>

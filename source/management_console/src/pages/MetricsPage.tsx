@@ -22,12 +22,15 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useConsole } from '@/context/ConsoleContext'
+import { useI18n } from '@/i18n/I18nContext'
 import { parsePrometheusText } from '@/lib/prometheus'
 import type { PrometheusMetric } from '@/lib/types'
-import { formatNumber } from '@/lib/utils'
 
 export function MetricsPage() {
+  const { t, formatNumber: formatLocaleNumber, formatTime } = useI18n()
   const { client, config, refreshKey } = useConsole()
+  const formatNumber = (v: number) =>
+    Math.abs(v) >= 1000 ? formatLocaleNumber(v, { maximumFractionDigits: 2 }) : Number.isInteger(v) ? String(v) : v.toFixed(2)
   const [loading, setLoading] = useState(true)
   const [rawApi, setRawApi] = useState('')
   const [rawPortal, setRawPortal] = useState('')
@@ -54,7 +57,7 @@ export function MetricsPage() {
         setApiError(null)
       } else {
         setRawApi('')
-        setApiError(apiRes.reason instanceof Error ? apiRes.reason.message : '抓取失败')
+        setApiError(apiRes.reason instanceof Error ? apiRes.reason.message : t('Scrape failed'))
       }
 
       if (portalRes.status === 'fulfilled') {
@@ -62,14 +65,14 @@ export function MetricsPage() {
         setPortalError(null)
       } else {
         setRawPortal('')
-        setPortalError(portalRes.reason instanceof Error ? portalRes.reason.message : 'Portal 不可达')
+        setPortalError(portalRes.reason instanceof Error ? portalRes.reason.message : t('Portal unreachable'))
       }
 
-      setLastUpdated(new Date().toLocaleTimeString('zh-CN'))
+      setLastUpdated(formatTime(new Date()))
     } finally {
       setLoading(false)
     }
-  }, [client])
+  }, [client, t, formatTime])
 
   useEffect(() => {
     void fetchMetrics()
@@ -119,25 +122,25 @@ export function MetricsPage() {
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">监控指标</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{t('Metrics')}</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            实时抓取并解析 Management API 与 Portal 暴露的 Prometheus 指标。
+            {t('Scrape and parse Prometheus metrics exposed by the Management API and Portal in real time.')}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Select value={autoInterval} onValueChange={(v) => setAutoInterval(v as 'off' | '5' | '15')}>
             <SelectTrigger className="w-[164px]">
-              <SelectValue placeholder="自动刷新" />
+              <SelectValue placeholder={t('Auto refresh')} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="off">自动刷新：关闭</SelectItem>
-              <SelectItem value="5">每 5 秒刷新</SelectItem>
-              <SelectItem value="15">每 15 秒刷新</SelectItem>
+              <SelectItem value="off">{t('Auto refresh: Off')}</SelectItem>
+              <SelectItem value="5">{t('Refresh every 5s')}</SelectItem>
+              <SelectItem value="15">{t('Refresh every 15s')}</SelectItem>
             </SelectContent>
           </Select>
           <Button variant="outline" onClick={() => void fetchMetrics()}>
             <RefreshCw className="size-4" />
-            立即抓取
+            {t('Scrape Now')}
           </Button>
         </div>
       </div>
@@ -149,7 +152,7 @@ export function MetricsPage() {
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-medium">Management API /metrics</CardTitle>
               <Badge variant={apiError ? 'destructive' : 'success'}>
-                {apiError ? '不可用' : '正常'}
+                {apiError ? t('Unavailable') : t('Healthy')}
               </Badge>
             </div>
             <CardDescription className="font-mono text-xs truncate">
@@ -157,7 +160,7 @@ export function MetricsPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground tabular-nums">
-            {apiError ? apiError : `解析出 ${parsePrometheusText(rawApi, 'management_api').length} 条时间序列`}
+            {apiError ? apiError : t('Parsed {count} time series', { count: parsePrometheusText(rawApi, 'management_api').length })}
           </CardContent>
         </Card>
 
@@ -166,7 +169,7 @@ export function MetricsPage() {
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-medium">Portal /metrics</CardTitle>
               <Badge variant={portalError ? 'warning' : 'success'}>
-                {portalError ? '未启动/不可达' : '正常'}
+                {portalError ? t('Not running / unreachable') : t('Healthy')}
               </Badge>
             </div>
             <CardDescription className="font-mono text-xs truncate">
@@ -174,7 +177,7 @@ export function MetricsPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground tabular-nums">
-            {portalError ? portalError : `解析出 ${parsePrometheusText(rawPortal, 'portal').length} 条时间序列`}
+            {portalError ? portalError : t('Parsed {count} time series', { count: parsePrometheusText(rawPortal, 'portal').length })}
           </CardContent>
         </Card>
       </div>
@@ -185,7 +188,7 @@ export function MetricsPage() {
           <div className="relative w-full sm:w-64">
             <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
             <Input
-              placeholder="搜索指标名或说明..."
+              placeholder={t('Search metric names or descriptions...')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-9"
@@ -196,7 +199,7 @@ export function MetricsPage() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">全部数据源</SelectItem>
+              <SelectItem value="all">{t('All Sources')}</SelectItem>
               <SelectItem value="management_api">Management API</SelectItem>
               <SelectItem value="portal">Portal</SelectItem>
             </SelectContent>
@@ -206,7 +209,7 @@ export function MetricsPage() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">全部类型</SelectItem>
+              <SelectItem value="all">{t('All Types')}</SelectItem>
               <SelectItem value="counter">counter</SelectItem>
               <SelectItem value="gauge">gauge</SelectItem>
               <SelectItem value="histogram">histogram</SelectItem>
@@ -218,7 +221,7 @@ export function MetricsPage() {
         <div className="flex items-center gap-2">
           {lastUpdated && (
             <span className="text-xs text-muted-foreground tabular-nums hidden sm:inline">
-              更新于 {lastUpdated}
+              {t('Updated at {time}', { time: lastUpdated })}
             </span>
           )}
           <div className="inline-flex rounded-md border p-0.5 bg-muted/40">
@@ -229,7 +232,7 @@ export function MetricsPage() {
                 viewMode === 'table' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground'
               }`}
             >
-              <TableIcon className="size-3.5" /> 表格
+              <TableIcon className="size-3.5" /> {t('Table')}
             </button>
             <button
               type="button"
@@ -238,7 +241,7 @@ export function MetricsPage() {
                 viewMode === 'raw' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground'
               }`}
             >
-              <Code2 className="size-3.5" /> Raw 文本
+              <Code2 className="size-3.5" /> {t('Raw')}
             </button>
           </div>
         </div>
@@ -255,22 +258,22 @@ export function MetricsPage() {
             </div>
           ) : viewMode === 'raw' ? (
             <pre className="overflow-x-auto p-4 font-mono text-xs leading-relaxed text-foreground bg-muted/20 rounded-xl max-h-[560px]">
-              {combinedRaw || '# 暂无指标数据'}
+              {combinedRaw || t('# No metrics data')}
             </pre>
           ) : filtered.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center px-6">
               <Activity className="size-8 text-muted-foreground/50 mb-2" />
-              <p className="text-sm font-medium">没有匹配的监控指标</p>
+              <p className="text-sm font-medium">{t('No matching metrics')}</p>
             </div>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>指标名称与标签</TableHead>
-                  <TableHead>来源</TableHead>
-                  <TableHead>类型</TableHead>
-                  <TableHead className="text-right">当前值</TableHead>
-                  <TableHead className="hidden md:table-cell">说明</TableHead>
+                  <TableHead>{t('Metric Name & Labels')}</TableHead>
+                  <TableHead>{t('Source')}</TableHead>
+                  <TableHead>{t('Type')}</TableHead>
+                  <TableHead className="text-right">{t('Value')}</TableHead>
+                  <TableHead className="hidden md:table-cell">{t('Description')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
