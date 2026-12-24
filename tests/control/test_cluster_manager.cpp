@@ -130,7 +130,7 @@ TEST(ClusterManagerTest, JoinScheduleStrategiesAndTaskLifecycle)
         grpc::ClientContext ctx;
         framedag::cluster_manager::TaskRequest req;
         req.set_id("w1");
-        req.add_tasks("room-42");
+        req.add_tasks("session-42");
         framedag::SimpleReply rep;
         ASSERT_TRUE(stub->PickUpTasks(&ctx, req, &rep).ok());
     }
@@ -141,13 +141,13 @@ TEST(ClusterManagerTest, JoinScheduleStrategiesAndTaskLifecycle)
         framedag::cluster_manager::ListReply rep;
         ASSERT_TRUE(stub->GetTasks(&ctx, req, &rep).ok());
         ASSERT_EQ(rep.list_size(), 1);
-        EXPECT_EQ(rep.list(0), "room-42");
+        EXPECT_EQ(rep.list(0), "session-42");
     }
     {
         grpc::ClientContext ctx;
         framedag::cluster_manager::TaskRequest req;
         req.set_purpose("webrtc");
-        req.set_task("room-42");
+        req.set_task("session-42");
         framedag::SimpleReply rep;
         ASSERT_TRUE(stub->GetScheduled(&ctx, req, &rep).ok());
         EXPECT_EQ(rep.message(), "w1");
@@ -156,7 +156,7 @@ TEST(ClusterManagerTest, JoinScheduleStrategiesAndTaskLifecycle)
         grpc::ClientContext ctx;
         framedag::cluster_manager::TaskRequest req;
         req.set_id("w1");
-        req.set_task("room-42");
+        req.set_task("session-42");
         framedag::SimpleReply rep;
         ASSERT_TRUE(stub->LayDownTask(&ctx, req, &rep).ok());
     }

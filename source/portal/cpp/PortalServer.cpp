@@ -53,7 +53,7 @@ bool splitHostPort(std::string_view addr, std::string& hostOut, uint16_t& portOu
     return true;
 }
 
-json permissionToJson(const framedag::conference_agent::Permission& p)
+json permissionToJson(const framedag::media_hub::Permission& p)
 {
     return {
         {"publish", {{"audio", p.publish().audio()}, {"video", p.publish().video()}}},
@@ -61,7 +61,7 @@ json permissionToJson(const framedag::conference_agent::Permission& p)
     };
 }
 
-json participantToJson(const framedag::conference_agent::Participant& p)
+json endpointToJson(const framedag::media_hub::Endpoint& p)
 {
     json j = {{"id", p.id()}, {"user", p.user()}, {"role", p.role()}};
     if (p.has_permission()) {
@@ -70,7 +70,7 @@ json participantToJson(const framedag::conference_agent::Participant& p)
     return j;
 }
 
-json streamToJson(const framedag::conference_agent::Stream& s)
+json mediaStreamToJson(const framedag::media_hub::MediaStream& s)
 {
     json tracks = json::array();
     for (const auto& t : s.media().tracks()) {
@@ -95,27 +95,27 @@ json streamToJson(const framedag::conference_agent::Stream& s)
     };
 }
 
-json joinReplyToJson(const framedag::conference_agent::JoinReply& rep)
+json attachReplyToJson(const framedag::media_hub::AttachEndpointReply& rep)
 {
-    json participants = json::array();
-    for (const auto& p : rep.room().participants()) {
-        participants.push_back(participantToJson(p));
+    json endpoints = json::array();
+    for (const auto& p : rep.session().endpoints()) {
+        endpoints.push_back(endpointToJson(p));
     }
-    json streams = json::array();
-    for (const auto& s : rep.room().streams()) {
-        streams.push_back(streamToJson(s));
+    json mediaStreams = json::array();
+    for (const auto& s : rep.session().mediastreams()) {
+        mediaStreams.push_back(mediaStreamToJson(s));
     }
     json views = json::array();
-    for (const auto& v : rep.room().views()) {
+    for (const auto& v : rep.session().views()) {
         views.push_back(v);
     }
     return {
         {"permission", permissionToJson(rep.permission())},
-        {"room", {
-            {"id", rep.room().id()},
+        {"session", {
+            {"id", rep.session().id()},
             {"views", views},
-            {"participants", participants},
-            {"streams", streams},
+            {"endpoints", endpoints},
+            {"mediaStreams", mediaStreams},
         }},
     };
 }
@@ -213,20 +213,20 @@ private:
         sendText(reply.dump());
     }
 
-    void startNotificationThread(const std::string& confEndpoint, const std::string& participantId)
+    void startNotificationThread(const std::string& mediaHubEndpoint, const std::string& endpointId)
     {
         stopNotificationThread();
         auto ctx = std::make_unique<grpc::ClientContext>();
         grpc::ClientContext* rawCtx = ctx.get();
-        auto ch = m_owner->getOrCreateChannel(confEndpoint);
+        auto ch = m_owner->getOrCreateChannel(mediaHubEndpoint);
         std::weak_ptr<WsSession> weakSelf = shared_from_this();
 
-        std::jthread t([weakSelf, ch, participantId, rawCtx] {
-            auto stub = framedag::conference_agent::ConferenceAgent::NewStub(ch);
+        std::jthread t([weakSelf, ch, endpointId, rawCtx] {
+            auto stub = framedag::media_hub::MediaHub::NewStub(ch);
             framedag::IdRequest req;
-            req.set_id(participantId);
+            req.set_id(endpointId);
             auto reader = stub->ListenToNotifications(rawCtx, req);
-            framedag::conference_agent::SignalingNotification notif;
+            framedag::media_hub::SignalingNotification notif;
             while (reader->Read(&notif)) {
                 auto self = weakSelf.lock();
                 if (!self) {
@@ -287,7 +287,7 @@ private:
 
     void leaveIfJoined()
     {
-        std::string confEp;
+        std::string mediaHubEp;
         std::string pid;
         {
             std::scoped_lock lock(m_stateMutex);
@@ -295,18 +295,18 @@ private:
                 return;
             }
             m_loggedIn = false;
-            confEp = std::move(m_confEndpoint);
-            pid = std::move(m_participantId);
+            mediaHubEp = std::move(m_mediaHubEndpoint);
+            pid = std::move(m_endpointId);
         }
         framedag_base::MetricsRegistry::instance().addGauge(
-            "framedag_portal_logged_in_participants", -1.0, "Currently logged in participants");
-        if (!confEp.empty() && !pid.empty()) {
-            auto stub = m_owner->conferenceStub(confEp);
+            "framedag_portal_logged_in_endpoints", -1.0, "Currently logged in endpoints");
+        if (!mediaHubEp.empty() && !pid.empty()) {
+            auto stub = m_owner->mediaHubStub(mediaHubEp);
             grpc::ClientContext ctx;
             framedag::IdRequest req;
             req.set_id(pid);
             framedag::SimpleReply rep;
-            stub->Leave(&ctx, req, &rep);
+            stub->DetachEndpoint(&ctx, req, &rep);
         }
     }
 
@@ -332,20 +332,20 @@ private:
             leaveIfJoined();
             sendReply(reqId, json::object());
         } else if (event == "refreshReconnectionTicket") {
-            std::string pid, roomId, user, role, confEp;
+            std::string pid, sessionId, user, role, mediaHubEp;
             {
                 std::scoped_lock lock(m_stateMutex);
                 if (!m_loggedIn) {
                     sendError(reqId, "not logged in");
                     return;
                 }
-                pid = m_participantId;
-                roomId = m_roomId;
+                pid = m_endpointId;
+                sessionId = m_sessionId;
                 user = m_user;
                 role = m_role;
-                confEp = m_confEndpoint;
+                mediaHubEp = m_mediaHubEndpoint;
             }
-            m_owner->saveTicketSession(pid, roomId, user, role, confEp);
+            m_owner->saveTicketSession(pid, sessionId, user, role, mediaHubEp);
             sendReply(reqId, m_owner->makeReconnectionTicket(pid));
         } else if (event == "text") {
             handleText(reqId, data);
@@ -359,10 +359,10 @@ private:
             handleUnsubscribe(reqId, data);
         } else if (event == "soac") {
             handleSoac(reqId, data);
-        } else if (event == "stream-control") {
-            handleStreamControl(reqId, data);
-        } else if (event == "subscription-control") {
-            handleSubscriptionControl(reqId, data);
+        } else if (event == "media-stream-control") {
+            handleMediaStreamControl(reqId, data);
+        } else if (event == "media-subscription-control") {
+            handleMediaSubscriptionControl(reqId, data);
         } else {
             sendError(reqId, "unknown event: " + event);
         }
@@ -381,32 +381,32 @@ private:
             sendError(reqId, "missing token");
             return;
         }
-        std::string roomId, user, role, err;
-        if (!m_owner->verifyToken(data["token"].get<std::string>(), roomId, user, role, err)) {
+        std::string sessionId, user, role, err;
+        if (!m_owner->verifyToken(data["token"].get<std::string>(), sessionId, user, role, err)) {
             sendError(reqId, err);
             return;
         }
-        const std::string confEp = m_owner->resolveConferenceEndpoint(roomId, err);
-        if (confEp.empty()) {
+        const std::string mediaHubEp = m_owner->resolveMediaHubEndpoint(sessionId, err);
+        if (mediaHubEp.empty()) {
             sendError(reqId, err);
             return;
         }
 
-        const std::string pid = m_owner->nextParticipantId();
-        startNotificationThread(confEp, pid);
+        const std::string pid = m_owner->nextEndpointId();
+        startNotificationThread(mediaHubEp, pid);
         std::this_thread::sleep_for(20ms);
 
-        auto stub = m_owner->conferenceStub(confEp);
+        auto stub = m_owner->mediaHubStub(mediaHubEp);
         grpc::ClientContext ctx;
-        framedag::conference_agent::JoinRequest jreq;
-        jreq.set_roomid(roomId);
-        auto* part = jreq.mutable_participant();
+        framedag::media_hub::AttachEndpointRequest jreq;
+        jreq.set_sessionid(sessionId);
+        auto* part = jreq.mutable_endpoint();
         part->set_id(pid);
         part->set_user(user);
         part->set_role(role);
         part->set_portal(m_owner->m_config.workerId);
-        framedag::conference_agent::JoinReply jrep;
-        auto st = stub->Join(&ctx, jreq, &jrep);
+        framedag::media_hub::AttachEndpointReply jrep;
+        auto st = stub->AttachEndpoint(&ctx, jreq, &jrep);
         if (!st.ok()) {
             stopNotificationThread();
             sendError(reqId, st.error_message());
@@ -416,17 +416,17 @@ private:
         {
             std::scoped_lock lock(m_stateMutex);
             m_loggedIn = true;
-            m_participantId = pid;
-            m_roomId = roomId;
+            m_endpointId = pid;
+            m_sessionId = sessionId;
             m_user = user;
             m_role = role;
-            m_confEndpoint = confEp;
+            m_mediaHubEndpoint = mediaHubEp;
         }
-        m_owner->saveTicketSession(pid, roomId, user, role, confEp);
+        m_owner->saveTicketSession(pid, sessionId, user, role, mediaHubEp);
         framedag_base::MetricsRegistry::instance().addGauge(
-            "framedag_portal_logged_in_participants", 1.0, "Currently logged in participants");
+            "framedag_portal_logged_in_endpoints", 1.0, "Currently logged in endpoints");
 
-        json out = joinReplyToJson(jrep);
+        json out = attachReplyToJson(jrep);
         out["id"] = pid;
         out["user"] = user;
         out["role"] = role;
@@ -464,20 +464,20 @@ private:
             return;
         }
 
-        startNotificationThread(rec->confEndpoint, pid);
+        startNotificationThread(rec->mediaHubEndpoint, pid);
         std::this_thread::sleep_for(20ms);
 
-        auto stub = m_owner->conferenceStub(rec->confEndpoint);
+        auto stub = m_owner->mediaHubStub(rec->mediaHubEndpoint);
         grpc::ClientContext ctx;
-        framedag::conference_agent::JoinRequest jreq;
-        jreq.set_roomid(rec->roomId);
-        auto* part = jreq.mutable_participant();
+        framedag::media_hub::AttachEndpointRequest jreq;
+        jreq.set_sessionid(rec->sessionId);
+        auto* part = jreq.mutable_endpoint();
         part->set_id(pid);
         part->set_user(rec->user);
         part->set_role(rec->role);
         part->set_portal(m_owner->m_config.workerId);
-        framedag::conference_agent::JoinReply jrep;
-        auto st = stub->Join(&ctx, jreq, &jrep);
+        framedag::media_hub::AttachEndpointReply jrep;
+        auto st = stub->AttachEndpoint(&ctx, jreq, &jrep);
         if (!st.ok()) {
             stopNotificationThread();
             sendError(reqId, st.error_message());
@@ -487,19 +487,19 @@ private:
         {
             std::scoped_lock lock(m_stateMutex);
             m_loggedIn = true;
-            m_participantId = pid;
-            m_roomId = rec->roomId;
+            m_endpointId = pid;
+            m_sessionId = rec->sessionId;
             m_user = rec->user;
             m_role = rec->role;
-            m_confEndpoint = rec->confEndpoint;
+            m_mediaHubEndpoint = rec->mediaHubEndpoint;
         }
-        m_owner->saveTicketSession(pid, rec->roomId, rec->user, rec->role, rec->confEndpoint);
+        m_owner->saveTicketSession(pid, rec->sessionId, rec->user, rec->role, rec->mediaHubEndpoint);
         framedag_base::MetricsRegistry::instance().incrementCounter(
             "framedag_portal_relogins_total", 1.0, "Total successful WebSocket session relogins");
         framedag_base::MetricsRegistry::instance().addGauge(
-            "framedag_portal_logged_in_participants", 1.0, "Currently logged in participants");
+            "framedag_portal_logged_in_endpoints", 1.0, "Currently logged in endpoints");
 
-        json out = joinReplyToJson(jrep);
+        json out = attachReplyToJson(jrep);
         out["id"] = pid;
         out["user"] = rec->user;
         out["role"] = rec->role;
@@ -507,27 +507,27 @@ private:
         sendReply(reqId, out);
     }
 
-    bool getSessionInfo(std::string& pidOut, std::string& confEpOut)
+    bool getSessionInfo(std::string& pidOut, std::string& mediaHubEpOut)
     {
         std::scoped_lock lock(m_stateMutex);
         if (!m_loggedIn) {
             return false;
         }
-        pidOut = m_participantId;
-        confEpOut = m_confEndpoint;
+        pidOut = m_endpointId;
+        mediaHubEpOut = m_mediaHubEndpoint;
         return true;
     }
 
     void handleText(const json& reqId, const json& data)
     {
-        std::string pid, confEp;
-        if (!getSessionInfo(pid, confEp)) {
+        std::string pid, mediaHubEp;
+        if (!getSessionInfo(pid, mediaHubEp)) {
             sendError(reqId, "not logged in");
             return;
         }
-        auto stub = m_owner->conferenceStub(confEp);
+        auto stub = m_owner->mediaHubStub(mediaHubEp);
         grpc::ClientContext ctx;
-        framedag::conference_agent::TextRequest req;
+        framedag::media_hub::TextRequest req;
         req.set_from(pid);
         req.set_to(data.value("to", "all"));
         req.set_message(data.value("message", ""));
@@ -542,24 +542,24 @@ private:
 
     void handlePublish(const json& reqId, const json& data)
     {
-        std::string pid, confEp;
-        if (!getSessionInfo(pid, confEp)) {
+        std::string pid, mediaHubEp;
+        if (!getSessionInfo(pid, mediaHubEp)) {
             sendError(reqId, "not logged in");
             return;
         }
-        const std::string streamId =
+        const std::string mediaStreamId =
             data.contains("id") && data["id"].is_string() && !data["id"].get<std::string>().empty()
                 ? data["id"].get<std::string>()
                 : m_owner->nextSessionId("pub_");
-        std::string transportId = "tr-" + streamId;
+        std::string transportId = "tr-" + mediaStreamId;
         if (data.contains("transport") && data["transport"].is_object() &&
             data["transport"].contains("id") && data["transport"]["id"].is_string()) {
             transportId = data["transport"]["id"].get<std::string>();
         }
 
-        framedag::conference_agent::RoomPublish req;
-        req.set_participantid(pid);
-        req.set_streamid(streamId);
+        framedag::media_hub::MediaSessionPublish req;
+        req.set_endpointid(pid);
+        req.set_mediastreamid(mediaStreamId);
         auto* pubInfo = req.mutable_pubinfo();
         pubInfo->set_type(data.value("type", "webrtc"));
         pubInfo->set_transportid(transportId);
@@ -587,7 +587,7 @@ private:
             }
         }
 
-        auto stub = m_owner->conferenceStub(confEp);
+        auto stub = m_owner->mediaHubStub(mediaHubEp);
         grpc::ClientContext ctx;
         framedag::SimpleReply rep;
         auto st = stub->Publish(&ctx, req, &rep);
@@ -595,21 +595,21 @@ private:
             sendError(reqId, st.error_message());
             return;
         }
-        sendReply(reqId, json{{"id", streamId}, {"transportId", transportId}});
+        sendReply(reqId, json{{"id", mediaStreamId}, {"transportId", transportId}});
     }
 
     void handleUnpublish(const json& reqId, const json& data)
     {
-        std::string pid, confEp;
-        if (!getSessionInfo(pid, confEp)) {
+        std::string pid, mediaHubEp;
+        if (!getSessionInfo(pid, mediaHubEp)) {
             sendError(reqId, "not logged in");
             return;
         }
-        auto stub = m_owner->conferenceStub(confEp);
+        auto stub = m_owner->mediaHubStub(mediaHubEp);
         grpc::ClientContext ctx;
-        framedag::conference_agent::EndRequest req;
-        req.set_participantid(pid);
-        req.set_sessionid(data.value("id", ""));
+        framedag::media_hub::EndRequest req;
+        req.set_endpointid(pid);
+        req.set_targetid(data.value("id", ""));
         framedag::SimpleReply rep;
         auto st = stub->Unpublish(&ctx, req, &rep);
         if (!st.ok()) {
@@ -621,8 +621,8 @@ private:
 
     void handleSubscribe(const json& reqId, const json& data)
     {
-        std::string pid, confEp;
-        if (!getSessionInfo(pid, confEp)) {
+        std::string pid, mediaHubEp;
+        if (!getSessionInfo(pid, mediaHubEp)) {
             sendError(reqId, "not logged in");
             return;
         }
@@ -636,9 +636,9 @@ private:
             transportId = data["transport"]["id"].get<std::string>();
         }
 
-        framedag::conference_agent::RoomSubscribe req;
-        req.set_participantid(pid);
-        req.set_subscriptionid(subId);
+        framedag::media_hub::MediaSessionSubscribe req;
+        req.set_endpointid(pid);
+        req.set_mediasubscriptionid(subId);
         auto* subInfo = req.mutable_subinfo();
         subInfo->set_type(data.value("type", "webrtc"));
         subInfo->set_transportid(transportId);
@@ -663,7 +663,7 @@ private:
             }
         }
 
-        auto stub = m_owner->conferenceStub(confEp);
+        auto stub = m_owner->mediaHubStub(mediaHubEp);
         grpc::ClientContext ctx;
         framedag::SimpleReply rep;
         auto st = stub->Subscribe(&ctx, req, &rep);
@@ -676,16 +676,16 @@ private:
 
     void handleUnsubscribe(const json& reqId, const json& data)
     {
-        std::string pid, confEp;
-        if (!getSessionInfo(pid, confEp)) {
+        std::string pid, mediaHubEp;
+        if (!getSessionInfo(pid, mediaHubEp)) {
             sendError(reqId, "not logged in");
             return;
         }
-        auto stub = m_owner->conferenceStub(confEp);
+        auto stub = m_owner->mediaHubStub(mediaHubEp);
         grpc::ClientContext ctx;
-        framedag::conference_agent::EndRequest req;
-        req.set_participantid(pid);
-        req.set_sessionid(data.value("id", ""));
+        framedag::media_hub::EndRequest req;
+        req.set_endpointid(pid);
+        req.set_targetid(data.value("id", ""));
         framedag::SimpleReply rep;
         auto st = stub->Unsubscribe(&ctx, req, &rep);
         if (!st.ok()) {
@@ -697,12 +697,12 @@ private:
 
     void handleSoac(const json& reqId, const json& data)
     {
-        std::string pid, confEp;
-        if (!getSessionInfo(pid, confEp)) {
+        std::string pid, mediaHubEp;
+        if (!getSessionInfo(pid, mediaHubEp)) {
             sendError(reqId, "not logged in");
             return;
         }
-        framedag::conference_agent::SignalingRequest req;
+        framedag::media_hub::SignalingRequest req;
         req.set_id(data.value("id", ""));
         if (data.contains("signaling") && data["signaling"].is_object()) {
             const auto& sig = data["signaling"];
@@ -725,7 +725,7 @@ private:
                 pc->set_candidate(c.value("candidate", ""));
             }
         }
-        auto stub = m_owner->conferenceStub(confEp);
+        auto stub = m_owner->mediaHubStub(mediaHubEp);
         grpc::ClientContext ctx;
         framedag::SimpleReply rep;
         auto st = stub->OnSessionSignaling(&ctx, req, &rep);
@@ -736,21 +736,21 @@ private:
         sendReply(reqId, json::object());
     }
 
-    void handleStreamControl(const json& reqId, const json& data)
+    void handleMediaStreamControl(const json& reqId, const json& data)
     {
-        std::string pid, confEp;
-        if (!getSessionInfo(pid, confEp)) {
+        std::string pid, mediaHubEp;
+        if (!getSessionInfo(pid, mediaHubEp)) {
             sendError(reqId, "not logged in");
             return;
         }
-        auto stub = m_owner->conferenceStub(confEp);
+        auto stub = m_owner->mediaHubStub(mediaHubEp);
         grpc::ClientContext ctx;
-        framedag::conference_agent::ControlRequest req;
-        req.set_participantid(pid);
-        req.set_sessionid(data.value("id", ""));
+        framedag::media_hub::ControlRequest req;
+        req.set_endpointid(pid);
+        req.set_targetid(data.value("id", ""));
         req.set_command(data.dump());
         framedag::SimpleReply rep;
-        auto st = stub->StreamControl(&ctx, req, &rep);
+        auto st = stub->MediaStreamControl(&ctx, req, &rep);
         if (!st.ok()) {
             sendError(reqId, st.error_message());
             return;
@@ -758,21 +758,21 @@ private:
         sendReply(reqId, json::object());
     }
 
-    void handleSubscriptionControl(const json& reqId, const json& data)
+    void handleMediaSubscriptionControl(const json& reqId, const json& data)
     {
-        std::string pid, confEp;
-        if (!getSessionInfo(pid, confEp)) {
+        std::string pid, mediaHubEp;
+        if (!getSessionInfo(pid, mediaHubEp)) {
             sendError(reqId, "not logged in");
             return;
         }
-        auto stub = m_owner->conferenceStub(confEp);
+        auto stub = m_owner->mediaHubStub(mediaHubEp);
         grpc::ClientContext ctx;
-        framedag::conference_agent::ControlRequest req;
-        req.set_participantid(pid);
-        req.set_sessionid(data.value("id", ""));
+        framedag::media_hub::ControlRequest req;
+        req.set_endpointid(pid);
+        req.set_targetid(data.value("id", ""));
         req.set_command(data.dump());
         framedag::SimpleReply rep;
-        auto st = stub->SubscriptionControl(&ctx, req, &rep);
+        auto st = stub->MediaSubscriptionControl(&ctx, req, &rep);
         if (!st.ok()) {
             sendError(reqId, st.error_message());
             return;
@@ -787,11 +787,11 @@ private:
 
     std::mutex m_stateMutex;
     bool m_loggedIn = false;
-    std::string m_participantId;
-    std::string m_roomId;
+    std::string m_endpointId;
+    std::string m_sessionId;
     std::string m_user;
     std::string m_role;
-    std::string m_confEndpoint;
+    std::string m_mediaHubEndpoint;
     std::unique_ptr<grpc::ClientContext> m_notifyCtx;
     std::jthread m_notifyThread;
 
@@ -1129,7 +1129,7 @@ void PortalServer::cleanupClosedSessions()
     std::erase_if(m_sessions, [](const std::weak_ptr<WsSession>& w) { return w.expired(); });
 }
 
-std::string PortalServer::nextParticipantId()
+std::string PortalServer::nextEndpointId()
 {
     return "p_" + std::to_string(m_idCounter.fetch_add(1, std::memory_order_relaxed));
 }
@@ -1166,10 +1166,10 @@ framedag::cluster_manager::ClusterManager::Stub* PortalServer::clusterStub()
     return m_clusterStub.get();
 }
 
-std::unique_ptr<framedag::conference_agent::ConferenceAgent::Stub> PortalServer::conferenceStub(
+std::unique_ptr<framedag::media_hub::MediaHub::Stub> PortalServer::mediaHubStub(
     const std::string& endpoint)
 {
-    return framedag::conference_agent::ConferenceAgent::NewStub(getOrCreateChannel(endpoint));
+    return framedag::media_hub::MediaHub::NewStub(getOrCreateChannel(endpoint));
 }
 
 bool PortalServer::registerWithCluster(std::string& errorOut)
@@ -1211,14 +1211,14 @@ void PortalServer::unregisterFromCluster()
     }
 }
 
-std::string PortalServer::resolveConferenceEndpoint(const std::string& roomId,
+std::string PortalServer::resolveMediaHubEndpoint(const std::string& sessionId,
                                                     std::string& errorOut)
 {
     if (auto* stub = clusterStub()) {
         grpc::ClientContext ctx;
         framedag::cluster_manager::ScheduleRequest req;
-        req.set_purpose("conference");
-        req.set_task(roomId);
+        req.set_purpose("media_hub");
+        req.set_task(sessionId);
         req.set_reservetime(60000);
         framedag::cluster_manager::JoinInfo rep;
         auto st = stub->Schedule(&ctx, req, &rep);
@@ -1230,18 +1230,18 @@ std::string PortalServer::resolveConferenceEndpoint(const std::string& roomId,
         }
         errorOut = st.error_message();
     }
-    if (!m_config.conferenceAddress.empty()) {
+    if (!m_config.mediaHubAddress.empty()) {
         errorOut.clear();
-        return m_config.conferenceAddress;
+        return m_config.mediaHubAddress;
     }
     if (errorOut.empty()) {
-        errorOut = "no conference agent available";
+        errorOut = "no MediaHub agent available";
     }
     return "";
 }
 
 bool PortalServer::verifyToken(const std::string& token,
-                               std::string& roomIdOut,
+                               std::string& sessionIdOut,
                                std::string& userOut,
                                std::string& roleOut,
                                std::string& errorOut)
@@ -1259,18 +1259,18 @@ bool PortalServer::verifyToken(const std::string& token,
         return false;
     }
 
-    // Extract standard Room JWT claims (LiveKit-style video grant)
+    // Extract standard MediaSession JWT claims (LiveKit-style video grant)
     if (payload.contains("video") && payload["video"].is_object()) {
         const auto& video = payload["video"];
-        roomIdOut = video.value("room", "");
+        sessionIdOut = video.value("session", "");
         roleOut = video.value("role", "presenter");
     } else {
-        roomIdOut = payload.value("room", "");
+        sessionIdOut = payload.value("session", "");
         roleOut = payload.value("role", "presenter");
     }
     userOut = payload.value("sub", "");
-    if (roomIdOut.empty() || userOut.empty()) {
-        errorOut = "JWT missing room or sub claim";
+    if (sessionIdOut.empty() || userOut.empty()) {
+        errorOut = "JWT missing session or sub claim";
         return false;
     }
 
@@ -1332,7 +1332,7 @@ bool PortalServer::verifyToken(const std::string& token,
             }
             auto body = json::parse(res->body, nullptr, false);
             if (!body.is_discarded() && body.is_object()) {
-                roomIdOut = body.value("room", roomIdOut);
+                sessionIdOut = body.value("session", sessionIdOut);
                 userOut = body.value("user", userOut);
                 roleOut = body.value("role", roleOut);
             }
@@ -1346,14 +1346,14 @@ bool PortalServer::verifyToken(const std::string& token,
     return true;
 }
 
-std::string PortalServer::makeReconnectionTicket(const std::string& participantId)
+std::string PortalServer::makeReconnectionTicket(const std::string& endpointId)
 {
     const int64_t nowSec = std::chrono::duration_cast<std::chrono::seconds>(
                                std::chrono::system_clock::now().time_since_epoch())
                                .count();
     json payload = {
         {"iss", "framedag-portal"},
-        {"sub", participantId},
+        {"sub", endpointId},
         {"type", "reconnect"},
         {"iat", nowSec},
         {"nbf", nowSec},
@@ -1363,7 +1363,7 @@ std::string PortalServer::makeReconnectionTicket(const std::string& participantI
 }
 
 bool PortalServer::verifyReconnectionTicket(const std::string& ticketJwt,
-                                            std::string& participantIdOut,
+                                            std::string& endpointIdOut,
                                             std::string& errorOut)
 {
     framedag_auth::JwtVerifyOptions opts;
@@ -1373,39 +1373,39 @@ bool PortalServer::verifyReconnectionTicket(const std::string& ticketJwt,
     if (!framedag_auth::verifyJwtHs256(ticketJwt, m_config.reconnectionTicketKey, opts, payload, errorOut)) {
         return false;
     }
-    participantIdOut = payload.value("sub", "");
-    if (participantIdOut.empty()) {
+    endpointIdOut = payload.value("sub", "");
+    if (endpointIdOut.empty()) {
         errorOut = "reconnection ticket missing sub claim";
         return false;
     }
     return true;
 }
 
-void PortalServer::saveTicketSession(const std::string& participantId,
-                                     const std::string& roomId,
+void PortalServer::saveTicketSession(const std::string& endpointId,
+                                     const std::string& sessionId,
                                      const std::string& user,
                                      const std::string& role,
-                                     const std::string& confEndpoint)
+                                     const std::string& mediaHubEndpoint)
 {
     const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     TicketSessionRecord rec;
-    rec.roomId = roomId;
+    rec.sessionId = sessionId;
     rec.user = user;
     rec.role = role;
-    rec.confEndpoint = confEndpoint;
+    rec.mediaHubEndpoint = mediaHubEndpoint;
     rec.expiresAtMs = nowMs + static_cast<int64_t>(m_config.reconnectionTicketLifetimeSec) * 1000;
     std::scoped_lock lock(m_ticketMutex);
-    m_ticketSessions[participantId] = std::move(rec);
+    m_ticketSessions[endpointId] = std::move(rec);
 }
 
 std::optional<PortalServer::TicketSessionRecord> PortalServer::lookupTicketSession(
-    const std::string& participantId)
+    const std::string& endpointId)
 {
     const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     std::scoped_lock lock(m_ticketMutex);
-    auto it = m_ticketSessions.find(participantId);
+    auto it = m_ticketSessions.find(endpointId);
     if (it == m_ticketSessions.end() || nowMs > it->second.expiresAtMs) {
         return std::nullopt;
     }

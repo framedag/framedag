@@ -17,8 +17,8 @@
 #include <CliParse.h>
 #include <Metrics.h>
 
-#include "ConferenceAgentConfig.h"
-#include "ConferenceAgentService.h"
+#include "MediaHubConfig.h"
+#include "MediaHubService.h"
 
 namespace {
 
@@ -59,7 +59,7 @@ void printUsage(const char* prog)
 
 int main(int argc, char** argv)
 {
-    framedag_conference::ConferenceAgentConfig cfg;
+    framedag_media_hub::MediaHubConfig cfg;
     uint16_t metricsPort = 0;
 
     for (int i = 1; i < argc; ++i) {
@@ -68,7 +68,7 @@ int main(int argc, char** argv)
             printUsage(argv[0]);
             return 0;
         } else if (arg == "--config" && i + 1 < argc) {
-            cfg = framedag_conference::ConferenceAgentConfig::loadFromToml(argv[++i]);
+            cfg = framedag_media_hub::MediaHubConfig::loadFromToml(argv[++i]);
         } else if (arg == "--ip" && i + 1 < argc) {
             cfg.grpcIp = argv[++i];
         } else if (arg == "--grpc-port" && i + 1 < argc) {
@@ -114,7 +114,7 @@ int main(int argc, char** argv)
     std::signal(SIGTERM, handleSignal);
 
     const std::string serverAddress = cfg.grpcIp + ":" + std::to_string(cfg.grpcPort);
-    framedag_conference::ConferenceAgentService service(cfg);
+    framedag_media_hub::MediaHubService service(cfg);
 
     grpc::ServerBuilder builder;
     builder.AddListeningPort(serverAddress, grpc::InsecureServerCredentials());
@@ -122,7 +122,7 @@ int main(int argc, char** argv)
 
     std::unique_ptr<grpc::Server> server(builder.BuildAndStart());
     if (!server) {
-        std::cerr << "Failed to start ConferenceAgent gRPC server on " << serverAddress << "\n";
+        std::cerr << "Failed to start MediaHub gRPC server on " << serverAddress << "\n";
         return 1;
     }
 
@@ -137,14 +137,14 @@ int main(int argc, char** argv)
         framedag_cluster::ClusterWorkerClient::Config wc;
         wc.clusterManagerAddress = cfg.clusterManagerAddress;
         wc.workerId = cfg.workerId;
-        wc.purpose = "conference";
+        wc.purpose = "media_hub";
         wc.ip = cfg.grpcIp;
         wc.grpcPort = cfg.grpcPort;
         workerClient = std::make_unique<framedag_cluster::ClusterWorkerClient>(std::move(wc));
         workerClient->start();
     }
 
-    std::cout << "framedag_conference_agent listening on " << serverAddress << '\n';
+    std::cout << "framedag_media_hub listening on " << serverAddress << '\n';
     while (!g_stopRequested.load(std::memory_order_acquire)) {
         std::this_thread::sleep_for(100ms);
     }

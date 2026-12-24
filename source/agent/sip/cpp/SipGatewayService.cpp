@@ -144,7 +144,7 @@ void SipGatewayService::emitCallEvent(const CallEntry& call, const std::string& 
 {
     framedag::sip_gateway::SipCallEvent ev;
     ev.set_callid(call.callId);
-    ev.set_roomid(call.roomId);
+    ev.set_sessionid(call.sessionId);
     ev.set_peeruri(call.peerUri);
     ev.set_state(state);
     ev.set_inboundstreamid(call.inboundStreamId);
@@ -153,7 +153,7 @@ void SipGatewayService::emitCallEvent(const CallEntry& call, const std::string& 
 
     std::scoped_lock lock(m_eventMutex);
     for (auto& q : m_listeners) {
-        if (q->filterId == "*" || q->filterId == call.roomId || q->filterId == call.callId) {
+        if (q->filterId == "*" || q->filterId == call.sessionId || q->filterId == call.callId) {
             std::scoped_lock qlock(q->mutex);
             q->items.push(ev);
             q->cv.notify_one();
@@ -191,7 +191,7 @@ framedag::sip_gateway::SipCallInfo SipGatewayService::toProto(const CallEntry& c
 {
     framedag::sip_gateway::SipCallInfo info;
     info.set_callid(call.callId);
-    info.set_roomid(call.roomId);
+    info.set_sessionid(call.sessionId);
     info.set_peeruri(call.peerUri);
     info.set_direction(call.direction);
     info.set_status(call.status);
@@ -301,11 +301,11 @@ void SipGatewayService::handleIncomingInvite(const SipMessage& msg,
     call->toHeader = msg.getHeader("From");
     call->peerSigEp = sender;
 
-    // Bind account room if available
+    // Bind account session if available
     {
         std::scoped_lock lock(m_mutex);
         if (!m_accounts.empty()) {
-            call->roomId = m_accounts.begin()->second.roomId;
+            call->sessionId = m_accounts.begin()->second.sessionId;
         }
     }
 
@@ -450,7 +450,7 @@ grpc::Status SipGatewayService::RegisterAccount(
     acc.username = request->username();
     acc.password = request->password();
     acc.displayName = request->displayname();
-    acc.roomId = request->roomid();
+    acc.sessionId = request->sessionid();
     acc.sipUri = uri;
     acc.status = "registered";
 
@@ -483,7 +483,7 @@ grpc::Status SipGatewayService::RegisterAccount(
     response->set_id(id);
     response->set_sipuri(uri);
     response->set_status("registered");
-    response->set_roomid(acc.roomId);
+    response->set_sessionid(acc.sessionId);
     return grpc::Status::OK;
 }
 
@@ -515,7 +515,7 @@ grpc::Status SipGatewayService::MakeCall(
                                    : request->callid();
     auto call = std::make_shared<CallEntry>();
     call->callId = callId;
-    call->roomId = request->roomid();
+    call->sessionId = request->sessionid();
     call->peerUri = request->peeruri();
     call->direction = "outbound";
     call->status = "dialing";
@@ -605,7 +605,7 @@ grpc::Status SipGatewayService::MakeCall(
         m_internalServer->addSource(call->inboundStreamId, call->rtpBridge.get());
     }
 
-    // Wire outbound room media -> RTP bridge
+    // Wire outbound session media -> RTP bridge
     const bool shared =
         hasAudioSrc && hasVideoSrc && sameSource(request->audiosource(), request->videosource());
     call->sharedClient = shared;

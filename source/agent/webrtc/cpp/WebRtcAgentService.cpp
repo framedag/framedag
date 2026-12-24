@@ -50,7 +50,7 @@ void WebRtcAgentService::shutdown()
             m_internalServer->removeSource(pubId);
         }
         m_publications.clear();
-        m_subscriptions.clear();
+        m_mediaSubscriptions.clear();
         links.swap(m_links);
         transports.swap(m_transports);
     }
@@ -240,10 +240,10 @@ grpc::Status WebRtcAgentService::DestroyTransport(grpc::ServerContext* /*context
                 ++pit;
             }
         }
-        for (auto sit = m_subscriptions.begin(); sit != m_subscriptions.end();) {
+        for (auto sit = m_mediaSubscriptions.begin(); sit != m_mediaSubscriptions.end();) {
             if (sit->second.transportId == request->id()) {
                 subsToRemove.push_back(sit->first);
-                sit = m_subscriptions.erase(sit);
+                sit = m_mediaSubscriptions.erase(sit);
             } else {
                 ++sit;
             }
@@ -399,7 +399,7 @@ grpc::Status WebRtcAgentService::Subscribe(grpc::ServerContext* /*context*/,
         binding.mid = mid;
         binding.isPublication = false;
         binding.localDest = dest;
-        m_subscriptions[subId] = binding;
+        m_mediaSubscriptions[subId] = binding;
     }
 
     response->set_id(subId);
@@ -414,10 +414,10 @@ grpc::Status WebRtcAgentService::Unsubscribe(grpc::ServerContext* /*context*/,
     framedag_base::FrameDestination* dest = nullptr;
     {
         std::scoped_lock lock(m_mutex);
-        auto sit = m_subscriptions.find(request->id());
-        if (sit != m_subscriptions.end()) {
+        auto sit = m_mediaSubscriptions.find(request->id());
+        if (sit != m_mediaSubscriptions.end()) {
             dest = sit->second.localDest;
-            m_subscriptions.erase(sit);
+            m_mediaSubscriptions.erase(sit);
         }
         auto lit = m_links.find(request->id());
         if (lit != m_links.end()) {
@@ -438,9 +438,9 @@ grpc::Status WebRtcAgentService::Linkup(grpc::ServerContext* /*context*/,
     framedag_base::FrameDestination* dest = nullptr;
     {
         std::scoped_lock lock(m_mutex);
-        auto sit = m_subscriptions.find(subId);
-        if (sit == m_subscriptions.end()) {
-            return grpc::Status(grpc::StatusCode::NOT_FOUND, "subscription not found");
+        auto sit = m_mediaSubscriptions.find(subId);
+        if (sit == m_mediaSubscriptions.end()) {
+            return grpc::Status(grpc::StatusCode::NOT_FOUND, "mediaSubscription not found");
         }
         dest = sit->second.localDest;
     }
@@ -526,7 +526,7 @@ void WebRtcAgentService::drainPendingLinks()
         framedag_base::FrameDestination* dest = nullptr;
         {
             std::scoped_lock lock(m_mutex);
-            if (auto sit = m_subscriptions.find(subId); sit != m_subscriptions.end()) {
+            if (auto sit = m_mediaSubscriptions.find(subId); sit != m_mediaSubscriptions.end()) {
                 dest = sit->second.localDest;
             }
         }
@@ -558,7 +558,7 @@ void WebRtcAgentService::rebindTransportBindings(const std::string& transportId)
                 pendingPubs.emplace_back(id, binding.mid);
             }
         }
-        for (const auto& [id, binding] : m_subscriptions) {
+        for (const auto& [id, binding] : m_mediaSubscriptions) {
             if (binding.transportId == transportId && binding.localDest == nullptr) {
                 pendingSubs.emplace_back(id, binding.mid);
             }
@@ -590,8 +590,8 @@ void WebRtcAgentService::rebindTransportBindings(const std::string& transportId)
             continue;
         }
         std::scoped_lock lock(m_mutex);
-        if (auto sit = m_subscriptions.find(id);
-            sit != m_subscriptions.end() && sit->second.localDest == nullptr) {
+        if (auto sit = m_mediaSubscriptions.find(id);
+            sit != m_mediaSubscriptions.end() && sit->second.localDest == nullptr) {
             sit->second.localDest = dest;
         }
     }
@@ -626,7 +626,7 @@ grpc::Status WebRtcAgentService::Cutoff(grpc::ServerContext* /*context*/,
     framedag_base::FrameDestination* dest = nullptr;
     {
         std::scoped_lock lock(m_mutex);
-        if (auto sit = m_subscriptions.find(request->id()); sit != m_subscriptions.end()) {
+        if (auto sit = m_mediaSubscriptions.find(request->id()); sit != m_mediaSubscriptions.end()) {
             dest = sit->second.localDest;
         }
         if (auto lit = m_links.find(request->id()); lit != m_links.end()) {

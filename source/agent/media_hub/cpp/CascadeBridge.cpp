@@ -6,7 +6,7 @@
 
 #include <vector>
 
-namespace framedag_conference {
+namespace framedag_media_hub {
 
 DEFINE_LOGGER(CascadeBridge, "framedag.CascadeBridge");
 
@@ -72,44 +72,44 @@ uint16_t CascadeBridge::listeningPort()
     return static_cast<uint16_t>(m_server->getListeningPort());
 }
 
-bool CascadeBridge::exposeLocalSource(const std::string& streamId, framedag_base::FrameSource* source)
+bool CascadeBridge::exposeLocalSource(const std::string& mediaStreamId, framedag_base::FrameSource* source)
 {
-    if (!source || streamId.empty()) {
+    if (!source || mediaStreamId.empty()) {
         return false;
     }
     std::scoped_lock lock(m_mutex);
     if (!ensureServerStarted()) {
         return false;
     }
-    return m_server->addSource(streamId, source);
+    return m_server->addSource(mediaStreamId, source);
 }
 
-void CascadeBridge::unexposeLocalSource(const std::string& streamId)
+void CascadeBridge::unexposeLocalSource(const std::string& mediaStreamId)
 {
     std::scoped_lock lock(m_mutex);
     if (m_server) {
-        m_server->removeSource(streamId);
+        m_server->removeSource(mediaStreamId);
     }
 }
 
 bool CascadeBridge::startPull(const std::string& cascadeId,
                               const std::string& remoteIp,
                               uint16_t remotePort,
-                              const std::string& remoteStreamId,
-                              const std::string& localStreamId,
+                              const std::string& remoteMediaStreamId,
+                              const std::string& localMediaStreamId,
                               bool useTls,
                               const std::string& tlsCaFile,
                               std::string& errorOut)
 {
     if (cascadeId.empty() || remoteIp.empty() || remotePort == 0 ||
-        remoteStreamId.empty() || localStreamId.empty()) {
+        remoteMediaStreamId.empty() || localMediaStreamId.empty()) {
         errorOut = "Invalid cascade pull parameters";
         return false;
     }
 
     auto pull = std::make_unique<PullSession>();
     pull->cascadeId = cascadeId;
-    pull->localStreamId = localStreamId;
+    pull->localMediaStreamId = localMediaStreamId;
     pull->relay = std::make_unique<CascadeRelay>();
 
     {
@@ -122,12 +122,12 @@ bool CascadeBridge::startPull(const std::string& cascadeId,
             errorOut = "Cascade session already exists";
             return false;
         }
-        m_server->addSource(localStreamId, pull->relay.get());
+        m_server->addSource(localMediaStreamId, pull->relay.get());
     }
 
     const std::string ca = tlsCaFile.empty() ? m_defaultTlsCaFile : tlsCaFile;
     pull->client = std::make_unique<framedag_base::InternalClient>(
-        remoteStreamId, "tcp", remoteIp, static_cast<unsigned int>(remotePort),
+        remoteMediaStreamId, "tcp", remoteIp, static_cast<unsigned int>(remotePort),
         &g_noopClientListener, useTls, ca);
     pull->relay->setUpstream(pull->client.get());
     pull->client->addAudioDestination(pull->relay.get());
@@ -140,7 +140,7 @@ bool CascadeBridge::startPull(const std::string& cascadeId,
 
     ELOG_INFO("Cascade pull started id=%s %s:%u/%s -> %s (tls=%d)",
               cascadeId.c_str(), remoteIp.c_str(), remotePort,
-              remoteStreamId.c_str(), localStreamId.c_str(), useTls ? 1 : 0);
+              remoteMediaStreamId.c_str(), localMediaStreamId.c_str(), useTls ? 1 : 0);
     return true;
 }
 
@@ -158,7 +158,7 @@ void CascadeBridge::stopPull(const std::string& cascadeId)
         m_pulls.erase(it);
         server = m_server.get();
         if (server) {
-            server->removeSource(pull->localStreamId);
+            server->removeSource(pull->localMediaStreamId);
         }
     }
 
@@ -179,7 +179,7 @@ void CascadeBridge::stopAll()
         for (auto& [id, pull] : m_pulls) {
             (void)id;
             if (m_server) {
-                m_server->removeSource(pull->localStreamId);
+                m_server->removeSource(pull->localMediaStreamId);
             }
             toStop.push_back(std::move(pull));
         }
@@ -198,4 +198,4 @@ void CascadeBridge::stopAll()
     m_server.reset();
 }
 
-} // namespace framedag_conference
+} // namespace framedag_media_hub

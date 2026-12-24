@@ -22,7 +22,7 @@ extern "C" {
 #include "../support/TestNet.h"
 #include <CliParse.h>
 #include <ClusterManagerService.h>
-#include <ConferenceAgentService.h>
+#include <MediaHubService.h>
 #include <FFmpegFrameEncoder.h>
 #include <I420Buffer.h>
 #include <ManagementApiServer.h>
@@ -274,11 +274,11 @@ TEST(StreamingAndWhipWhepTest, WhipAndWhepHttpSignalingLifecycle)
     std::unique_ptr<grpc::Server> rtcServer;
     const std::string rtcAddr = startGrpcServer(&rtcSvc, rtcServer);
 
-    framedag_conference::ConferenceAgentConfig confCfg;
+    framedag_media_hub::MediaHubConfig confCfg;
     confCfg.clusterManagerAddress = cmAddr;
     confCfg.webrtcAgentAddress = rtcAddr;
     confCfg.defaultMixViews.clear();
-    framedag_conference::ConferenceAgentService confSvc(confCfg);
+    framedag_media_hub::MediaHubService confSvc(confCfg);
     std::unique_ptr<grpc::Server> confServer;
     const std::string confAddr = startGrpcServer(&confSvc, confServer);
 
@@ -294,7 +294,7 @@ TEST(StreamingAndWhipWhepTest, WhipAndWhepHttpSignalingLifecycle)
         grpc::ClientContext ctx;
         framedag::cluster_manager::JoinInfo j;
         j.set_id("conf-whip-1");
-        j.set_purpose("conference");
+        j.set_purpose("media_hub");
         j.mutable_info()->set_ip("127.0.0.1");
         j.mutable_info()->set_grpcport(confPort);
         j.mutable_info()->set_maxload(1.0);
@@ -307,18 +307,18 @@ TEST(StreamingAndWhipWhepTest, WhipAndWhepHttpSignalingLifecycle)
     pCfg.wsIp = "127.0.0.1";
     pCfg.wsPort = 0;
     pCfg.clusterManagerAddress = cmAddr;
-    pCfg.conferenceAddress = confAddr;
+    pCfg.mediaHubAddress = confAddr;
     framedag_portal::PortalServer portal(pCfg);
     ASSERT_TRUE(portal.start());
     const uint16_t port = portal.listeningPort();
 
     // OPTIONS CORS preflight
-    auto optRes = sendHttp(port, "OPTIONS", "/whip/room-whip", "", "");
+    auto optRes = sendHttp(port, "OPTIONS", "/whip/session-whip", "", "");
     EXPECT_EQ(optRes.status, 204);
     EXPECT_EQ(optRes.header("Access-Control-Allow-Origin"), "*");
 
-    // POST /whip/room-whip
-    auto whipRes = sendHttp(port, "POST", "/whip/room-whip",
+    // POST /whip/session-whip
+    auto whipRes = sendHttp(port, "POST", "/whip/session-whip",
                             "application/sdp", makeOfferSdp("sendonly"));
     ASSERT_EQ(whipRes.status, 201) << "err=" << whipRes.error << " body=" << whipRes.body;
     EXPECT_EQ(whipRes.header("Content-Type"), "application/sdp");
@@ -332,8 +332,8 @@ TEST(StreamingAndWhipWhepTest, WhipAndWhepHttpSignalingLifecycle)
                              "a=mid:0\r\na=end-of-candidates\r\n");
     EXPECT_EQ(patchRes.status, 204);
 
-    // POST /whep/room-whip
-    auto whepRes = sendHttp(port, "POST", "/whep/room-whip",
+    // POST /whep/session-whip
+    auto whepRes = sendHttp(port, "POST", "/whep/session-whip",
                             "application/sdp", makeOfferSdp("recvonly"));
     ASSERT_EQ(whepRes.status, 201) << whepRes.body;
     const std::string whepLoc = whepRes.header("Location");

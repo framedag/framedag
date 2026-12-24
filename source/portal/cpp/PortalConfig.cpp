@@ -53,9 +53,9 @@ PortalConfig PortalConfig::loadFromToml(std::string_view path)
             cfg.clusterManagerAddress = *addr;
         }
     }
-    if (auto conf = tbl["conference"].as_table()) {
+    if (auto conf = tbl["media_hub"].as_table()) {
         if (auto addr = (*conf)["address"].value<std::string>()) {
-            cfg.conferenceAddress = *addr;
+            cfg.mediaHubAddress = *addr;
         }
     }
     if (auto mgmt = tbl["management_api"].as_table()) {

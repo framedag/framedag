@@ -8,7 +8,7 @@ pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavut
 add_executable(test_recording_agent test_recording_agent.cpp)
 target_link_libraries(test_recording_agent PRIVATE
   framedag_recording_agent_lib
-  framedag_conference_agent_lib
+  framedag_media_hub_lib
   framedag_base
   PkgConfig::FFMPEG
   GTest::gtest_main
@@ -26,7 +26,7 @@ target_link_libraries(test_streaming_and_whip_whep PRIVATE
   framedag_streaming_agent_lib
   framedag_portal_lib
   framedag_management_api_lib
-  framedag_conference_agent_lib
+  framedag_media_hub_lib
   framedag_cluster_manager_lib
   framedag_webrtc_agent_lib
   framedag_audio_agent_lib
@@ -46,7 +46,7 @@ set_tests_properties(test_streaming_and_whip_whep PROPERTIES
 
 add_executable(test_cascading test_cascading.cpp)
 target_link_libraries(test_cascading PRIVATE
-  framedag_conference_agent_lib
+  framedag_media_hub_lib
   framedag_base
   GTest::gtest_main
   GTest::gtest

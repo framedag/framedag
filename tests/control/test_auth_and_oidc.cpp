@@ -336,7 +336,7 @@ TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
     cfg.oidc.clientId = "framedag-console";
     cfg.oidc.roleClaim = "roles";
     cfg.oidc.adminRoleValue = "framedag-admin";
-    cfg.oidc.defaultScopes = {"rooms:read"};
+    cfg.oidc.defaultScopes = {"sessions:read"};
     cfg.oidc.allowedEmails = {"alice@example.com", "bob@example.com"};
 
     framedag_mgmt::ManagementApiServer server(cfg);
@@ -383,7 +383,7 @@ TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
     // 3. Create read-only scoped API key -> enforces 403 on write & keys:manage, then revoke -> 401
     auto keyRes = doHttp(
         port, "POST", "/v1/api-keys",
-        R"({"name":"readonly-key","scopes":["rooms:read"]})",
+        R"({"name":"readonly-key","scopes":["sessions:read"]})",
         "Bearer " + access1);
     ASSERT_EQ(keyRes.status, 200) << keyRes.body;
     auto keyJson = json::parse(keyRes.body);
@@ -391,9 +391,9 @@ TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
     const std::string roFullKey = keyJson["key"].get<std::string>();
     EXPECT_TRUE(roFullKey.starts_with("framedag_sk_"));
 
-    EXPECT_EQ(doHttp(port, "GET", "/v1/rooms", "", "Bearer " + roFullKey).status,
+    EXPECT_EQ(doHttp(port, "GET", "/v1/sessions", "", "Bearer " + roFullKey).status,
               200);
-    EXPECT_EQ(doHttp(port, "POST", "/v1/rooms", R"({"name":"denied"})",
+    EXPECT_EQ(doHttp(port, "POST", "/v1/sessions", R"({"name":"denied"})",
                      "Bearer " + roFullKey).status,
               403);
     EXPECT_EQ(doHttp(port, "GET", "/v1/api-keys", "", "Bearer " + roFullKey).status,
@@ -402,7 +402,7 @@ TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
     ASSERT_EQ(doHttp(port, "POST", "/v1/api-keys/" + roKeyId + "/revoke", "",
                      "Bearer " + access1).status,
               200);
-    EXPECT_EQ(doHttp(port, "GET", "/v1/rooms", "", "Bearer " + roFullKey).status,
+    EXPECT_EQ(doHttp(port, "GET", "/v1/sessions", "", "Bearer " + roFullKey).status,
               401);
 
     // 4. OIDC Auth Code exchange (RS256 ID token -> admin scopes)
@@ -417,10 +417,10 @@ TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
     EXPECT_EQ(doHttp(port, "GET", "/v1/api-keys", "", "Bearer " + oidcAccess).status,
               200);
 
-    // 5. Direct OIDC Bearer JWT (ES256 -> operator rooms:read only)
-    EXPECT_EQ(doHttp(port, "GET", "/v1/rooms", "", "Bearer " + operatorEs256Token).status,
+    // 5. Direct OIDC Bearer JWT (ES256 -> operator sessions:read only)
+    EXPECT_EQ(doHttp(port, "GET", "/v1/sessions", "", "Bearer " + operatorEs256Token).status,
               200);
-    EXPECT_EQ(doHttp(port, "POST", "/v1/rooms", R"({"name":"nope"})",
+    EXPECT_EQ(doHttp(port, "POST", "/v1/sessions", R"({"name":"nope"})",
                      "Bearer " + operatorEs256Token).status,
               403);
 
@@ -438,25 +438,25 @@ TEST(AuthApiAndOidcTest, AdminSessionApiKeyScopesAndOidcJwksFlow)
               403);
 
     // 7. Internal token consume requires internal Bearer token & prevents replay
-    auto roomRes = doHttp(port, "POST", "/v1/rooms", R"({"name":"jwt-room"})",
+    auto sessionRes = doHttp(port, "POST", "/v1/sessions", R"({"name":"jwt-session"})",
                           "Bearer " + access1);
-    ASSERT_EQ(roomRes.status, 200);
-    const std::string roomId = json::parse(roomRes.body)["_id"].get<std::string>();
-    auto tokRes = doHttp(port, "POST", "/v1/rooms/" + roomId + "/tokens",
+    ASSERT_EQ(sessionRes.status, 200);
+    const std::string sessionId = json::parse(sessionRes.body)["_id"].get<std::string>();
+    auto tokRes = doHttp(port, "POST", "/v1/sessions/" + sessionId + "/tokens",
                          R"({"user":"alice","role":"presenter"})", "Bearer " + access1);
     ASSERT_EQ(tokRes.status, 200);
-    const std::string roomJwt = tokRes.body;
+    const std::string sessionJwt = tokRes.body;
 
     // Anonymous call must be rejected!
     EXPECT_EQ(doHttp(port, "POST", "/internal/tokens/consume",
-                     json{{"token", roomJwt}}.dump()).status,
+                     json{{"token", sessionJwt}}.dump()).status,
               401);
     // Authenticated internal call succeeds once and rejects replay
     EXPECT_EQ(doHttp(port, "POST", "/internal/tokens/consume",
-                     json{{"token", roomJwt}}.dump(), "Bearer internal-secret-token").status,
+                     json{{"token", sessionJwt}}.dump(), "Bearer internal-secret-token").status,
               200);
     EXPECT_EQ(doHttp(port, "POST", "/internal/tokens/consume",
-                     json{{"token", roomJwt}}.dump(), "Bearer internal-secret-token").status,
+                     json{{"token", sessionJwt}}.dump(), "Bearer internal-secret-token").status,
               401);
 
     // 8. Audit logs captured actions

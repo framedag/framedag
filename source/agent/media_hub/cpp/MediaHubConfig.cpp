@@ -2,15 +2,15 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#include "ConferenceAgentConfig.h"
+#include "MediaHubConfig.h"
 
 #include <toml++/toml.hpp>
 
-namespace framedag_conference {
+namespace framedag_media_hub {
 
-ConferenceAgentConfig ConferenceAgentConfig::loadFromToml(std::string_view path)
+MediaHubConfig MediaHubConfig::loadFromToml(std::string_view path)
 {
-    ConferenceAgentConfig cfg;
+    MediaHubConfig cfg;
     auto tbl = toml::parse_file(path);
 
     if (auto agent = tbl["agent"].as_table()) {
@@ -43,7 +43,7 @@ ConferenceAgentConfig ConferenceAgentConfig::loadFromToml(std::string_view path)
             cfg.platformAgentAddress = *p;
         }
     }
-    if (auto conf = tbl["conference"].as_table()) {
+    if (auto conf = tbl["media_hub"].as_table()) {
         if (auto views = (*conf)["default_mix_views"].as_array()) {
             cfg.defaultMixViews.clear();
             for (const auto& elem : *views) {
@@ -57,4 +57,4 @@ ConferenceAgentConfig ConferenceAgentConfig::loadFromToml(std::string_view path)
     return cfg;
 }
 
-} // namespace framedag_conference
+} // namespace framedag_media_hub

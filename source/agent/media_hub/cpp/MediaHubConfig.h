@@ -2,17 +2,17 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef FRAMEDAG_CONFERENCE_AGENT_CONFIG_H_
-#define FRAMEDAG_CONFERENCE_AGENT_CONFIG_H_
+#ifndef FRAMEDAG_MEDIA_HUB_CONFIG_H_
+#define FRAMEDAG_MEDIA_HUB_CONFIG_H_
 
 #include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
 
-namespace framedag_conference {
+namespace framedag_media_hub {
 
-struct ConferenceAgentConfig {
+struct MediaHubConfig {
     std::string grpcIp = "127.0.0.1";
     uint16_t grpcPort = 50054;
     std::string clusterManagerAddress;
@@ -28,12 +28,12 @@ struct ConferenceAgentConfig {
     std::string tlsCertFile;
     std::string tlsKeyFile;
     std::string tlsCaFile;
-    std::string workerId = "conference-1";
+    std::string workerId = "media-hub-1";
     std::vector<std::string> defaultMixViews = {"common"};
 
-    [[nodiscard]] static ConferenceAgentConfig loadFromToml(std::string_view path);
+    [[nodiscard]] static MediaHubConfig loadFromToml(std::string_view path);
 };
 
-} // namespace framedag_conference
+} // namespace framedag_media_hub
 
-#endif // FRAMEDAG_CONFERENCE_AGENT_CONFIG_H_
+#endif // FRAMEDAG_MEDIA_HUB_CONFIG_H_

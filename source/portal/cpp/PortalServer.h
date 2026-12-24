@@ -22,7 +22,7 @@
 
 #include "PortalConfig.h"
 #include "cluster_manager.grpc.pb.h"
-#include "conference_agent.grpc.pb.h"
+#include "media_hub.grpc.pb.h"
 
 namespace framedag_portal {
 
@@ -55,40 +55,40 @@ public:
 
 private:
     struct TicketSessionRecord {
-        std::string roomId;
+        std::string sessionId;
         std::string user;
         std::string role;
-        std::string confEndpoint;
+        std::string mediaHubEndpoint;
         int64_t expiresAtMs = 0;
     };
 
     class WsSession;
     struct Impl;
 
-    std::string nextParticipantId();
+    std::string nextEndpointId();
     std::string nextSessionId(const std::string& prefix);
 
     std::shared_ptr<grpc::Channel> getOrCreateChannel(const std::string& endpoint);
     framedag::cluster_manager::ClusterManager::Stub* clusterStub();
-    std::unique_ptr<framedag::conference_agent::ConferenceAgent::Stub> conferenceStub(
+    std::unique_ptr<framedag::media_hub::MediaHub::Stub> mediaHubStub(
         const std::string& endpoint);
-    std::string resolveConferenceEndpoint(const std::string& roomId, std::string& errorOut);
+    std::string resolveMediaHubEndpoint(const std::string& sessionId, std::string& errorOut);
 
     bool verifyToken(const std::string& base64Token,
-                     std::string& roomIdOut,
+                     std::string& sessionIdOut,
                      std::string& userOut,
                      std::string& roleOut,
                      std::string& errorOut);
-    std::string makeReconnectionTicket(const std::string& participantId);
+    std::string makeReconnectionTicket(const std::string& endpointId);
     bool verifyReconnectionTicket(const std::string& base64Ticket,
-                                  std::string& participantIdOut,
+                                  std::string& endpointIdOut,
                                   std::string& errorOut);
-    void saveTicketSession(const std::string& participantId,
-                           const std::string& roomId,
+    void saveTicketSession(const std::string& endpointId,
+                           const std::string& sessionId,
                            const std::string& user,
                            const std::string& role,
-                           const std::string& confEndpoint);
-    std::optional<TicketSessionRecord> lookupTicketSession(const std::string& participantId);
+                           const std::string& mediaHubEndpoint);
+    std::optional<TicketSessionRecord> lookupTicketSession(const std::string& endpointId);
 
     void registerSession(const std::shared_ptr<WsSession>& session);
     void cleanupClosedSessions();

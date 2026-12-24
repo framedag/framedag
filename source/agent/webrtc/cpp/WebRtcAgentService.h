@@ -139,7 +139,7 @@ private:
     std::mutex m_mutex;
     std::unordered_map<std::string, std::shared_ptr<WebRtcTransport>> m_transports;
     std::unordered_map<std::string, TrackBinding> m_publications;
-    std::unordered_map<std::string, TrackBinding> m_subscriptions;
+    std::unordered_map<std::string, TrackBinding> m_mediaSubscriptions;
     std::unordered_map<std::string, LinkState> m_links;
 };
 

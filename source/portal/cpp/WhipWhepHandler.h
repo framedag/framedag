@@ -36,16 +36,16 @@ private:
     struct WhipWhepResource {
         std::string resourceId;
         bool isWhip = true;
-        std::string participantId;
-        std::string sessionId;
+        std::string endpointId;
+        std::string mediaTargetId;
         std::string transportId;
-        std::string roomId;
-        std::string confEndpoint;
+        std::string sessionId;
+        std::string mediaHubEndpoint;
         std::string etag;
     };
 
-    HttpResponse handlePostWhip(const HttpRequest& req, const std::string& pathRoom, const std::string& query);
-    HttpResponse handlePostWhep(const HttpRequest& req, const std::string& pathRoom, const std::string& query);
+    HttpResponse handlePostWhip(const HttpRequest& req, const std::string& pathMediaSession, const std::string& query);
+    HttpResponse handlePostWhep(const HttpRequest& req, const std::string& pathMediaSession, const std::string& query);
     HttpResponse handlePatchResource(const HttpRequest& req, bool isWhip, const std::string& resourceId);
     HttpResponse handleDeleteResource(const HttpRequest& req, bool isWhip, const std::string& resourceId);
 

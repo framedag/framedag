@@ -104,14 +104,14 @@ private:
         std::string username;
         std::string password;
         std::string displayName;
-        std::string roomId;
+        std::string sessionId;
         std::string sipUri;
         std::string status;
     };
 
     struct CallEntry {
         std::string callId;
-        std::string roomId;
+        std::string sessionId;
         std::string peerUri;
         std::string direction; // "outbound" | "inbound"
         std::string status;    // "dialing" | "established" | "ended"

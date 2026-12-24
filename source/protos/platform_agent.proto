@@ -4,8 +4,8 @@ import "access_agent.proto";
 
 package framedag.platform_agent;
 
-// Internal media endpoint used by Conference Agent to hand off a source
-// stream to the platform agent (same shape as analytics_agent.InternalSource).
+// Internal media endpoint used by MediaHub to hand off a media stream
+// to the platform agent (same shape as analytics_agent.InternalSource).
 message InternalSource {
   string id = 1;
   string ip = 2;
@@ -15,10 +15,10 @@ message InternalSource {
 }
 
 message StartMediaSessionRequest {
-  string id = 1;                  // Conference subscription id
-  string platform_stream_id = 2;  // Platform StreamHub stream id
-  string room_id = 3;
-  string from_stream_id = 4;      // Resolved framedag stream id
+  string id = 1;                  // MediaHub mediaSubscription id
+  string platform_stream_id = 2;  // Platform MediaStreamHub stream id
+  string session_id = 3;
+  string from_media_stream_id = 4;      // Resolved framedag media stream id
   optional InternalSource audioSource = 5;
   optional InternalSource videoSource = 6;
   bool enableAudio = 7;
@@ -30,8 +30,8 @@ message StartMediaSessionRequest {
 message MediaSessionInfo {
   string id = 1;
   string platform_stream_id = 2;
-  string room_id = 3;
-  string from_stream_id = 4;
+  string session_id = 3;
+  string from_media_stream_id = 4;
   string status = 5; // connecting | online | stopped | error
   bool hasAudio = 6;
   bool hasVideo = 7;

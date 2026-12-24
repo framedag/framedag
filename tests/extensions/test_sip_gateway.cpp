@@ -212,27 +212,27 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         });
 
         DummyServerListener srvListener;
-        framedag_base::InternalServer roomMedia("tcp", 0, 0, &srvListener);
-        RelaySource roomAudioSrc;
-        roomMedia.addSource("room_aud", &roomAudioSrc);
+        framedag_base::InternalServer sessionMedia("tcp", 0, 0, &srvListener);
+        RelaySource sessionAudioSrc;
+        sessionMedia.addSource("session_aud", &sessionAudioSrc);
 
         grpc::ClientContext mctx;
         framedag::sip_gateway::SipMakeCallRequest mreq;
         mreq.set_callid("call_out_1");
-        mreq.set_roomid("room-sip");
+        mreq.set_sessionid("session-sip");
         mreq.set_peeruri("sip:bob@127.0.0.1:" + std::to_string(uasSigPort));
         mreq.set_audioin(true);
         mreq.set_videoin(false);
-        mreq.mutable_audiosource()->set_id("room_aud");
+        mreq.mutable_audiosource()->set_id("session_aud");
         mreq.mutable_audiosource()->set_ip("127.0.0.1");
-        mreq.mutable_audiosource()->set_port(static_cast<int32_t>(roomMedia.getListeningPort()));
+        mreq.mutable_audiosource()->set_port(static_cast<int32_t>(sessionMedia.getListeningPort()));
         framedag::sip_gateway::SipCallInfo mrep;
         ASSERT_TRUE(stub->MakeCall(&mctx, mreq, &mrep).ok());
         EXPECT_EQ(mrep.status(), "established");
 
         std::this_thread::sleep_for(150ms);
 
-        // Send outbound audio from room -> GW -> UAS
+        // Send outbound audio from session -> GW -> UAS
         std::vector<uint8_t> pcmu(160, 0x7F);
         for (int i = 0; i < 5; ++i) {
             framedag_base::Frame af{};
@@ -240,7 +240,7 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
             af.payload = pcmu.data();
             af.length = static_cast<uint32_t>(pcmu.size());
             af.timeStamp = static_cast<uint32_t>(i * 160);
-            roomAudioSrc.onFrame(af);
+            sessionAudioSrc.onFrame(af);
             std::this_thread::sleep_for(10ms);
         }
 
@@ -295,10 +295,10 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         SipMessage inv;
         inv.isRequest = true;
         inv.method = "INVITE";
-        inv.requestUri = "sip:room@127.0.0.1:" + std::to_string(gwSipPort);
+        inv.requestUri = "sip:session@127.0.0.1:" + std::to_string(gwSipPort);
         inv.setHeader("Via", "SIP/2.0/UDP 127.0.0.1:" + std::to_string(uac.local_endpoint().port()) + ";branch=z9hG4bKin1");
         inv.setHeader("From", "<sip:alice@127.0.0.1>;tag=uac1");
-        inv.setHeader("To", "<sip:room@127.0.0.1>");
+        inv.setHeader("To", "<sip:session@127.0.0.1>");
         inv.setHeader("Call-ID", "call_in_1");
         inv.setHeader("CSeq", "1 INVITE");
         inv.setHeader("Content-Type", "application/sdp");
@@ -321,10 +321,10 @@ TEST(SipGatewayTest, OutboundAndInboundCallsWithBidirectionalRtp)
         SipMessage bye;
         bye.isRequest = true;
         bye.method = "BYE";
-        bye.requestUri = "sip:room@127.0.0.1:" + std::to_string(gwSipPort);
+        bye.requestUri = "sip:session@127.0.0.1:" + std::to_string(gwSipPort);
         bye.setHeader("Via", "SIP/2.0/UDP 127.0.0.1:" + std::to_string(uac.local_endpoint().port()) + ";branch=z9hG4bKinbye");
         bye.setHeader("From", "<sip:alice@127.0.0.1>;tag=uac1");
-        bye.setHeader("To", "<sip:room@127.0.0.1>");
+        bye.setHeader("To", "<sip:session@127.0.0.1>");
         bye.setHeader("Call-ID", "call_in_1");
         bye.setHeader("CSeq", "2 BYE");
         const std::string rawBye = serializeSipMessage(bye);

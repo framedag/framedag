@@ -34,10 +34,10 @@ void printUsage(const char* prog)
               << "  --ip <ip>                 WebSocket listen IP (default: 127.0.0.1)\n"
               << "  --port <port>             WebSocket listen port (default: 8080)\n"
               << "  --cluster <addr>          ClusterManager gRPC address (ip:port)\n"
-              << "  --conference <addr>       Direct ConferenceAgent gRPC address (ip:port)\n"
+              << "  --media-hub <addr>       Direct MediaHub gRPC address (ip:port)\n"
               << "  --management-api <addr>   Management API HTTP(S) address (ip:port)\n"
               << "  --management-api-tls      Use HTTPS when calling Management API\n"
-              << "  --jwks-uri <url>          JWKS URL for local Room JWT verification\n"
+              << "  --jwks-uri <url>          JWKS URL for local MediaSession JWT verification\n"
               << "  --internal-token <tok>    Bearer token for /internal/tokens/consume (or env FRAMEDAG_INTERNAL_TOKEN)\n"
               << "  --tls-cert <path>         PEM TLS certificate chain for WSS\n"
               << "  --tls-key <path>          PEM TLS private key for WSS\n"
@@ -67,8 +67,8 @@ int main(int argc, char** argv)
             cfg.wsPort = framedag_common::parseNumber<uint16_t>(argv[++i]).value_or(cfg.wsPort);
         } else if (arg == "--cluster" && i + 1 < argc) {
             cfg.clusterManagerAddress = argv[++i];
-        } else if (arg == "--conference" && i + 1 < argc) {
-            cfg.conferenceAddress = argv[++i];
+        } else if (arg == "--media-hub" && i + 1 < argc) {
+            cfg.mediaHubAddress = argv[++i];
         } else if (arg == "--management-api" && i + 1 < argc) {
             cfg.managementApiAddress = argv[++i];
         } else if (arg == "--management-api-tls") {

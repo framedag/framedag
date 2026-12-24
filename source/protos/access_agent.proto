@@ -103,7 +103,7 @@ message MediaUpdateData {
   optional VideoUpdate video = 2;
 }
 
-// List publications or subscriptions
+// List publications or mediaSubscriptions
 
 // Internal connections
 message CreateInternalRequest {

@@ -356,7 +356,7 @@ TEST(WebRtcAgentGrpcTest, DeferredSubscribeAndLinkupBeforeSignalingDeliverMedia)
     });
     std::this_thread::sleep_for(50ms);
 
-    // Upstream media server that will be linked to the WHEP-like subscription.
+    // Upstream media server that will be linked to the WHEP-like mediaSubscription.
     UpstreamListener upstreamListener;
     framedag_base::InternalServer upstream("tcp", 0, 0, &upstreamListener);
     TestRelaySource upstreamSource;

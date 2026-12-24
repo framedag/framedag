@@ -12,7 +12,7 @@ set(FRAMEDAG_CORE_PROTOS
   access_agent.proto
   process_agent.proto
   cluster_manager.proto
-  conference_agent.proto
+  media_hub.proto
   webrtc_agent.proto
   audio_agent.proto
   video_agent.proto

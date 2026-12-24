@@ -70,13 +70,13 @@ export interface MediaToggle {
   video: boolean
 }
 
-export interface RoomRole {
+export interface MediaSessionRole {
   role: string
   publish: MediaToggle
   subscribe: MediaToggle
 }
 
-export interface RoomView {
+export interface MediaSessionView {
   label: string
   audio?: {
     format?: { codec?: string; sampleRate?: number; channelNum?: number }
@@ -92,29 +92,29 @@ export interface RoomView {
   }
 }
 
-export interface RoomConfig {
+export interface MediaSessionConfig {
   _id: string
   name: string
   inputLimit: number
-  participantLimit: number
-  roles: RoomRole[]
-  views: RoomView[]
+  endpointLimit: number
+  roles: MediaSessionRole[]
+  views: MediaSessionView[]
   mediaIn?: Record<string, unknown>
   mediaOut?: Record<string, unknown>
   [key: string]: unknown
 }
 
-export interface RoomCreatePayload {
+export interface MediaSessionCreatePayload {
   name: string
   options?: {
     inputLimit?: number
-    participantLimit?: number
-    views?: RoomView[]
+    endpointLimit?: number
+    views?: MediaSessionView[]
     [key: string]: unknown
   }
 }
 
-export interface Participant {
+export interface Endpoint {
   id: string
   user: string
   role: string
@@ -132,7 +132,7 @@ export interface Track {
   format?: { codec?: string }
 }
 
-export interface Stream {
+export interface MediaStream {
   id: string
   type: 'forward' | 'mixed' | string
   media?: {
@@ -146,7 +146,7 @@ export interface Stream {
   }
 }
 
-export interface ServerSubscription {
+export interface ServerMediaSubscription {
   id: string
   type?: 'recording' | 'streaming' | 'analytics' | string
   storage?: string
@@ -163,9 +163,9 @@ export interface SipCall {
 
 export interface CascadeInfo {
   id: string
-  remoteConferenceAddress: string
-  remoteStreamId: string
-  localStreamId: string
+  remoteMediaHubAddress: string
+  remoteMediaStreamId: string
+  localMediaStreamId: string
   status: string
 }
 
@@ -189,10 +189,10 @@ export interface PrometheusMetric {
 }
 
 export const ALL_SCOPES = [
-  { id: 'rooms:read', label: 'Room read', desc: 'List rooms and view room details' },
-  { id: 'rooms:write', label: 'Room write', desc: 'Create, modify and delete rooms' },
-  { id: 'participants:manage', label: 'Conference control', desc: 'Kick, mute, record, stream, AI analysis, SIP and cascading' },
-  { id: 'tokens:create', label: 'Token issue', desc: 'Issue Room JWT join tokens' },
+  { id: 'sessions:read', label: 'MediaSession read', desc: 'List sessions and view session details' },
+  { id: 'sessions:write', label: 'MediaSession write', desc: 'Create, modify and delete sessions' },
+  { id: 'endpoints:manage', label: 'MediaHub control', desc: 'Kick, mute, record, stream, AI analysis, SIP and cascading' },
+  { id: 'tokens:create', label: 'Token issue', desc: 'Issue MediaSession JWT join tokens' },
   { id: 'keys:manage', label: 'Keys & audit', desc: 'Manage API Keys and view audit logs' },
   { id: 'users:manage', label: 'User management', desc: 'Manage console administrator accounts' },
   { id: 'metrics:read', label: 'Metrics read', desc: 'Read protected monitoring metrics' },
@@ -216,40 +216,40 @@ export interface IFrameDAGManagementClient {
   deleteApiKey(id: string): Promise<void>
   listAuditLogs(limit?: number): Promise<AuditLogRecord[]>
 
-  listRooms(page?: number, perPage?: number): Promise<RoomConfig[]>
-  getRoom(roomId: string): Promise<RoomConfig>
-  createRoom(payload: RoomCreatePayload): Promise<RoomConfig>
-  updateRoom(roomId: string, patch: Partial<RoomConfig>): Promise<RoomConfig>
-  deleteRoom(roomId: string): Promise<void>
+  listMediaSessions(page?: number, perPage?: number): Promise<MediaSessionConfig[]>
+  getMediaSession(sessionId: string): Promise<MediaSessionConfig>
+  createMediaSession(payload: MediaSessionCreatePayload): Promise<MediaSessionConfig>
+  updateMediaSession(sessionId: string, patch: Partial<MediaSessionConfig>): Promise<MediaSessionConfig>
+  deleteMediaSession(sessionId: string): Promise<void>
 
-  createToken(roomId: string, req: TokenRequest): Promise<string>
+  createToken(sessionId: string, req: TokenRequest): Promise<string>
 
-  listParticipants(roomId: string): Promise<Participant[]>
-  patchParticipant(roomId: string, participantId: string, patch: Record<string, unknown>): Promise<Participant>
-  dropParticipant(roomId: string, participantId: string): Promise<void>
+  listEndpoints(sessionId: string): Promise<Endpoint[]>
+  patchEndpoint(sessionId: string, endpointId: string, patch: Record<string, unknown>): Promise<Endpoint>
+  dropEndpoint(sessionId: string, endpointId: string): Promise<void>
 
-  listStreams(roomId: string): Promise<Stream[]>
-  patchStream(roomId: string, streamId: string, commands: Array<Record<string, unknown>>): Promise<Stream>
-  deleteStream(roomId: string, streamId: string): Promise<void>
-  addStreamingIn(roomId: string, payload: { url: string; transportProtocol?: string }): Promise<Stream>
+  listMediaStreams(sessionId: string): Promise<MediaStream[]>
+  patchMediaStream(sessionId: string, mediaStreamId: string, commands: Array<Record<string, unknown>>): Promise<MediaStream>
+  deleteMediaStream(sessionId: string, mediaStreamId: string): Promise<void>
+  addStreamingIn(sessionId: string, payload: { url: string; transportProtocol?: string }): Promise<MediaStream>
 
-  listRecordings(roomId: string): Promise<ServerSubscription[]>
-  startRecording(roomId: string, payload: { media: { audio?: { from: string }; video?: { from: string } }; container: string; url?: string }): Promise<ServerSubscription>
-  stopRecording(roomId: string, id: string): Promise<void>
+  listRecordings(sessionId: string): Promise<ServerMediaSubscription[]>
+  startRecording(sessionId: string, payload: { media: { audio?: { from: string }; video?: { from: string } }; container: string; url?: string }): Promise<ServerMediaSubscription>
+  stopRecording(sessionId: string, id: string): Promise<void>
 
-  listStreamingOuts(roomId: string): Promise<ServerSubscription[]>
-  startStreamingOut(roomId: string, payload: { media: { audio?: { from: string }; video?: { from: string } }; protocol: string; url: string }): Promise<ServerSubscription>
-  stopStreamingOut(roomId: string, id: string): Promise<void>
+  listStreamingOuts(sessionId: string): Promise<ServerMediaSubscription[]>
+  startStreamingOut(sessionId: string, payload: { media: { audio?: { from: string }; video?: { from: string } }; protocol: string; url: string }): Promise<ServerMediaSubscription>
+  stopStreamingOut(sessionId: string, id: string): Promise<void>
 
-  listAnalytics(roomId: string): Promise<ServerSubscription[]>
-  startAnalytics(roomId: string, payload: { media: { audio?: { from: string }; video?: { from: string } }; algorithm: string }): Promise<ServerSubscription>
-  stopAnalytics(roomId: string, id: string): Promise<void>
+  listAnalytics(sessionId: string): Promise<ServerMediaSubscription[]>
+  startAnalytics(sessionId: string, payload: { media: { audio?: { from: string }; video?: { from: string } }; algorithm: string }): Promise<ServerMediaSubscription>
+  stopAnalytics(sessionId: string, id: string): Promise<void>
 
-  listSipCalls(roomId: string): Promise<SipCall[]>
-  makeSipCall(roomId: string, peer: string): Promise<SipCall>
-  endSipCall(roomId: string, callId: string): Promise<void>
+  listSipCalls(sessionId: string): Promise<SipCall[]>
+  makeSipCall(sessionId: string, peer: string): Promise<SipCall>
+  endSipCall(sessionId: string, callId: string): Promise<void>
 
-  listCascades(roomId: string): Promise<CascadeInfo[]>
-  startCascade(roomId: string, payload: { remoteConferenceAddress: string; remoteRoomId?: string; remoteStreamId: string; useTls?: boolean; tlsCaFile?: string }): Promise<CascadeInfo>
-  stopCascade(roomId: string, id: string): Promise<void>
+  listCascades(sessionId: string): Promise<CascadeInfo[]>
+  startCascade(sessionId: string, payload: { remoteMediaHubAddress: string; remoteSessionId?: string; remoteMediaStreamId: string; useTls?: boolean; tlsCaFile?: string }): Promise<CascadeInfo>
+  stopCascade(sessionId: string, id: string): Promise<void>
 }

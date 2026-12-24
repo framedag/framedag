@@ -23,7 +23,7 @@ import { useConsole } from '@/context/ConsoleContext'
 import { useI18n } from '@/i18n/I18nContext'
 import { cn } from '@/lib/utils'
 
-export type NavPage = 'overview' | 'rooms' | 'apikeys' | 'metrics'
+export type NavPage = 'overview' | 'sessions' | 'apikeys' | 'metrics'
 
 interface AppShellProps {
   activePage: NavPage
@@ -35,7 +35,7 @@ interface AppShellProps {
 
 const NAV_ITEMS: Array<{ id: NavPage; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'overview', label: 'Cluster Overview', icon: LayoutDashboard },
-  { id: 'rooms', label: 'Room Management', icon: Video },
+  { id: 'sessions', label: 'MediaSession Management', icon: Video },
   { id: 'apikeys', label: 'API Keys', icon: KeyRound },
   { id: 'metrics', label: 'Metrics', icon: Activity },
 ]

@@ -17,7 +17,7 @@ service NodeManager {
 message TaskRequest {
   message TaskInfo {
     string task = 1;
-    string room = 2;
+    string session = 2;
   }
   TaskInfo info = 1;
   optional string id = 2;

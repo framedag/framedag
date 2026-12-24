@@ -52,8 +52,8 @@ export function ApiKeysPage() {
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
   const [selectedScopes, setSelectedScopes] = useState<string[]>([
-    'rooms:read',
-    'rooms:write',
+    'sessions:read',
+    'sessions:write',
     'tokens:create',
   ])
   const [ttlChoice, setTtlChoice] = useState<'0' | '86400' | '604800' | '2592000' | '7776000'>('2592000')
@@ -454,7 +454,7 @@ export function ApiKeysPage() {
                 <span className="text-xs font-medium text-muted-foreground">{t('curl example')}</span>
                 <pre className="rounded-md border bg-muted/20 p-3 font-mono text-[11px] overflow-x-auto">
 {`curl -H "Authorization: Bearer ${createdKey.key}" \\
-  "${apiEndpointDisplay}/v1/rooms"`}
+  "${apiEndpointDisplay}/v1/sessions"`}
                 </pre>
               </div>
             </div>

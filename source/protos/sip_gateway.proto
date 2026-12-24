@@ -19,19 +19,19 @@ message SipRegisterRequest {
   string username = 4;
   string password = 5;
   string displayName = 6;
-  string roomId = 7;
+  string sessionId = 7;
 }
 
 message SipAccountStatus {
   string id = 1;
   string sipUri = 2;
   string status = 3;
-  string roomId = 4;
+  string sessionId = 4;
 }
 
 message SipMakeCallRequest {
   string callId = 1;
-  string roomId = 2;
+  string sessionId = 2;
   string peerUri = 3;
   bool audioIn = 4;
   bool videoIn = 5;
@@ -41,7 +41,7 @@ message SipMakeCallRequest {
 
 message SipCallInfo {
   string callId = 1;
-  string roomId = 2;
+  string sessionId = 2;
   string peerUri = 3;
   string direction = 4;
   string status = 5;
@@ -58,7 +58,7 @@ message SipCallList {
 
 message SipCallEvent {
   string callId = 1;
-  string roomId = 2;
+  string sessionId = 2;
   string peerUri = 3;
   string state = 4;
   string inboundStreamId = 5;

@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef FRAMEDAG_CONFERENCE_MEDIA_AGENT_BRIDGE_H_
-#define FRAMEDAG_CONFERENCE_MEDIA_AGENT_BRIDGE_H_
+#ifndef FRAMEDAG_MEDIA_HUB_MEDIA_AGENT_BRIDGE_H_
+#define FRAMEDAG_MEDIA_HUB_MEDIA_AGENT_BRIDGE_H_
 
 #include <atomic>
 #include <functional>
@@ -18,11 +18,11 @@
 
 #include <logger.h>
 
-#include "ConferenceAgentConfig.h"
+#include "MediaHubConfig.h"
 #include "analytics_agent.grpc.pb.h"
 #include "audio_agent.grpc.pb.h"
 #include "cluster_manager.grpc.pb.h"
-#include "conference_agent.grpc.pb.h"
+#include "media_hub.grpc.pb.h"
 #include "recording_agent.grpc.pb.h"
 #include "platform_agent.grpc.pb.h"
 #include "sip_gateway.grpc.pb.h"
@@ -30,7 +30,7 @@
 #include "video_agent.grpc.pb.h"
 #include "webrtc_agent.grpc.pb.h"
 
-namespace framedag_conference {
+namespace framedag_media_hub {
 
 struct InternalTrackEndpoint {
     std::string id;
@@ -51,7 +51,7 @@ public:
     using ProgressCallback =
         std::function<void(const std::string& endpoint, const framedag::ProgressNotification& notif)>;
 
-    explicit MediaAgentBridge(ConferenceAgentConfig config);
+    explicit MediaAgentBridge(MediaHubConfig config);
     ~MediaAgentBridge();
 
     MediaAgentBridge(const MediaAgentBridge&) = delete;
@@ -66,9 +66,9 @@ public:
                        const std::string& task,
                        std::string& endpointOut,
                        std::string& errorOut);
-    bool registerConferenceWorker(const std::string& roomId, std::string& errorOut);
+    bool registerMediaHubWorker(const std::string& sessionId, std::string& errorOut);
     void sendClusterKeepAlive();
-    void unregisterConferenceWorker();
+    void unregisterMediaHubWorker();
 
     // WebRTC Agent helpers
     bool resolveWebRtcAgent(const std::string& task, std::string& endpointOut, std::string& err);
@@ -114,21 +114,21 @@ public:
     // Audio Agent helpers
     bool resolveAudioAgent(const std::string& task, std::string& endpointOut, std::string& err);
     bool initAudioMixer(const std::string& endpoint,
-                        const std::string& roomId,
+                        const std::string& sessionId,
                         const std::string& label,
                         std::string& err);
     bool deinitAudioMixer(const std::string& endpoint);
     bool audioAddInput(const std::string& endpoint,
-                       const std::string& streamId,
+                       const std::string& mediaStreamId,
                        const std::string& owner,
                        const std::string& codec,
                        std::string& err);
-    bool audioRemoveInput(const std::string& endpoint, const std::string& streamId);
+    bool audioRemoveInput(const std::string& endpoint, const std::string& mediaStreamId);
     bool audioLinkup(const std::string& endpoint,
-                     const std::string& streamId,
+                     const std::string& mediaStreamId,
                      const InternalTrackEndpoint& audioSrc,
                      std::string& err);
-    bool audioCutoff(const std::string& endpoint, const std::string& streamId);
+    bool audioCutoff(const std::string& endpoint, const std::string& mediaStreamId);
     bool audioGenerate(const std::string& endpoint,
                        const std::string& forWhom,
                        const std::string& codec,
@@ -143,7 +143,7 @@ public:
     // Video Agent helpers
     bool resolveVideoAgent(const std::string& task, std::string& endpointOut, std::string& err);
     bool initVideoMixer(const std::string& endpoint,
-                        const std::string& roomId,
+                        const std::string& sessionId,
                         const std::string& label,
                         int width,
                         int height,
@@ -151,15 +151,15 @@ public:
                         std::string& err);
     bool deinitVideoMixer(const std::string& endpoint);
     bool videoAddInput(const std::string& endpoint,
-                       const std::string& streamId,
+                       const std::string& mediaStreamId,
                        const std::string& codec,
                        std::string& err);
-    bool videoRemoveInput(const std::string& endpoint, const std::string& streamId);
+    bool videoRemoveInput(const std::string& endpoint, const std::string& mediaStreamId);
     bool videoLinkup(const std::string& endpoint,
-                     const std::string& streamId,
+                     const std::string& mediaStreamId,
                      const InternalTrackEndpoint& videoSrc,
                      std::string& err);
-    bool videoCutoff(const std::string& endpoint, const std::string& streamId);
+    bool videoCutoff(const std::string& endpoint, const std::string& mediaStreamId);
     bool videoGenerate(const std::string& endpoint,
                        const std::string& codec,
                        int width,
@@ -169,11 +169,11 @@ public:
                        std::string& err);
     bool videoDegenerate(const std::string& endpoint, const std::string& outStreamId);
     bool videoSetRegion(const std::string& endpoint,
-                        const std::string& streamId,
+                        const std::string& mediaStreamId,
                         const std::string& regionId,
                         std::string& err);
     bool videoSetPrimary(const std::string& endpoint,
-                         const std::string& streamId,
+                         const std::string& mediaStreamId,
                          std::string& err);
     bool videoGetInternalAddress(const std::string& endpoint,
                                  std::string& ipOut,
@@ -241,10 +241,10 @@ public:
                       std::string& err);
 
     bool getRemoteStreamAddress(const std::string& remoteConfEndpoint,
-                                const std::string& streamId,
+                                const std::string& mediaStreamId,
                                 std::string& ipOut,
                                 int32_t& portOut,
-                                framedag::conference_agent::Stream* infoOut,
+                                framedag::media_hub::MediaStream* infoOut,
                                 std::string& err);
 
 private:
@@ -259,7 +259,7 @@ private:
     [[nodiscard]] std::unique_ptr<framedag::audio_agent::AudioAgent::Stub> audioStub(const std::string& endpoint);
     [[nodiscard]] std::unique_ptr<framedag::video_agent::VideoAgent::Stub> videoStub(const std::string& endpoint);
 
-    ConferenceAgentConfig m_config;
+    MediaHubConfig m_config;
     std::mutex m_mutex;
     std::unordered_map<std::string, std::shared_ptr<grpc::Channel>> m_channels;
     std::unique_ptr<framedag::cluster_manager::ClusterManager::Stub> m_clusterStub;
@@ -270,6 +270,6 @@ private:
     std::atomic<bool> m_stopping{false};
 };
 
-} // namespace framedag_conference
+} // namespace framedag_media_hub
 
-#endif // FRAMEDAG_CONFERENCE_MEDIA_AGENT_BRIDGE_H_
+#endif // FRAMEDAG_MEDIA_HUB_MEDIA_AGENT_BRIDGE_H_

@@ -18,7 +18,7 @@ extern "C" {
 #include <libavformat/avformat.h>
 }
 
-#include <ConferenceAgentService.h>
+#include <MediaHubService.h>
 #include <FFmpegFrameEncoder.h>
 #include <I420Buffer.h>
 #include <RecordingAgentService.h>
@@ -112,7 +112,7 @@ bool verifyMediaFile(const std::string& path, AVCodecID expectedVideo, AVCodecID
 
 } // namespace
 
-TEST(RecordingAgentTest, RecordsMkvAndMp4ViaGrpcAndConferenceOrchestration)
+TEST(RecordingAgentTest, RecordsMkvAndMp4ViaGrpcAndMediaHubOrchestration)
 {
     DummyServerListener srvListener;
     InternalServer mediaServer("tcp", 0, 0, &srvListener);
@@ -192,31 +192,31 @@ TEST(RecordingAgentTest, RecordsMkvAndMp4ViaGrpcAndConferenceOrchestration)
     EXPECT_TRUE(verifyMediaFile(mkvPath, AV_CODEC_ID_VP8, AV_CODEC_ID_OPUS));
     std::remove(mkvPath.c_str());
 
-    // 2. Orchestrated via ConferenceAgent::AddServerSideSubscription("recording") -> fMP4 (H.264)
-    framedag_conference::ConferenceAgentConfig confCfg;
+    // 2. Orchestrated via MediaHub::AddServerSideMediaSubscription("recording") -> fMP4 (H.264)
+    framedag_media_hub::MediaHubConfig confCfg;
     confCfg.recordingAgentAddress = recAddr;
     confCfg.defaultMixViews.clear();
-    framedag_conference::ConferenceAgentService confSvc(confCfg);
-    confSvc.registerExternalStreamForCascade(
+    framedag_media_hub::MediaHubService confSvc(confCfg);
+    confSvc.registerExternalMediaStreamForCascade(
         "stream_h264", "127.0.0.1", static_cast<int32_t>(mediaServer.getListeningPort()), false, true);
     std::unique_ptr<grpc::Server> confServer;
     const std::string confAddr = startGrpcServer(&confSvc, confServer);
-    auto confStub = framedag::conference_agent::ConferenceAgent::NewStub(
+    auto confStub = framedag::media_hub::MediaHub::NewStub(
         grpc::CreateChannel(confAddr, grpc::InsecureChannelCredentials()));
 
     const std::string mp4Path = "/tmp/framedag_ext_rec_conf.mp4";
     std::remove(mp4Path.c_str());
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::ServerSubRequest req;
-        req.set_roomid("room-rec");
+        framedag::media_hub::ServerMediaSubscriptionRequest req;
+        req.set_sessionid("session-rec");
         auto* info = req.mutable_subinfo();
         info->set_type("recording");
         info->mutable_media()->mutable_video()->set_from("stream_h264");
         info->mutable_connection()->set_container("mp4");
         info->mutable_connection()->set_url(mp4Path);
-        framedag::conference_agent::Subscription sub;
-        ASSERT_TRUE(confStub->AddServerSideSubscription(&ctx, req, &sub).ok());
+        framedag::media_hub::MediaSubscription sub;
+        ASSERT_TRUE(confStub->AddServerSideMediaSubscription(&ctx, req, &sub).ok());
         ASSERT_FALSE(sub.id().empty());
         EXPECT_EQ(sub.storage(), mp4Path);
 
@@ -241,11 +241,11 @@ TEST(RecordingAgentTest, RecordsMkvAndMp4ViaGrpcAndConferenceOrchestration)
         std::this_thread::sleep_for(150ms);
 
         grpc::ClientContext dctx;
-        framedag::conference_agent::TypeRequest dreq;
+        framedag::media_hub::TypeRequest dreq;
         dreq.set_type("recording");
         dreq.set_id(sub.id());
-        framedag::conference_agent::JoinReply drep;
-        ASSERT_TRUE(confStub->DeleteSubscription(&dctx, dreq, &drep).ok());
+        framedag::SimpleReply drep;
+        ASSERT_TRUE(confStub->DeleteMediaSubscription(&dctx, dreq, &drep).ok());
     }
     EXPECT_TRUE(verifyMediaFile(mp4Path, AV_CODEC_ID_H264, AV_CODEC_ID_NONE));
     std::remove(mp4Path.c_str());

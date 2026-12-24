@@ -153,7 +153,7 @@ bool ManagementStore::open(const std::string& dbPath)
             status_code INTEGER NOT NULL,
             created_at INTEGER NOT NULL
         );
-        CREATE TABLE IF NOT EXISTS rooms (
+        CREATE TABLE IF NOT EXISTS media_sessions (
             id TEXT PRIMARY KEY,
             owner_id TEXT NOT NULL,
             name TEXT NOT NULL,
@@ -162,7 +162,7 @@ bool ManagementStore::open(const std::string& dbPath)
         );
         CREATE TABLE IF NOT EXISTS consumed_tokens (
             jti TEXT PRIMARY KEY,
-            room_id TEXT NOT NULL,
+            session_id TEXT NOT NULL,
             user TEXT NOT NULL,
             role TEXT NOT NULL,
             host TEXT NOT NULL,
@@ -656,17 +656,17 @@ std::vector<AuditLogRecord> ManagementStore::listAuditLogs(int limit) const
     return out;
 }
 
-// ---------- Rooms ----------
+// ---------- MediaSessions ----------
 
-json ManagementStore::defaultRoomConfig(const std::string& id,
+json ManagementStore::defaultMediaSessionConfig(const std::string& id,
                                         const std::string& name,
                                         const json& options)
 {
-    json room = {
+    json session = {
         {"_id", id},
         {"name", name},
         {"inputLimit", -1},
-        {"participantLimit", -1},
+        {"endpointLimit", -1},
         {"roles", json::array({
             {{"role", "presenter"},
              {"publish", {{"audio", true}, {"video", true}}},
@@ -711,16 +711,16 @@ json ManagementStore::defaultRoomConfig(const std::string& id,
     if (options.is_object()) {
         for (const auto& [k, v] : options.items()) {
             if (k != "_id") {
-                room[k] = v;
+                session[k] = v;
             }
         }
     }
-    room["_id"] = id;
-    room["name"] = room.value("name", name);
-    return room;
+    session["_id"] = id;
+    session["name"] = session.value("name", name);
+    return session;
 }
 
-std::optional<json> ManagementStore::createRoom(const std::string& ownerId,
+std::optional<json> ManagementStore::createMediaSession(const std::string& ownerId,
                                                 const std::string& name,
                                                 const json& options)
 {
@@ -728,14 +728,14 @@ std::optional<json> ManagementStore::createRoom(const std::string& ownerId,
     if (!m_db || name.empty()) {
         return std::nullopt;
     }
-    const std::string id = generateId("room_");
-    const json room = defaultRoomConfig(id, name, options);
-    const std::string serialized = room.dump();
+    const std::string id = generateId("session_");
+    const json session = defaultMediaSessionConfig(id, name, options);
+    const std::string serialized = session.dump();
 
     sqlite3_stmt* raw = nullptr;
     if (sqlite3_prepare_v2(
             m_db,
-            "INSERT INTO rooms (id, owner_id, name, config_json, created_at) VALUES (?, ?, ?, ?, ?);",
+            "INSERT INTO media_sessions (id, owner_id, name, config_json, created_at) VALUES (?, ?, ?, ?, ?);",
             -1, &raw, nullptr) != SQLITE_OK) {
         return std::nullopt;
     }
@@ -748,22 +748,22 @@ std::optional<json> ManagementStore::createRoom(const std::string& ownerId,
     if (sqlite3_step(guard.stmt) != SQLITE_DONE) {
         return std::nullopt;
     }
-    return std::optional<json>(std::in_place, room);
+    return std::optional<json>(std::in_place, session);
 }
 
-std::optional<json> ManagementStore::getRoomById(const std::string& roomId) const
+std::optional<json> ManagementStore::getMediaSessionById(const std::string& sessionId) const
 {
     std::scoped_lock lock(m_mutex);
     if (!m_db) {
         return std::nullopt;
     }
     sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(m_db, "SELECT config_json FROM rooms WHERE id = ?;",
+    if (sqlite3_prepare_v2(m_db, "SELECT config_json FROM media_sessions WHERE id = ?;",
                            -1, &raw, nullptr) != SQLITE_OK) {
         return std::nullopt;
     }
     StmtGuard guard(raw);
-    sqlite3_bind_text(guard.stmt, 1, roomId.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 1, sessionId.c_str(), -1, SQLITE_TRANSIENT);
     if (sqlite3_step(guard.stmt) != SQLITE_ROW) {
         return std::nullopt;
     }
@@ -774,7 +774,7 @@ std::optional<json> ManagementStore::getRoomById(const std::string& roomId) cons
     return parsed;
 }
 
-std::vector<json> ManagementStore::listRooms(int page, int perPage) const
+std::vector<json> ManagementStore::listMediaSessions(int page, int perPage) const
 {
     std::scoped_lock lock(m_mutex);
     std::vector<json> out;
@@ -788,7 +788,7 @@ std::vector<json> ManagementStore::listRooms(int page, int perPage) const
     sqlite3_stmt* raw = nullptr;
     if (sqlite3_prepare_v2(
             m_db,
-            "SELECT config_json FROM rooms ORDER BY created_at DESC LIMIT ? OFFSET ?;",
+            "SELECT config_json FROM media_sessions ORDER BY created_at DESC LIMIT ? OFFSET ?;",
             -1, &raw, nullptr) != SQLITE_OK) {
         return out;
     }
@@ -804,7 +804,7 @@ std::vector<json> ManagementStore::listRooms(int page, int perPage) const
     return out;
 }
 
-std::optional<json> ManagementStore::updateRoom(const std::string& roomId, const json& updates)
+std::optional<json> ManagementStore::updateMediaSession(const std::string& sessionId, const json& updates)
 {
     std::scoped_lock lock(m_mutex);
     if (!m_db || !updates.is_object()) {
@@ -813,12 +813,12 @@ std::optional<json> ManagementStore::updateRoom(const std::string& roomId, const
     json current;
     {
         sqlite3_stmt* raw = nullptr;
-        if (sqlite3_prepare_v2(m_db, "SELECT config_json FROM rooms WHERE id = ?;",
+        if (sqlite3_prepare_v2(m_db, "SELECT config_json FROM media_sessions WHERE id = ?;",
                                -1, &raw, nullptr) != SQLITE_OK) {
             return std::nullopt;
         }
         StmtGuard guard(raw);
-        sqlite3_bind_text(guard.stmt, 1, roomId.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(guard.stmt, 1, sessionId.c_str(), -1, SQLITE_TRANSIENT);
         if (sqlite3_step(guard.stmt) != SQLITE_ROW) {
             return std::nullopt;
         }
@@ -837,54 +837,54 @@ std::optional<json> ManagementStore::updateRoom(const std::string& roomId, const
     const std::string serialized = current.dump();
 
     sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(m_db, "UPDATE rooms SET name = ?, config_json = ? WHERE id = ?;",
+    if (sqlite3_prepare_v2(m_db, "UPDATE media_sessions SET name = ?, config_json = ? WHERE id = ?;",
                            -1, &raw, nullptr) != SQLITE_OK) {
         return std::nullopt;
     }
     StmtGuard guard(raw);
     sqlite3_bind_text(guard.stmt, 1, newName.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(guard.stmt, 2, serialized.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(guard.stmt, 3, roomId.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 3, sessionId.c_str(), -1, SQLITE_TRANSIENT);
     if (sqlite3_step(guard.stmt) != SQLITE_DONE || sqlite3_changes(m_db) == 0) {
         return std::nullopt;
     }
     return current;
 }
 
-bool ManagementStore::deleteRoom(const std::string& roomId)
+bool ManagementStore::deleteMediaSession(const std::string& sessionId)
 {
     std::scoped_lock lock(m_mutex);
     if (!m_db) {
         return false;
     }
     sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(m_db, "DELETE FROM rooms WHERE id = ?;", -1, &raw, nullptr) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(m_db, "DELETE FROM media_sessions WHERE id = ?;", -1, &raw, nullptr) != SQLITE_OK) {
         return false;
     }
     StmtGuard guard(raw);
-    sqlite3_bind_text(guard.stmt, 1, roomId.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 1, sessionId.c_str(), -1, SQLITE_TRANSIENT);
     return sqlite3_step(guard.stmt) == SQLITE_DONE && sqlite3_changes(m_db) > 0;
 }
 
-// ---------- One-time Room JWT JTIs ----------
+// ---------- One-time MediaSession JWT JTIs ----------
 
 bool ManagementStore::registerTokenJti(const ConsumedTokenRecord& rec)
 {
     std::scoped_lock lock(m_mutex);
-    if (!m_db || rec.jti.empty() || rec.roomId.empty()) {
+    if (!m_db || rec.jti.empty() || rec.sessionId.empty()) {
         return false;
     }
     sqlite3_stmt* raw = nullptr;
     if (sqlite3_prepare_v2(
             m_db,
-            "INSERT INTO consumed_tokens (jti, room_id, user, role, host, secure, expires_at, consumed_at) "
+            "INSERT INTO consumed_tokens (jti, session_id, user, role, host, secure, expires_at, consumed_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, 0);",
             -1, &raw, nullptr) != SQLITE_OK) {
         return false;
     }
     StmtGuard guard(raw);
     sqlite3_bind_text(guard.stmt, 1, rec.jti.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(guard.stmt, 2, rec.roomId.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(guard.stmt, 2, rec.sessionId.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(guard.stmt, 3, rec.user.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(guard.stmt, 4, rec.role.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(guard.stmt, 5, rec.host.c_str(), -1, SQLITE_TRANSIENT);
@@ -906,7 +906,7 @@ std::optional<ConsumedTokenRecord> ManagementStore::consumeTokenJti(const std::s
         sqlite3_stmt* raw = nullptr;
         if (sqlite3_prepare_v2(
                 m_db,
-                "SELECT jti, room_id, user, role, host, secure, expires_at, consumed_at "
+                "SELECT jti, session_id, user, role, host, secure, expires_at, consumed_at "
                 "FROM consumed_tokens WHERE jti = ?;",
                 -1, &raw, nullptr) != SQLITE_OK) {
             return std::nullopt;
@@ -917,7 +917,7 @@ std::optional<ConsumedTokenRecord> ManagementStore::consumeTokenJti(const std::s
             return std::nullopt;
         }
         rec.jti = colText(guard.stmt, 0);
-        rec.roomId = colText(guard.stmt, 1);
+        rec.sessionId = colText(guard.stmt, 1);
         rec.user = colText(guard.stmt, 2);
         rec.role = colText(guard.stmt, 3);
         rec.host = colText(guard.stmt, 4);

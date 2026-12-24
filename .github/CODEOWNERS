@@ -8,7 +8,7 @@ source/agent/addons @starwarfan
 source/agent/addons/quic @jianjunz
 source/agent/analytics @qwu16
 source/agent/audio @daijh @starwarfan
-source/agent/conference @starwarfan @qwu16
+source/agent/media_hub @starwarfan @qwu16
 source/agent/plugins @qwu16
 source/agent/quic @jianjunz
 source/agent/recording @daijh

@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef FRAMEDAG_CONFERENCE_CASCADE_BRIDGE_H_
-#define FRAMEDAG_CONFERENCE_CASCADE_BRIDGE_H_
+#ifndef FRAMEDAG_MEDIA_HUB_CASCADE_BRIDGE_H_
+#define FRAMEDAG_MEDIA_HUB_CASCADE_BRIDGE_H_
 
 #include <cstdint>
 #include <memory>
@@ -16,7 +16,7 @@
 #include <internal/InternalServer.h>
 #include <logger.h>
 
-namespace framedag_conference {
+namespace framedag_media_hub {
 
 class CascadeBridge {
     DECLARE_LOGGER();
@@ -38,16 +38,16 @@ public:
     bool startPull(const std::string& cascadeId,
                    const std::string& remoteIp,
                    uint16_t remotePort,
-                   const std::string& remoteStreamId,
-                   const std::string& localStreamId,
+                   const std::string& remoteMediaStreamId,
+                   const std::string& localMediaStreamId,
                    bool useTls,
                    const std::string& tlsCaFile,
                    std::string& errorOut);
     void stopPull(const std::string& cascadeId);
 
     // Exposes a local stream source (e.g., from a test or local relay) on the cascade InternalServer.
-    bool exposeLocalSource(const std::string& streamId, framedag_base::FrameSource* source);
-    void unexposeLocalSource(const std::string& streamId);
+    bool exposeLocalSource(const std::string& mediaStreamId, framedag_base::FrameSource* source);
+    void unexposeLocalSource(const std::string& mediaStreamId);
 
     [[nodiscard]] std::string listeningIp() const { return m_advertiseIp; }
     [[nodiscard]] uint16_t listeningPort();
@@ -70,7 +70,7 @@ private:
 
     struct PullSession {
         std::string cascadeId;
-        std::string localStreamId;
+        std::string localMediaStreamId;
         std::unique_ptr<CascadeRelay> relay;
         std::unique_ptr<framedag_base::InternalClient> client;
     };
@@ -87,6 +87,6 @@ private:
     std::unordered_map<std::string, std::unique_ptr<PullSession>> m_pulls;
 };
 
-} // namespace framedag_conference
+} // namespace framedag_media_hub
 
-#endif // FRAMEDAG_CONFERENCE_CASCADE_BRIDGE_H_
+#endif // FRAMEDAG_MEDIA_HUB_CASCADE_BRIDGE_H_

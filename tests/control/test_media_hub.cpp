@@ -15,7 +15,7 @@
 
 #include "AudioAgentService.h"
 #include "ClusterManagerService.h"
-#include "ConferenceAgentService.h"
+#include "MediaHubService.h"
 #include "VideoAgentService.h"
 #include "WebRtcAgentService.h"
 
@@ -45,10 +45,10 @@ const char* kTestVideoOfferSdp =
 
 } // namespace
 
-TEST(ConferenceAgentTest, RoomStateOamAndNotifications)
+TEST(MediaHubTest, MediaSessionStateOamAndNotifications)
 {
-    framedag_conference::ConferenceAgentConfig cfg;
-    framedag_conference::ConferenceAgentService service(cfg);
+    framedag_media_hub::MediaHubConfig cfg;
+    framedag_media_hub::MediaHubService service(cfg);
 
     int port = 0;
     grpc::ServerBuilder builder;
@@ -57,7 +57,7 @@ TEST(ConferenceAgentTest, RoomStateOamAndNotifications)
     auto server = builder.BuildAndStart();
     ASSERT_NE(server, nullptr);
 
-    auto stub = framedag::conference_agent::ConferenceAgent::NewStub(
+    auto stub = framedag::media_hub::MediaHub::NewStub(
         grpc::CreateChannel("127.0.0.1:" + std::to_string(port),
                             grpc::InsecureChannelCredentials()));
 
@@ -70,16 +70,16 @@ TEST(ConferenceAgentTest, RoomStateOamAndNotifications)
         framedag::IdRequest lreq;
         lreq.set_id("p1");
         auto reader = stub->ListenToNotifications(&listenCtx, lreq);
-        framedag::conference_agent::SignalingNotification n;
+        framedag::media_hub::SignalingNotification n;
         while (reader->Read(&n)) {
             std::scoped_lock lock(notifMutex);
-            if (n.name() == "participant") {
+            if (n.name() == "endpoint") {
                 auto j = json::parse(n.data(), nullptr, false);
                 if (!j.is_discarded() && j.value("action", "") == "join") ++gotJoin;
                 if (!j.is_discarded() && j.value("action", "") == "drop") ++gotDrop;
             } else if (n.name() == "text") {
                 ++gotText;
-            } else if (n.name() == "stream") {
+            } else if (n.name() == "media_stream") {
                 auto j = json::parse(n.data(), nullptr, false);
                 if (!j.is_discarded() && j.value("status", "") == "add") ++gotStreamAdd;
             }
@@ -91,20 +91,20 @@ TEST(ConferenceAgentTest, RoomStateOamAndNotifications)
     // Join p1 & p2
     for (const char* pid : {"p1", "p2"}) {
         grpc::ClientContext ctx;
-        framedag::conference_agent::JoinRequest req;
-        req.set_roomid("room-1");
-        req.mutable_participant()->set_id(pid);
-        req.mutable_participant()->set_user(std::string("user-") + pid);
-        req.mutable_participant()->set_role("presenter");
-        framedag::conference_agent::JoinReply rep;
-        ASSERT_TRUE(stub->Join(&ctx, req, &rep).ok());
-        EXPECT_EQ(rep.room().id(), "room-1");
+        framedag::media_hub::AttachEndpointRequest req;
+        req.set_sessionid("session-1");
+        req.mutable_endpoint()->set_id(pid);
+        req.mutable_endpoint()->set_user(std::string("user-") + pid);
+        req.mutable_endpoint()->set_role("presenter");
+        framedag::media_hub::AttachEndpointReply rep;
+        ASSERT_TRUE(stub->AttachEndpoint(&ctx, req, &rep).ok());
+        EXPECT_EQ(rep.session().id(), "session-1");
     }
 
     // Text p2 -> p1
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::TextRequest req;
+        framedag::media_hub::TextRequest req;
         req.set_from("p2");
         req.set_to("p1");
         req.set_message("hello");
@@ -115,9 +115,9 @@ TEST(ConferenceAgentTest, RoomStateOamAndNotifications)
     // Publish forward stream
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::RoomPublish req;
-        req.set_participantid("p1");
-        req.set_streamid("stream-1");
+        framedag::media_hub::MediaSessionPublish req;
+        req.set_endpointid("p1");
+        req.set_mediastreamid("stream-1");
         req.mutable_pubinfo()->set_type("webrtc");
         req.mutable_pubinfo()->mutable_media()->mutable_video()->set_codec("vp8");
         framedag::SimpleReply rep;
@@ -127,34 +127,34 @@ TEST(ConferenceAgentTest, RoomStateOamAndNotifications)
     // Subscribe p2 -> stream-1
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::RoomSubscribe req;
-        req.set_participantid("p2");
-        req.set_subscriptionid("sub-1");
+        framedag::media_hub::MediaSessionSubscribe req;
+        req.set_endpointid("p2");
+        req.set_mediasubscriptionid("sub-1");
         req.mutable_subinfo()->set_type("webrtc");
         req.mutable_subinfo()->mutable_media()->mutable_video()->set_from("stream-1");
         framedag::SimpleReply rep;
         ASSERT_TRUE(stub->Subscribe(&ctx, req, &rep).ok());
     }
 
-    // OAM ControlParticipant revokes video publish permission
+    // OAM ControlEndpoint revokes video publish permission
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::UpdateParticipantRequest req;
-        req.set_participantid("p2");
+        framedag::media_hub::UpdateEndpointRequest req;
+        req.set_endpointid("p2");
         req.set_jsonpatch(R"([{"op":"replace","path":"/permission/publish/video","value":false}])");
-        framedag::conference_agent::Participant rep;
-        ASSERT_TRUE(stub->ControlParticipant(&ctx, req, &rep).ok());
+        framedag::media_hub::Endpoint rep;
+        ASSERT_TRUE(stub->ControlEndpoint(&ctx, req, &rep).ok());
         EXPECT_FALSE(rep.permission().publish().video());
     }
 
-    // OAM ControlStream pauses video
+    // OAM ControlMediaStream pauses video
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::ManageControlRequest req;
+        framedag::media_hub::ManageControlRequest req;
         req.set_id("stream-1");
         req.add_commands(R"({"op":"replace","path":"/media/video/status","value":"inactive"})");
-        framedag::conference_agent::Stream rep;
-        ASSERT_TRUE(stub->ControlStream(&ctx, req, &rep).ok());
+        framedag::media_hub::MediaStream rep;
+        ASSERT_TRUE(stub->ControlMediaStream(&ctx, req, &rep).ok());
         ASSERT_EQ(rep.media().tracks_size(), 1);
         EXPECT_EQ(rep.media().tracks(0).status(), "inactive");
     }
@@ -164,8 +164,8 @@ TEST(ConferenceAgentTest, RoomStateOamAndNotifications)
         grpc::ClientContext ctx;
         framedag::IdRequest req;
         req.set_id("p2");
-        framedag::conference_agent::Participant rep;
-        ASSERT_TRUE(stub->DropParticipant(&ctx, req, &rep).ok());
+        framedag::media_hub::Endpoint rep;
+        ASSERT_TRUE(stub->DropEndpoint(&ctx, req, &rep).ok());
         EXPECT_EQ(rep.id(), "p2");
     }
 
@@ -181,7 +181,7 @@ TEST(ConferenceAgentTest, RoomStateOamAndNotifications)
     {
         grpc::ClientContext ctx;
         framedag::SimpleReply rep;
-        EXPECT_TRUE(stub->Destroy(&ctx, framedag::Empty{}, &rep).ok());
+        EXPECT_TRUE(stub->DestroyMediaSession(&ctx, framedag::Empty{}, &rep).ok());
     }
     listenCtx.TryCancel();
     listenThread.join();
@@ -189,7 +189,7 @@ TEST(ConferenceAgentTest, RoomStateOamAndNotifications)
     server->Shutdown();
 }
 
-TEST(ConferenceAgentTest, FullOrchestrationWithClusterWebRtcAndMcu)
+TEST(MediaHubTest, FullOrchestrationWithClusterWebRtcAndMcu)
 {
     // 1. ClusterManager
     framedag_cluster::ClusterManagerConfig cmCfg;
@@ -258,11 +258,11 @@ TEST(ConferenceAgentTest, FullOrchestrationWithClusterWebRtcAndMcu)
     registerWorker("aud-1", "audio", audioPort);
     registerWorker("vid-1", "video", videoPort);
 
-    // 5. ConferenceAgent backed by ClusterManager
-    framedag_conference::ConferenceAgentConfig confCfg;
+    // 5. MediaHub backed by ClusterManager
+    framedag_media_hub::MediaHubConfig confCfg;
     confCfg.clusterManagerAddress = "127.0.0.1:" + std::to_string(cmPort);
     confCfg.defaultMixViews = {"common"};
-    framedag_conference::ConferenceAgentService confSvc(confCfg);
+    framedag_media_hub::MediaHubService confSvc(confCfg);
     int confPort = 0;
     grpc::ServerBuilder cB;
     cB.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &confPort);
@@ -270,7 +270,7 @@ TEST(ConferenceAgentTest, FullOrchestrationWithClusterWebRtcAndMcu)
     auto confServer = cB.BuildAndStart();
     ASSERT_NE(confServer, nullptr);
 
-    auto confStub = framedag::conference_agent::ConferenceAgent::NewStub(
+    auto confStub = framedag::media_hub::MediaHub::NewStub(
         grpc::CreateChannel("127.0.0.1:" + std::to_string(confPort),
                             grpc::InsecureChannelCredentials()));
 
@@ -283,7 +283,7 @@ TEST(ConferenceAgentTest, FullOrchestrationWithClusterWebRtcAndMcu)
         framedag::IdRequest lreq;
         lreq.set_id("alice");
         auto reader = confStub->ListenToNotifications(&listenCtx, lreq);
-        framedag::conference_agent::SignalingNotification n;
+        framedag::media_hub::SignalingNotification n;
         while (reader->Read(&n)) {
             if (n.name() == "soac") {
                 auto j = json::parse(n.data(), nullptr, false);
@@ -299,26 +299,26 @@ TEST(ConferenceAgentTest, FullOrchestrationWithClusterWebRtcAndMcu)
     std::this_thread::sleep_for(50ms);
 
     // Join triggers AudioAgent + VideoAgent mixer init
-    framedag::conference_agent::JoinReply joinRep;
+    framedag::media_hub::AttachEndpointReply joinRep;
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::JoinRequest req;
-        req.set_roomid("orch-room");
-        req.mutable_participant()->set_id("alice");
-        req.mutable_participant()->set_user("Alice");
-        req.mutable_participant()->set_role("presenter");
-        ASSERT_TRUE(confStub->Join(&ctx, req, &joinRep).ok());
-        ASSERT_EQ(joinRep.room().streams_size(), 1);
-        EXPECT_EQ(joinRep.room().streams(0).type(), "mixed");
-        EXPECT_EQ(joinRep.room().streams(0).id(), "orch-room-common");
+        framedag::media_hub::AttachEndpointRequest req;
+        req.set_sessionid("orch-session");
+        req.mutable_endpoint()->set_id("alice");
+        req.mutable_endpoint()->set_user("Alice");
+        req.mutable_endpoint()->set_role("presenter");
+        ASSERT_TRUE(confStub->AttachEndpoint(&ctx, req, &joinRep).ok());
+        ASSERT_EQ(joinRep.session().mediastreams_size(), 1);
+        EXPECT_EQ(joinRep.session().mediastreams(0).type(), "mixed");
+        EXPECT_EQ(joinRep.session().mediastreams(0).id(), "orch-session-common");
     }
 
     // Publish triggers real WebRtcAgent CreateTransport + Publish
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::RoomPublish req;
-        req.set_participantid("alice");
-        req.set_streamid("alice-pub");
+        framedag::media_hub::MediaSessionPublish req;
+        req.set_endpointid("alice");
+        req.set_mediastreamid("alice-pub");
         req.mutable_pubinfo()->set_type("webrtc");
         req.mutable_pubinfo()->set_transportid("tr-alice");
         req.mutable_pubinfo()->mutable_media()->mutable_video()->set_codec("vp8");
@@ -326,10 +326,10 @@ TEST(ConferenceAgentTest, FullOrchestrationWithClusterWebRtcAndMcu)
         ASSERT_TRUE(confStub->Publish(&ctx, req, &rep).ok());
     }
 
-    // Relay SDP offer through ConferenceAgent -> WebRtcAgent -> SDP answer notification
+    // Relay SDP offer through MediaHub -> WebRtcAgent -> SDP answer notification
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::SignalingRequest req;
+        framedag::media_hub::SignalingRequest req;
         req.set_id("tr-alice");
         req.mutable_signaling()->set_type("offer");
         req.mutable_signaling()->set_sdp(kTestVideoOfferSdp);
@@ -346,11 +346,11 @@ TEST(ConferenceAgentTest, FullOrchestrationWithClusterWebRtcAndMcu)
     // Add alice-pub to common mix view (triggers real Audio/Video Agent AddInput + Linkup)
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::ManageControlRequest req;
+        framedag::media_hub::ManageControlRequest req;
         req.set_id("alice-pub");
         req.add_commands(R"({"op":"add","path":"/info/inViews","value":"common"})");
-        framedag::conference_agent::Stream rep;
-        ASSERT_TRUE(confStub->ControlStream(&ctx, req, &rep).ok());
+        framedag::media_hub::MediaStream rep;
+        ASSERT_TRUE(confStub->ControlMediaStream(&ctx, req, &rep).ok());
         ASSERT_EQ(rep.info().inviews_size(), 1);
         EXPECT_EQ(rep.info().inviews(0), "common");
     }
@@ -358,12 +358,12 @@ TEST(ConferenceAgentTest, FullOrchestrationWithClusterWebRtcAndMcu)
     // Subscribe to mixed stream (triggers VideoAgent::Generate + WebRtcAgent::Subscribe/Linkup)
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::RoomSubscribe req;
-        req.set_participantid("alice");
-        req.set_subscriptionid("alice-sub-mix");
+        framedag::media_hub::MediaSessionSubscribe req;
+        req.set_endpointid("alice");
+        req.set_mediasubscriptionid("alice-sub-mix");
         req.mutable_subinfo()->set_type("webrtc");
         req.mutable_subinfo()->set_transportid("tr-alice-sub");
-        req.mutable_subinfo()->mutable_media()->mutable_video()->set_from("orch-room-common");
+        req.mutable_subinfo()->mutable_media()->mutable_video()->set_from("orch-session-common");
         framedag::SimpleReply rep;
         ASSERT_TRUE(confStub->Subscribe(&ctx, req, &rep).ok());
     }
@@ -372,7 +372,7 @@ TEST(ConferenceAgentTest, FullOrchestrationWithClusterWebRtcAndMcu)
     {
         grpc::ClientContext ctx;
         framedag::SimpleReply rep;
-        EXPECT_TRUE(confStub->Destroy(&ctx, framedag::Empty{}, &rep).ok());
+        EXPECT_TRUE(confStub->DestroyMediaSession(&ctx, framedag::Empty{}, &rep).ok());
     }
     listenCtx.TryCancel();
     listenThread.join();
@@ -389,10 +389,10 @@ TEST(ConferenceAgentTest, FullOrchestrationWithClusterWebRtcAndMcu)
     cmServer->Shutdown();
 }
 
-TEST(ConferenceAgentTest, ValidationAndMissingResourceBranches)
+TEST(MediaHubTest, ValidationAndMissingResourceBranches)
 {
-    framedag_conference::ConferenceAgentConfig cfg;
-    framedag_conference::ConferenceAgentService service(cfg);
+    framedag_media_hub::MediaHubConfig cfg;
+    framedag_media_hub::MediaHubService service(cfg);
 
     int port = 0;
     grpc::ServerBuilder builder;
@@ -400,41 +400,41 @@ TEST(ConferenceAgentTest, ValidationAndMissingResourceBranches)
     builder.RegisterService(&service);
     auto server = builder.BuildAndStart();
     ASSERT_NE(server, nullptr);
-    auto stub = framedag::conference_agent::ConferenceAgent::NewStub(
+    auto stub = framedag::media_hub::MediaHub::NewStub(
         grpc::CreateChannel("127.0.0.1:" + std::to_string(port),
                             grpc::InsecureChannelCredentials()));
 
     // Join validation and query paths.
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::JoinRequest req;
-        req.set_roomid("room-err");
-        framedag::conference_agent::JoinReply rep;
-        auto st = stub->Join(&ctx, req, &rep);
+        framedag::media_hub::AttachEndpointRequest req;
+        req.set_sessionid("session-err");
+        framedag::media_hub::AttachEndpointReply rep;
+        auto st = stub->AttachEndpoint(&ctx, req, &rep);
         EXPECT_EQ(st.error_code(), grpc::StatusCode::INVALID_ARGUMENT);
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::JoinRequest req;
-        req.set_roomid("room-err");
-        req.mutable_participant()->set_id("p1");
-        req.mutable_participant()->set_user("alice");
-        req.mutable_participant()->set_role("presenter");
-        framedag::conference_agent::JoinReply rep;
-        ASSERT_TRUE(stub->Join(&ctx, req, &rep).ok());
-        EXPECT_EQ(rep.room().id(), "room-err");
+        framedag::media_hub::AttachEndpointRequest req;
+        req.set_sessionid("session-err");
+        req.mutable_endpoint()->set_id("p1");
+        req.mutable_endpoint()->set_user("alice");
+        req.mutable_endpoint()->set_role("presenter");
+        framedag::media_hub::AttachEndpointReply rep;
+        ASSERT_TRUE(stub->AttachEndpoint(&ctx, req, &rep).ok());
+        EXPECT_EQ(rep.session().id(), "session-err");
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::ParticipantsReply rep;
-        ASSERT_TRUE(stub->GetParticipants(&ctx, framedag::Empty{}, &rep).ok());
+        framedag::media_hub::EndpointsReply rep;
+        ASSERT_TRUE(stub->GetEndpoints(&ctx, framedag::Empty{}, &rep).ok());
         EXPECT_EQ(rep.result_size(), 1);
     }
 
     // Text sender missing, broadcast, and direct target paths.
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::TextRequest req;
+        framedag::media_hub::TextRequest req;
         req.set_from("ghost");
         req.set_to("p1");
         req.set_message("hi");
@@ -443,7 +443,7 @@ TEST(ConferenceAgentTest, ValidationAndMissingResourceBranches)
     }
     for (const char* to : {"all", "p1", "ghost"}) {
         grpc::ClientContext ctx;
-        framedag::conference_agent::TextRequest req;
+        framedag::media_hub::TextRequest req;
         req.set_from("p1");
         req.set_to(to);
         req.set_message("hi");
@@ -451,20 +451,20 @@ TEST(ConferenceAgentTest, ValidationAndMissingResourceBranches)
         EXPECT_TRUE(stub->Text(&ctx, req, &rep).ok());
     }
 
-    // Publish/unpublish and missing participant branches.
+    // Publish/unpublish and missing endpoint branches.
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::RoomPublish req;
-        req.set_participantid("missing");
-        req.set_streamid("stream-missing");
+        framedag::media_hub::MediaSessionPublish req;
+        req.set_endpointid("missing");
+        req.set_mediastreamid("stream-missing");
         framedag::SimpleReply rep;
         EXPECT_EQ(stub->Publish(&ctx, req, &rep).error_code(), grpc::StatusCode::NOT_FOUND);
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::RoomPublish req;
-        req.set_participantid("p1");
-        req.set_streamid("stream-err-1");
+        framedag::media_hub::MediaSessionPublish req;
+        req.set_endpointid("p1");
+        req.set_mediastreamid("stream-err-1");
         req.mutable_pubinfo()->set_type("webrtc");
         req.mutable_pubinfo()->mutable_media()->mutable_video()->set_codec("vp8");
         framedag::SimpleReply rep;
@@ -472,121 +472,121 @@ TEST(ConferenceAgentTest, ValidationAndMissingResourceBranches)
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::EndRequest req;
-        req.set_sessionid("stream-err-1");
+        framedag::media_hub::EndRequest req;
+        req.set_targetid("stream-err-1");
         framedag::SimpleReply rep;
         EXPECT_TRUE(stub->Unpublish(&ctx, req, &rep).ok());
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::EndRequest req;
-        req.set_sessionid("missing-stream");
+        framedag::media_hub::EndRequest req;
+        req.set_targetid("missing-stream");
         framedag::SimpleReply rep;
         EXPECT_TRUE(stub->Unpublish(&ctx, req, &rep).ok());
     }
 
-    // Subscribe/unsubscribe and subscription OAM error branches.
+    // Subscribe/unsubscribe and mediaSubscription OAM error branches.
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::RoomSubscribe req;
-        req.set_participantid("missing");
-        req.set_subscriptionid("sub-missing-pid");
+        framedag::media_hub::MediaSessionSubscribe req;
+        req.set_endpointid("missing");
+        req.set_mediasubscriptionid("sub-missing-pid");
         framedag::SimpleReply rep;
         EXPECT_EQ(stub->Subscribe(&ctx, req, &rep).error_code(), grpc::StatusCode::NOT_FOUND);
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::RoomSubscribe req;
-        req.set_participantid("p1");
-        req.set_subscriptionid("sub-err-1");
+        framedag::media_hub::MediaSessionSubscribe req;
+        req.set_endpointid("p1");
+        req.set_mediasubscriptionid("sub-err-1");
         req.mutable_subinfo()->set_type("webrtc");
         framedag::SimpleReply rep;
         ASSERT_TRUE(stub->Subscribe(&ctx, req, &rep).ok());
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::TypeRequest req;
-        framedag::conference_agent::SubscriptionsReply rep;
-        ASSERT_TRUE(stub->GetSubscriptions(&ctx, req, &rep).ok());
+        framedag::media_hub::TypeRequest req;
+        framedag::media_hub::MediaSubscriptionsReply rep;
+        ASSERT_TRUE(stub->GetMediaSubscriptions(&ctx, req, &rep).ok());
         EXPECT_GE(rep.result_size(), 1);
     }
     {
         grpc::ClientContext ctx;
         framedag::IdRequest req;
         req.set_id("missing-sub");
-        framedag::conference_agent::Subscription rep;
-        EXPECT_EQ(stub->GetSubscriptionInfo(&ctx, req, &rep).error_code(),
+        framedag::media_hub::MediaSubscription rep;
+        EXPECT_EQ(stub->GetMediaSubscriptionInfo(&ctx, req, &rep).error_code(),
                   grpc::StatusCode::NOT_FOUND);
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::ManageControlRequest req;
+        framedag::media_hub::ManageControlRequest req;
         req.set_id("missing-sub");
-        framedag::conference_agent::Subscription rep;
-        EXPECT_EQ(stub->ControlSubscription(&ctx, req, &rep).error_code(),
+        framedag::media_hub::MediaSubscription rep;
+        EXPECT_EQ(stub->ControlMediaSubscription(&ctx, req, &rep).error_code(),
                   grpc::StatusCode::NOT_FOUND);
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::ManageControlRequest req;
+        framedag::media_hub::ManageControlRequest req;
         req.set_id("sub-err-1");
         req.add_commands(R"({"op":"replace","path":"/media/video/status","value":"inactive"})");
-        framedag::conference_agent::Subscription rep;
-        ASSERT_TRUE(stub->ControlSubscription(&ctx, req, &rep).ok());
+        framedag::media_hub::MediaSubscription rep;
+        ASSERT_TRUE(stub->ControlMediaSubscription(&ctx, req, &rep).ok());
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::EndRequest req;
-        req.set_sessionid("missing-sub");
+        framedag::media_hub::EndRequest req;
+        req.set_targetid("missing-sub");
         framedag::SimpleReply rep;
         EXPECT_TRUE(stub->Unsubscribe(&ctx, req, &rep).ok());
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::TypeRequest req;
+        framedag::media_hub::TypeRequest req;
         req.set_id("sub-err-1");
         req.set_type("webrtc");
-        framedag::conference_agent::JoinReply rep;
-        EXPECT_TRUE(stub->DeleteSubscription(&ctx, req, &rep).ok());
+        framedag::SimpleReply rep;
+        EXPECT_TRUE(stub->DeleteMediaSubscription(&ctx, req, &rep).ok());
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::TypeRequest req;
-        framedag::conference_agent::JoinReply rep;
-        EXPECT_TRUE(stub->DeleteSubscription(&ctx, req, &rep).ok());
+        framedag::media_hub::TypeRequest req;
+        framedag::SimpleReply rep;
+        EXPECT_TRUE(stub->DeleteMediaSubscription(&ctx, req, &rep).ok());
     }
 
-    // Stream/session control and lookup errors.
+    // MediaStream/session control and lookup errors.
     {
         grpc::ClientContext ctx;
         framedag::IdRequest req;
         req.set_id("missing-stream");
-        framedag::conference_agent::Stream rep;
-        EXPECT_EQ(stub->GetStreamInfo(&ctx, req, &rep).error_code(),
+        framedag::media_hub::MediaStream rep;
+        EXPECT_EQ(stub->GetMediaStreamInfo(&ctx, req, &rep).error_code(),
                   grpc::StatusCode::NOT_FOUND);
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::ManageControlRequest req;
+        framedag::media_hub::ManageControlRequest req;
         req.set_id("missing-stream");
-        framedag::conference_agent::Stream rep;
-        EXPECT_EQ(stub->ControlStream(&ctx, req, &rep).error_code(),
+        framedag::media_hub::MediaStream rep;
+        EXPECT_EQ(stub->ControlMediaStream(&ctx, req, &rep).error_code(),
                   grpc::StatusCode::NOT_FOUND);
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::ControlRequest req;
-        req.set_sessionid("missing-stream");
+        framedag::media_hub::ControlRequest req;
+        req.set_targetid("missing-stream");
         framedag::SimpleReply rep;
-        EXPECT_EQ(stub->StreamControl(&ctx, req, &rep).error_code(),
+        EXPECT_EQ(stub->MediaStreamControl(&ctx, req, &rep).error_code(),
                   grpc::StatusCode::NOT_FOUND);
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::ControlRequest req;
-        req.set_sessionid("missing-sub");
+        framedag::media_hub::ControlRequest req;
+        req.set_targetid("missing-sub");
         framedag::SimpleReply rep;
-        EXPECT_EQ(stub->SubscriptionControl(&ctx, req, &rep).error_code(),
+        EXPECT_EQ(stub->MediaSubscriptionControl(&ctx, req, &rep).error_code(),
                   grpc::StatusCode::NOT_FOUND);
     }
     {
@@ -594,34 +594,34 @@ TEST(ConferenceAgentTest, ValidationAndMissingResourceBranches)
         framedag::IdRequest req;
         req.set_id("missing-stream");
         framedag::SimpleReply rep;
-        EXPECT_TRUE(stub->DeleteStream(&ctx, req, &rep).ok());
+        EXPECT_TRUE(stub->DeleteMediaStream(&ctx, req, &rep).ok());
     }
     {
         grpc::ClientContext ctx;
         framedag::IdRequest req;
         req.set_id("missing-stream");
         framedag::AddressReply rep;
-        EXPECT_EQ(stub->GetStreamInternalAddress(&ctx, req, &rep).error_code(),
+        EXPECT_EQ(stub->GetMediaStreamInternalAddress(&ctx, req, &rep).error_code(),
                   grpc::StatusCode::NOT_FOUND);
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::UpdateParticipantRequest creq;
-        creq.set_participantid("missing-pid");
-        framedag::conference_agent::Participant rep;
-        EXPECT_EQ(stub->ControlParticipant(&ctx, creq, &rep).error_code(),
+        framedag::media_hub::UpdateEndpointRequest creq;
+        creq.set_endpointid("missing-pid");
+        framedag::media_hub::Endpoint rep;
+        EXPECT_EQ(stub->ControlEndpoint(&ctx, creq, &rep).error_code(),
                   grpc::StatusCode::NOT_FOUND);
         grpc::ClientContext dctx;
         framedag::IdRequest req;
         req.set_id("missing-pid");
-        EXPECT_EQ(stub->DropParticipant(&dctx, req, &rep).error_code(),
+        EXPECT_EQ(stub->DropEndpoint(&dctx, req, &rep).error_code(),
                   grpc::StatusCode::NOT_FOUND);
     }
 
     // SIP / WebTransport / cascade unsupported or missing-resource branches.
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::SipCallsReply rep;
+        framedag::media_hub::SipCallsReply rep;
         EXPECT_TRUE(stub->GetSipCalls(&ctx, framedag::Empty{}, &rep).ok());
         EXPECT_EQ(rep.result_size(), 0);
     }
@@ -629,11 +629,11 @@ TEST(ConferenceAgentTest, ValidationAndMissingResourceBranches)
         grpc::ClientContext getCtx;
         framedag::IdRequest req;
         req.set_id("sip-missing");
-        framedag::conference_agent::SipCall rep;
+        framedag::media_hub::SipCall rep;
         EXPECT_EQ(stub->GetSipCall(&getCtx, req, &rep).error_code(),
                   grpc::StatusCode::UNAVAILABLE);
         grpc::ClientContext makeCtx;
-        framedag::conference_agent::MakeSipCallRequest mreq;
+        framedag::media_hub::MakeSipCallRequest mreq;
         mreq.set_peer("sip:peer@example.com");
         EXPECT_EQ(stub->makeSipCall(&makeCtx, mreq, &rep).error_code(),
                   grpc::StatusCode::UNAVAILABLE);
@@ -642,15 +642,15 @@ TEST(ConferenceAgentTest, ValidationAndMissingResourceBranches)
         EXPECT_EQ(stub->endSipCall(&endCtx, req, &srep).error_code(),
                   grpc::StatusCode::UNAVAILABLE);
         grpc::ClientContext ctrlCtx;
-        framedag::conference_agent::ManageControlRequest creq;
+        framedag::media_hub::ManageControlRequest creq;
         creq.set_id("sip-missing");
         EXPECT_EQ(stub->controlSipCall(&ctrlCtx, creq, &rep).error_code(),
                   grpc::StatusCode::UNIMPLEMENTED);
     }
     {
-        framedag::conference_agent::TokenInfo req;
+        framedag::media_hub::TokenInfo req;
         grpc::ClientContext validateCtx;
-        framedag::conference_agent::TokenInfo rep;
+        framedag::media_hub::TokenInfo rep;
         EXPECT_EQ(stub->ValidateWebTransportToken(&validateCtx, req, &rep).error_code(),
                   grpc::StatusCode::UNIMPLEMENTED);
         grpc::ClientContext postCtx;
@@ -660,8 +660,8 @@ TEST(ConferenceAgentTest, ValidationAndMissingResourceBranches)
     }
     {
         grpc::ClientContext startCtx;
-        framedag::conference_agent::CascadeRequest req;
-        framedag::conference_agent::CascadeInfo rep;
+        framedag::media_hub::CascadeRequest req;
+        framedag::media_hub::CascadeInfo rep;
         EXPECT_EQ(stub->StartCascade(&startCtx, req, &rep).error_code(),
                   grpc::StatusCode::INVALID_ARGUMENT);
         grpc::ClientContext stopCtx;
@@ -671,34 +671,34 @@ TEST(ConferenceAgentTest, ValidationAndMissingResourceBranches)
         EXPECT_EQ(stub->StopCascade(&stopCtx, idreq, &srep).error_code(),
                   grpc::StatusCode::NOT_FOUND);
         grpc::ClientContext listCtx;
-        framedag::conference_agent::CascadesReply crep;
+        framedag::media_hub::CascadesReply crep;
         EXPECT_TRUE(stub->GetCascades(&listCtx, framedag::Empty{}, &crep).ok());
         grpc::ClientContext streamsCtx;
-        framedag::conference_agent::StreamsReply srep2;
-        EXPECT_TRUE(stub->GetStreams(&streamsCtx, framedag::Empty{}, &srep2).ok());
+        framedag::media_hub::MediaStreamsReply srep2;
+        EXPECT_TRUE(stub->GetMediaStreams(&streamsCtx, framedag::Empty{}, &srep2).ok());
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::ServerSubRequest req;
-        req.set_roomid("room-err");
+        framedag::media_hub::ServerMediaSubscriptionRequest req;
+        req.set_sessionid("session-err");
         req.mutable_subinfo()->set_type("recording");
-        framedag::conference_agent::Subscription rep;
-        EXPECT_EQ(stub->AddServerSideSubscription(&ctx, req, &rep).error_code(),
+        framedag::media_hub::MediaSubscription rep;
+        EXPECT_EQ(stub->AddServerSideMediaSubscription(&ctx, req, &rep).error_code(),
                   grpc::StatusCode::INVALID_ARGUMENT);
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::StreamingInRequest req;
-        req.set_roomid("room-err");
+        framedag::media_hub::MediaStreamingInRequest req;
+        req.set_sessionid("session-err");
         req.mutable_pubinfo()->set_type("streaming");
         req.mutable_pubinfo()->mutable_connection()->set_url("rtsp://127.0.0.1/x");
-        framedag::conference_agent::Stream rep;
-        EXPECT_EQ(stub->AddStreamingIn(&ctx, req, &rep).error_code(),
+        framedag::media_hub::MediaStream rep;
+        EXPECT_EQ(stub->AddMediaStreamingIn(&ctx, req, &rep).error_code(),
                   grpc::StatusCode::UNAVAILABLE);
     }
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::SignalingRequest req;
+        framedag::media_hub::SignalingRequest req;
         req.set_id("missing-transport");
         req.mutable_signaling()->set_type("offer");
         framedag::SimpleReply rep;
@@ -708,7 +708,7 @@ TEST(ConferenceAgentTest, ValidationAndMissingResourceBranches)
     {
         grpc::ClientContext ctx;
         framedag::SimpleReply rep;
-        EXPECT_TRUE(stub->Destroy(&ctx, framedag::Empty{}, &rep).ok());
+        EXPECT_TRUE(stub->DestroyMediaSession(&ctx, framedag::Empty{}, &rep).ok());
     }
 
     service.shutdown();

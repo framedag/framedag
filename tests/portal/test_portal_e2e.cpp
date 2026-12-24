@@ -14,7 +14,7 @@
 
 #include "AudioAgentService.h"
 #include "ClusterManagerService.h"
-#include "ConferenceAgentService.h"
+#include "MediaHubService.h"
 #include <Crypto.h>
 #include "ManagementApiServer.h"
 #include "PortalServer.h"
@@ -114,11 +114,11 @@ TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
     auto videoServer = vB.BuildAndStart();
     ASSERT_NE(videoServer, nullptr);
 
-    // 5. ConferenceAgent
-    framedag_conference::ConferenceAgentConfig confCfg;
+    // 5. MediaHub
+    framedag_media_hub::MediaHubConfig confCfg;
     confCfg.clusterManagerAddress = cmAddr;
     confCfg.defaultMixViews = {"common"};
-    framedag_conference::ConferenceAgentService confSvc(confCfg);
+    framedag_media_hub::MediaHubService confSvc(confCfg);
     int confPort = 0;
     grpc::ServerBuilder cB;
     cB.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &confPort);
@@ -126,7 +126,7 @@ TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
     auto confServer = cB.BuildAndStart();
     ASSERT_NE(confServer, nullptr);
 
-    // Register media & conference workers in ClusterManager
+    // Register media & mediaHub workers in ClusterManager
     auto cmStub = framedag::cluster_manager::ClusterManager::NewStub(
         grpc::CreateChannel(cmAddr, grpc::InsecureChannelCredentials()));
     auto regWorker = [&](const std::string& id, const std::string& purpose, int p) {
@@ -144,7 +144,7 @@ TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
     regWorker("rtc-1", "webrtc", rtcPort);
     regWorker("aud-1", "audio", audioPort);
     regWorker("vid-1", "video", videoPort);
-    regWorker("conf-1", "conference", confPort);
+    regWorker("conf-1", "media_hub", confPort);
 
     // 6. ManagementApiServer
     framedag_mgmt::ManagementApiConfig apiCfg;
@@ -177,21 +177,21 @@ TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
     EXPECT_EQ(doHttp(apiPort, "GET", "/health").status, 200);
     EXPECT_EQ(doHttp(portalPort, "GET", "/health").status, 200);
 
-    // Create room via Bearer API Key REST
+    // Create session via Bearer API Key REST
     const std::string auth = "Bearer " + apiKey.fullKey;
-    auto roomRes = doHttp(apiPort, "POST", "/v1/rooms", R"({"name":"E2ERoom"})", auth);
-    ASSERT_EQ(roomRes.status, 200);
-    const std::string roomId = json::parse(roomRes.body)["_id"].get<std::string>();
+    auto sessionRes = doHttp(apiPort, "POST", "/v1/sessions", R"({"name":"E2EMediaSession"})", auth);
+    ASSERT_EQ(sessionRes.status, 200);
+    const std::string sessionId = json::parse(sessionRes.body)["_id"].get<std::string>();
 
     // Issue tokens for Alice and Bob (host scheduled from ClusterManager -> portalPort!)
     auto tokAliceRes = doHttp(
-        apiPort, "POST", "/v1/rooms/" + roomId + "/tokens",
+        apiPort, "POST", "/v1/sessions/" + sessionId + "/tokens",
         R"({"user":"alice","role":"presenter"})", auth);
     ASSERT_EQ(tokAliceRes.status, 200);
     const std::string tokAlice = tokAliceRes.body;
 
     auto tokBobRes = doHttp(
-        apiPort, "POST", "/v1/rooms/" + roomId + "/tokens",
+        apiPort, "POST", "/v1/sessions/" + sessionId + "/tokens",
         R"({"user":"bob","role":"presenter"})", auth);
     ASSERT_EQ(tokBobRes.status, 200);
     const std::string tokBob = tokBobRes.body;
@@ -204,18 +204,18 @@ TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
     alice.send({{"id", 1}, {"event", "login"}, {"data", {{"token", tokAlice}}}});
     auto aliceLogin = alice.waitForReply(1);
     ASSERT_EQ(aliceLogin.value("status", ""), "ok") << aliceLogin.dump();
-    EXPECT_EQ(aliceLogin["data"]["room"]["id"], roomId);
-    EXPECT_EQ(aliceLogin["data"]["room"]["streams"].size(), 1u);
-    const std::string mixedStreamId = aliceLogin["data"]["room"]["streams"][0]["id"].get<std::string>();
-    EXPECT_EQ(mixedStreamId, roomId + "-common");
+    EXPECT_EQ(aliceLogin["data"]["session"]["id"], sessionId);
+    EXPECT_EQ(aliceLogin["data"]["session"]["mediaStreams"].size(), 1u);
+    const std::string mixedStreamId = aliceLogin["data"]["session"]["mediaStreams"][0]["id"].get<std::string>();
+    EXPECT_EQ(mixedStreamId, sessionId + "-common");
 
-    // Bob login -> Alice receives participant join push
+    // Bob login -> Alice receives endpoint join push
     bob.send({{"id", 1}, {"event", "login"}, {"data", {{"token", tokBob}}}});
     auto bobLogin = bob.waitForReply(1);
     ASSERT_EQ(bobLogin.value("status", ""), "ok") << bobLogin.dump();
     const std::string alicePid = aliceLogin["data"]["id"].get<std::string>();
 
-    auto joinPush = alice.waitForEvent("participant");
+    auto joinPush = alice.waitForEvent("endpoint");
     EXPECT_EQ(joinPush["data"]["action"], "join");
 
     // Token replay attack MUST fail on 3rd client
@@ -242,7 +242,7 @@ TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
     const std::string aliceStreamId = pubRep["data"]["id"].get<std::string>();
     const std::string aliceTransportId = pubRep["data"]["transportId"].get<std::string>();
 
-    auto addPush = bob.waitForEvent("stream");
+    auto addPush = bob.waitForEvent("media_stream");
     EXPECT_EQ(addPush["data"]["status"], "add");
     EXPECT_EQ(addPush["data"]["id"], aliceStreamId);
 
@@ -275,8 +275,8 @@ TEST(PortalE2ETest, FullSevenServiceSfuAndMcuWorkflow)
                         {"media", {{"video", {{"from", mixedStreamId}}}}}}}});
     ASSERT_EQ(bob.waitForReply(4).value("status", ""), "ok");
 
-    // Alice pauses video via stream-control
-    alice.send({{"id", 4}, {"event", "stream-control"},
+    // Alice pauses video via media-stream-control
+    alice.send({{"id", 4}, {"event", "media-stream-control"},
                 {"data", {{"id", aliceStreamId}, {"operation", "pause"}, {"data", "video"}}}});
     ASSERT_EQ(alice.waitForReply(4).value("status", ""), "ok");
 

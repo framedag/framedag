@@ -65,7 +65,7 @@ void VideoAgentService::shutdown()
         std::scoped_lock lock(m_mutex);
         links.swap(m_links);
         outputIds.swap(m_outputIds);
-        m_subscriptions.clear();
+        m_mediaSubscriptions.clear();
     }
 
     // 1. Stop compositor thread before tearing down inputs/outputs.
@@ -221,7 +221,7 @@ grpc::Status VideoAgentService::Deinit(grpc::ServerContext* /*context*/,
         std::scoped_lock lock(m_mutex);
         links.swap(m_links);
         outputIds.swap(m_outputIds);
-        m_subscriptions.clear();
+        m_mediaSubscriptions.clear();
     }
     m_mixer->stop();
     for (auto& [id, link] : links) {
@@ -390,7 +390,7 @@ grpc::Status VideoAgentService::GetRegion(grpc::ServerContext* /*context*/,
 {
     auto region = m_mixer->getRegion(request->id());
     if (!region) {
-        return grpc::Status(grpc::StatusCode::NOT_FOUND, "Stream region not found");
+        return grpc::Status(grpc::StatusCode::NOT_FOUND, "MediaStream region not found");
     }
     response->set_message(*region);
     return grpc::Status::OK;
@@ -402,7 +402,7 @@ grpc::Status VideoAgentService::SetRegion(grpc::ServerContext* /*context*/,
 {
     if (!m_mixer->setRegion(request->streamid(), request->regionid())) {
         return grpc::Status(grpc::StatusCode::NOT_FOUND,
-                            "Stream or region not found");
+                            "MediaStream or region not found");
     }
     response->set_message("ok");
     return grpc::Status::OK;
@@ -422,7 +422,7 @@ grpc::Status VideoAgentService::SetPrimary(grpc::ServerContext* /*context*/,
                                            framedag::SimpleReply* response)
 {
     if (!m_mixer->setPrimary(request->id())) {
-        return grpc::Status(grpc::StatusCode::NOT_FOUND, "Stream not found");
+        return grpc::Status(grpc::StatusCode::NOT_FOUND, "MediaStream not found");
     }
     response->set_message("ok");
     return grpc::Status::OK;
@@ -523,7 +523,7 @@ grpc::Status VideoAgentService::Subscribe(grpc::ServerContext* /*context*/,
     }
     {
         std::scoped_lock lock(m_mutex);
-        m_subscriptions[subId] = fromId;
+        m_mediaSubscriptions[subId] = fromId;
     }
     response->set_id(subId);
     return grpc::Status::OK;
@@ -535,7 +535,7 @@ grpc::Status VideoAgentService::Unsubscribe(grpc::ServerContext* /*context*/,
 {
     {
         std::scoped_lock lock(m_mutex);
-        m_subscriptions.erase(request->id());
+        m_mediaSubscriptions.erase(request->id());
     }
     response->set_message("ok");
     return grpc::Status::OK;

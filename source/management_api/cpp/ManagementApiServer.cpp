@@ -184,9 +184,9 @@ bool claimHasRole(const json& claims, const std::string& claimName, const std::s
 const std::vector<std::string>& ManagementApiServer::allAdminScopes()
 {
     static const std::vector<std::string> kScopes = {
-        "rooms:read",
-        "rooms:write",
-        "participants:manage",
+        "sessions:read",
+        "sessions:write",
+        "endpoints:manage",
         "tokens:create",
         "keys:manage",
         "users:manage",
@@ -745,20 +745,20 @@ framedag::cluster_manager::ClusterManager::Stub* ManagementApiServer::clusterStu
     return m_clusterStub.get();
 }
 
-std::unique_ptr<framedag::conference_agent::ConferenceAgent::Stub> ManagementApiServer::conferenceStub(
+std::unique_ptr<framedag::media_hub::MediaHub::Stub> ManagementApiServer::mediaHubStub(
     const std::string& endpoint)
 {
-    return framedag::conference_agent::ConferenceAgent::NewStub(getOrCreateChannel(endpoint));
+    return framedag::media_hub::MediaHub::NewStub(getOrCreateChannel(endpoint));
 }
 
-std::string ManagementApiServer::resolveConferenceEndpoint(const std::string& roomId,
+std::string ManagementApiServer::resolveMediaHubEndpoint(const std::string& sessionId,
                                                            bool scheduleIfMissing)
 {
     if (auto* cm = clusterStub()) {
         grpc::ClientContext ctx;
         framedag::cluster_manager::TaskRequest req;
-        req.set_purpose("conference");
-        req.set_task(roomId);
+        req.set_purpose("media_hub");
+        req.set_task(sessionId);
         framedag::SimpleReply rep;
         if (cm->GetScheduled(&ctx, req, &rep).ok() && !rep.message().empty()) {
             grpc::ClientContext actx;
@@ -776,8 +776,8 @@ std::string ManagementApiServer::resolveConferenceEndpoint(const std::string& ro
         if (scheduleIfMissing) {
             grpc::ClientContext sctx;
             framedag::cluster_manager::ScheduleRequest sreq;
-            sreq.set_purpose("conference");
-            sreq.set_task(roomId);
+            sreq.set_purpose("media_hub");
+            sreq.set_task(sessionId);
             sreq.set_reservetime(60000);
             framedag::cluster_manager::JoinInfo info;
             if (cm->Schedule(&sctx, sreq, &info).ok()) {
@@ -789,10 +789,10 @@ std::string ManagementApiServer::resolveConferenceEndpoint(const std::string& ro
             }
         }
     }
-    return m_config.conferenceAddress;
+    return m_config.mediaHubAddress;
 }
 
-std::string ManagementApiServer::resolvePortalHost(const std::string& roomId,
+std::string ManagementApiServer::resolvePortalHost(const std::string& sessionId,
                                                    const json& preference,
                                                    bool& secureOut)
 {
@@ -801,7 +801,7 @@ std::string ManagementApiServer::resolvePortalHost(const std::string& roomId,
         grpc::ClientContext ctx;
         framedag::cluster_manager::ScheduleRequest req;
         req.set_purpose("portal");
-        req.set_task(roomId);
+        req.set_task(sessionId);
         req.set_reservetime(60000);
         if (preference.is_object()) {
             if (preference.contains("region") && preference["region"].is_string()) {
@@ -823,7 +823,7 @@ std::string ManagementApiServer::resolvePortalHost(const std::string& roomId,
     return m_config.portalHost;
 }
 
-json ManagementApiServer::participantToJson(const framedag::conference_agent::Participant& p)
+json ManagementApiServer::endpointToJson(const framedag::media_hub::Endpoint& p)
 {
     json j = {
         {"id", p.id()},
@@ -841,7 +841,7 @@ json ManagementApiServer::participantToJson(const framedag::conference_agent::Pa
     return j;
 }
 
-json ManagementApiServer::streamToJson(const framedag::conference_agent::Stream& s)
+json ManagementApiServer::mediaStreamToJson(const framedag::media_hub::MediaStream& s)
 {
     json tracks = json::array();
     for (const auto& t : s.media().tracks()) {
@@ -967,10 +967,10 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 req, http::status::unauthorized, json{{"error", "token expired or already used"}}, ver);
         }
         framedag_base::MetricsRegistry::instance().incrementCounter(
-            "framedag_mgmt_tokens_verified_total", 1.0, "Total room tokens verified and consumed");
+            "framedag_mgmt_tokens_verified_total", 1.0, "Total session tokens verified and consumed");
         return jsonResponse(req, http::status::ok,
                             json{{"jti", rec->jti},
-                                 {"room", rec->roomId},
+                                 {"session", rec->sessionId},
                                  {"user", rec->user},
                                  {"role", rec->role},
                                  {"host", rec->host},
@@ -1222,7 +1222,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                                     json{{"error", "name is required"}}, ver);
             }
             auto scopes = body.contains("scopes") ? sanitizeScopes(body["scopes"])
-                                                  : std::vector<std::string>{"rooms:read"};
+                                                  : std::vector<std::string>{"sessions:read"};
             if (scopes.empty()) {
                 return jsonResponse(req, http::status::bad_request,
                                     json{{"error", "at least one scope is required"}}, ver);
@@ -1292,12 +1292,12 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
         return jsonResponse(req, http::status::ok, arr, ver);
     }
 
-    // ---------- /v1/rooms ----------
-    if (parts[1] == "rooms") {
-        // POST /v1/rooms
+    // ---------- /v1/sessions ----------
+    if (parts[1] == "sessions") {
+        // POST /v1/sessions
         if (parts.size() == 2 && method == http::verb::post) {
-            if (!principal->hasScope("rooms:write")) {
-                return forbiddenResponse(req, ver, "rooms:write");
+            if (!principal->hasScope("sessions:write")) {
+                return forbiddenResponse(req, ver, "sessions:write");
             }
             auto body = json::parse(req.body(), nullptr, false);
             if (body.is_discarded() || !body.contains("name") || !body["name"].is_string() ||
@@ -1308,83 +1308,83 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             json options = body.contains("options") && body["options"].is_object()
                                ? body["options"]
                                : json::object();
-            auto room = m_store.createRoom(principal->id, body["name"].get<std::string>(), options);
-            if (!room) {
+            auto session = m_store.createMediaSession(principal->id, body["name"].get<std::string>(), options);
+            if (!session) {
                 return jsonResponse(req, http::status::internal_server_error,
-                                    json{{"error", "Create room failed"}}, ver);
+                                    json{{"error", "Create session failed"}}, ver);
             }
             framedag_base::MetricsRegistry::instance().incrementCounter(
-                "framedag_mgmt_rooms_created_total", 1.0, "Total rooms created");
+                "framedag_mgmt_sessions_created_total", 1.0, "Total sessions created");
             m_store.appendAuditLog(
-                principal->id, principal->kindString(), "room.create", (*room)["_id"].get<std::string>(), 200);
-            return jsonResponse(req, http::status::ok, *room, ver);
+                principal->id, principal->kindString(), "session.create", (*session)["_id"].get<std::string>(), 200);
+            return jsonResponse(req, http::status::ok, *session, ver);
         }
 
-        // GET /v1/rooms
+        // GET /v1/sessions
         if (parts.size() == 2 && method == http::verb::get) {
-            if (!principal->hasScope("rooms:read")) {
-                return forbiddenResponse(req, ver, "rooms:read");
+            if (!principal->hasScope("sessions:read")) {
+                return forbiddenResponse(req, ver, "sessions:read");
             }
             const int page = parseQueryInt(query, "page", 1);
             const int perPage = parseQueryInt(query, "per_page", 50);
             json arr = json::array();
-            for (const auto& r : m_store.listRooms(page, perPage)) {
+            for (const auto& r : m_store.listMediaSessions(page, perPage)) {
                 arr.push_back(r);
             }
             return jsonResponse(req, http::status::ok, arr, ver);
         }
 
-        const std::string& roomId = parts[2];
-        auto room = m_store.getRoomById(roomId);
-        if (!room) {
-            return jsonResponse(req, http::status::not_found, json{{"error", "Room not found"}}, ver);
+        const std::string& sessionId = parts[2];
+        auto session = m_store.getMediaSessionById(sessionId);
+        if (!session) {
+            return jsonResponse(req, http::status::not_found, json{{"error", "MediaSession not found"}}, ver);
         }
 
-        // /v1/rooms/:room
+        // /v1/sessions/:session
         if (parts.size() == 3) {
             if (method == http::verb::get) {
-                if (!principal->hasScope("rooms:read")) {
-                    return forbiddenResponse(req, ver, "rooms:read");
+                if (!principal->hasScope("sessions:read")) {
+                    return forbiddenResponse(req, ver, "sessions:read");
                 }
-                return jsonResponse(req, http::status::ok, *room, ver);
+                return jsonResponse(req, http::status::ok, *session, ver);
             }
             if (method == http::verb::put) {
-                if (!principal->hasScope("rooms:write")) {
-                    return forbiddenResponse(req, ver, "rooms:write");
+                if (!principal->hasScope("sessions:write")) {
+                    return forbiddenResponse(req, ver, "sessions:write");
                 }
                 auto body = json::parse(req.body(), nullptr, false);
                 if (body.is_discarded() || !body.is_object()) {
                     return jsonResponse(req, http::status::bad_request,
                                         json{{"error", "Invalid request body"}}, ver);
                 }
-                auto updated = m_store.updateRoom(roomId, body);
+                auto updated = m_store.updateMediaSession(sessionId, body);
                 if (!updated) {
                     return jsonResponse(req, http::status::not_found,
-                                        json{{"error", "Room not found"}}, ver);
+                                        json{{"error", "MediaSession not found"}}, ver);
                 }
                 m_store.appendAuditLog(
-                    principal->id, principal->kindString(), "room.update", roomId, 200);
+                    principal->id, principal->kindString(), "session.update", sessionId, 200);
                 return jsonResponse(req, http::status::ok, *updated, ver);
             }
             if (method == http::verb::delete_) {
-                if (!principal->hasScope("rooms:write")) {
-                    return forbiddenResponse(req, ver, "rooms:write");
+                if (!principal->hasScope("sessions:write")) {
+                    return forbiddenResponse(req, ver, "sessions:write");
                 }
-                const std::string ep = resolveConferenceEndpoint(roomId, false);
+                const std::string ep = resolveMediaHubEndpoint(sessionId, false);
                 if (!ep.empty()) {
-                    auto stub = conferenceStub(ep);
+                    auto stub = mediaHubStub(ep);
                     grpc::ClientContext ctx;
                     framedag::SimpleReply rep;
-                    stub->Destroy(&ctx, framedag::Empty{}, &rep);
+                    stub->DestroyMediaSession(&ctx, framedag::Empty{}, &rep);
                 }
-                m_store.deleteRoom(roomId);
+                m_store.deleteMediaSession(sessionId);
                 m_store.appendAuditLog(
-                    principal->id, principal->kindString(), "room.delete", roomId, 200);
-                return textResponse(req, http::status::ok, "Room deleted", ver);
+                    principal->id, principal->kindString(), "session.delete", sessionId, 200);
+                return textResponse(req, http::status::ok, "MediaSession deleted", ver);
             }
         }
 
-        // POST /v1/rooms/:room/tokens -> Standard Ed25519 Room JWT
+        // POST /v1/sessions/:session/tokens -> Standard Ed25519 MediaSession JWT
         if (parts.size() == 4 && parts[3] == "tokens" && method == http::verb::post) {
             if (!principal->hasScope("tokens:create")) {
                 return forbiddenResponse(req, ver, "tokens:create");
@@ -1400,8 +1400,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             bool roleValid = false;
             bool canPub = true;
             bool canSub = true;
-            if (room->contains("roles") && (*room)["roles"].is_array()) {
-                for (const auto& r : (*room)["roles"]) {
+            if (session->contains("roles") && (*session)["roles"].is_array()) {
+                for (const auto& r : (*session)["roles"]) {
                     if (r.is_object() && r.value("role", "") == role) {
                         roleValid = true;
                         if (r.contains("publish") && r["publish"].is_object()) {
@@ -1416,20 +1416,20 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             }
             if (!roleValid) {
                 return jsonResponse(req, http::status::bad_request,
-                                    json{{"error", "Invalid role for room"}}, ver);
+                                    json{{"error", "Invalid role for session"}}, ver);
             }
 
             bool secure = false;
             const json pref = body.contains("preference") ? body["preference"] : json::object();
-            const std::string host = resolvePortalHost(roomId, pref, secure);
+            const std::string host = resolvePortalHost(sessionId, pref, secure);
 
             const int64_t now = nowSec();
-            const int64_t exp = now + m_config.roomTokenTtlSec;
+            const int64_t exp = now + m_config.sessionTokenTtlSec;
             const std::string jti = "tok_" + framedag_auth::randomHex(8);
 
             ConsumedTokenRecord rec;
             rec.jti = jti;
-            rec.roomId = roomId;
+            rec.sessionId = sessionId;
             rec.user = user;
             rec.role = role;
             rec.host = host;
@@ -1447,55 +1447,55 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 {"iat", now},
                 {"nbf", now},
                 {"exp", exp},
-                {"video", {{"room", roomId},
+                {"video", {{"session", sessionId},
                            {"role", role},
-                           {"roomJoin", true},
+                           {"sessionJoin", true},
                            {"canPublish", canPub},
                            {"canSubscribe", canSub}}},
                 {"framedag", {{"host", host}, {"secure", secure}}},
             };
-            const std::string roomJwt = framedag_auth::signJwtEd25519(claims, m_signingKey);
+            const std::string sessionJwt = framedag_auth::signJwtEd25519(claims, m_signingKey);
             framedag_base::MetricsRegistry::instance().incrementCounter(
-                "framedag_mgmt_tokens_issued_total", 1.0, "Total room access tokens issued");
+                "framedag_mgmt_tokens_issued_total", 1.0, "Total session access tokens issued");
             m_store.appendAuditLog(
-                principal->id, principal->kindString(), "token.create", roomId + ":" + user, 200);
-            return textResponse(req, http::status::ok, roomJwt, ver);
+                principal->id, principal->kindString(), "token.create", sessionId + ":" + user, 200);
+            return textResponse(req, http::status::ok, sessionJwt, ver);
         }
 
-        // Scope guard for room OAM proxy routes
+        // Scope guard for session OAM proxy routes
         if (parts.size() >= 4) {
             const bool isRead = (method == http::verb::get);
             if (isRead) {
-                if (!principal->hasScope("rooms:read") && !principal->hasScope("participants:manage")) {
-                    return forbiddenResponse(req, ver, "rooms:read");
+                if (!principal->hasScope("sessions:read") && !principal->hasScope("endpoints:manage")) {
+                    return forbiddenResponse(req, ver, "sessions:read");
                 }
             } else {
-                if (!principal->hasScope("participants:manage")) {
-                    return forbiddenResponse(req, ver, "participants:manage");
+                if (!principal->hasScope("endpoints:manage")) {
+                    return forbiddenResponse(req, ver, "endpoints:manage");
                 }
             }
         }
 
-        // /v1/rooms/:room/participants[/:pid]
-        if (parts.size() >= 4 && parts[3] == "participants") {
-            const std::string ep = resolveConferenceEndpoint(roomId, false);
+        // /v1/sessions/:session/endpoints[/:pid]
+        if (parts.size() >= 4 && parts[3] == "endpoints") {
+            const std::string ep = resolveMediaHubEndpoint(sessionId, false);
             if (ep.empty()) {
                 return jsonResponse(req, http::status::service_unavailable,
-                                    json{{"error", "Conference agent unavailable"}}, ver);
+                                    json{{"error", "MediaHub agent unavailable"}}, ver);
             }
-            auto stub = conferenceStub(ep);
+            auto stub = mediaHubStub(ep);
 
             if (parts.size() == 4 && method == http::verb::get) {
                 grpc::ClientContext ctx;
-                framedag::conference_agent::ParticipantsReply rep;
-                auto st = stub->GetParticipants(&ctx, framedag::Empty{}, &rep);
+                framedag::media_hub::EndpointsReply rep;
+                auto st = stub->GetEndpoints(&ctx, framedag::Empty{}, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
                 }
                 json arr = json::array();
                 for (const auto& p : rep.result()) {
-                    arr.push_back(participantToJson(p));
+                    arr.push_back(endpointToJson(p));
                 }
                 return jsonResponse(req, http::status::ok, arr, ver);
             }
@@ -1504,27 +1504,27 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 const std::string& pid = parts[4];
                 if (method == http::verb::get) {
                     grpc::ClientContext ctx;
-                    framedag::conference_agent::ParticipantsReply rep;
-                    auto st = stub->GetParticipants(&ctx, framedag::Empty{}, &rep);
+                    framedag::media_hub::EndpointsReply rep;
+                    auto st = stub->GetEndpoints(&ctx, framedag::Empty{}, &rep);
                     if (!st.ok()) {
                         return jsonResponse(req, http::status::internal_server_error,
                                             json{{"error", st.error_message()}}, ver);
                     }
                     for (const auto& p : rep.result()) {
                         if (p.id() == pid) {
-                            return jsonResponse(req, http::status::ok, participantToJson(p), ver);
+                            return jsonResponse(req, http::status::ok, endpointToJson(p), ver);
                         }
                     }
                     return jsonResponse(req, http::status::not_found,
-                                        json{{"error", "Participant not found"}}, ver);
+                                        json{{"error", "Endpoint not found"}}, ver);
                 }
                 if (method == http::verb::patch) {
                     grpc::ClientContext ctx;
-                    framedag::conference_agent::UpdateParticipantRequest greq;
-                    greq.set_participantid(pid);
+                    framedag::media_hub::UpdateEndpointRequest greq;
+                    greq.set_endpointid(pid);
                     greq.set_jsonpatch(req.body());
-                    framedag::conference_agent::Participant rep;
-                    auto st = stub->ControlParticipant(&ctx, greq, &rep);
+                    framedag::media_hub::Endpoint rep;
+                    auto st = stub->ControlEndpoint(&ctx, greq, &rep);
                     if (!st.ok()) {
                         return jsonResponse(
                             req,
@@ -1534,15 +1534,15 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                             json{{"error", st.error_message()}}, ver);
                     }
                     m_store.appendAuditLog(
-                        principal->id, principal->kindString(), "participant.patch", roomId + "/" + pid, 200);
-                    return jsonResponse(req, http::status::ok, participantToJson(rep), ver);
+                        principal->id, principal->kindString(), "endpoint.patch", sessionId + "/" + pid, 200);
+                    return jsonResponse(req, http::status::ok, endpointToJson(rep), ver);
                 }
                 if (method == http::verb::delete_) {
                     grpc::ClientContext ctx;
                     framedag::IdRequest greq;
                     greq.set_id(pid);
-                    framedag::conference_agent::Participant rep;
-                    auto st = stub->DropParticipant(&ctx, greq, &rep);
+                    framedag::media_hub::Endpoint rep;
+                    auto st = stub->DropEndpoint(&ctx, greq, &rep);
                     if (!st.ok()) {
                         return jsonResponse(
                             req,
@@ -1552,32 +1552,32 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                             json{{"error", st.error_message()}}, ver);
                     }
                     m_store.appendAuditLog(
-                        principal->id, principal->kindString(), "participant.drop", roomId + "/" + pid, 200);
-                    return textResponse(req, http::status::ok, "Participant dropped", ver);
+                        principal->id, principal->kindString(), "endpoint.drop", sessionId + "/" + pid, 200);
+                    return textResponse(req, http::status::ok, "Endpoint dropped", ver);
                 }
             }
         }
 
-        // /v1/rooms/:room/streams[/:sid]
-        if (parts.size() >= 4 && parts[3] == "streams") {
-            const std::string ep = resolveConferenceEndpoint(roomId, false);
+        // /v1/sessions/:session/media-streams[/:sid]
+        if (parts.size() >= 4 && parts[3] == "media-streams") {
+            const std::string ep = resolveMediaHubEndpoint(sessionId, false);
             if (ep.empty()) {
                 return jsonResponse(req, http::status::service_unavailable,
-                                    json{{"error", "Conference agent unavailable"}}, ver);
+                                    json{{"error", "MediaHub agent unavailable"}}, ver);
             }
-            auto stub = conferenceStub(ep);
+            auto stub = mediaHubStub(ep);
 
             if (parts.size() == 4 && method == http::verb::get) {
                 grpc::ClientContext ctx;
-                framedag::conference_agent::StreamsReply rep;
-                auto st = stub->GetStreams(&ctx, framedag::Empty{}, &rep);
+                framedag::media_hub::MediaStreamsReply rep;
+                auto st = stub->GetMediaStreams(&ctx, framedag::Empty{}, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
                 }
                 json arr = json::array();
                 for (const auto& s : rep.result()) {
-                    arr.push_back(streamToJson(s));
+                    arr.push_back(mediaStreamToJson(s));
                 }
                 return jsonResponse(req, http::status::ok, arr, ver);
             }
@@ -1588,8 +1588,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     grpc::ClientContext ctx;
                     framedag::IdRequest greq;
                     greq.set_id(sid);
-                    framedag::conference_agent::Stream rep;
-                    auto st = stub->GetStreamInfo(&ctx, greq, &rep);
+                    framedag::media_hub::MediaStream rep;
+                    auto st = stub->GetMediaStreamInfo(&ctx, greq, &rep);
                     if (!st.ok()) {
                         return jsonResponse(
                             req,
@@ -1598,12 +1598,12 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                                 : http::status::internal_server_error,
                             json{{"error", st.error_message()}}, ver);
                     }
-                    return jsonResponse(req, http::status::ok, streamToJson(rep), ver);
+                    return jsonResponse(req, http::status::ok, mediaStreamToJson(rep), ver);
                 }
                 if (method == http::verb::patch) {
                     auto ops = json::parse(req.body(), nullptr, false);
                     grpc::ClientContext ctx;
-                    framedag::conference_agent::ManageControlRequest greq;
+                    framedag::media_hub::ManageControlRequest greq;
                     greq.set_id(sid);
                     if (!ops.is_discarded() && ops.is_array()) {
                         for (const auto& op : ops) {
@@ -1612,8 +1612,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     } else {
                         greq.add_commands(req.body());
                     }
-                    framedag::conference_agent::Stream rep;
-                    auto st = stub->ControlStream(&ctx, greq, &rep);
+                    framedag::media_hub::MediaStream rep;
+                    auto st = stub->ControlMediaStream(&ctx, greq, &rep);
                     if (!st.ok()) {
                         return jsonResponse(
                             req,
@@ -1622,43 +1622,43 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                                 : http::status::internal_server_error,
                             json{{"error", st.error_message()}}, ver);
                     }
-                    return jsonResponse(req, http::status::ok, streamToJson(rep), ver);
+                    return jsonResponse(req, http::status::ok, mediaStreamToJson(rep), ver);
                 }
                 if (method == http::verb::delete_) {
                     grpc::ClientContext ctx;
                     framedag::IdRequest greq;
                     greq.set_id(sid);
                     framedag::SimpleReply rep;
-                    auto st = stub->DeleteStream(&ctx, greq, &rep);
+                    auto st = stub->DeleteMediaStream(&ctx, greq, &rep);
                     if (!st.ok()) {
                         return jsonResponse(req, http::status::internal_server_error,
                                             json{{"error", st.error_message()}}, ver);
                     }
-                    return textResponse(req, http::status::ok, "Stream deleted", ver);
+                    return textResponse(req, http::status::ok, "MediaStream deleted", ver);
                 }
             }
         }
 
-        // /v1/rooms/:room/{recordings|streaming-outs|analytics|platform-sources}[/:id]
+        // /v1/sessions/:session/{recordings|streaming-outs|analytics|platform-sources}[/:id]
         if (parts.size() >= 4 &&
             (parts[3] == "recordings" || parts[3] == "streaming-outs" ||
              parts[3] == "analytics" || parts[3] == "platform-sources")) {
-            const std::string ep = resolveConferenceEndpoint(roomId, true);
+            const std::string ep = resolveMediaHubEndpoint(sessionId, true);
             if (ep.empty()) {
                 return jsonResponse(req, http::status::service_unavailable,
-                                    json{{"error", "Conference agent unavailable"}}, ver);
+                                    json{{"error", "MediaHub agent unavailable"}}, ver);
             }
-            auto stub = conferenceStub(ep);
+            auto stub = mediaHubStub(ep);
             const std::string subType = (parts[3] == "recordings") ? "recording"
                                         : (parts[3] == "streaming-outs" ? "streaming"
                                         : (parts[3] == "platform-sources" ? "platform" : "analytics"));
 
             if (parts.size() == 4 && method == http::verb::get) {
                 grpc::ClientContext ctx;
-                framedag::conference_agent::TypeRequest greq;
+                framedag::media_hub::TypeRequest greq;
                 greq.set_type(subType);
-                framedag::conference_agent::SubscriptionsReply rep;
-                auto st = stub->GetSubscriptions(&ctx, greq, &rep);
+                framedag::media_hub::MediaSubscriptionsReply rep;
+                auto st = stub->GetMediaSubscriptions(&ctx, greq, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
@@ -1673,7 +1673,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                         item["platformStreamId"] = s.platform().platform_stream_id();
                         item["agentId"] = s.platform().agent_id();
                         item["status"] = s.platform().status();
-                        item["fromStreamId"] = s.platform().from_stream_id();
+                        item["fromMediaStreamId"] = s.platform().from_media_stream_id();
                     }
                     arr.push_back(std::move(item));
                 }
@@ -1685,8 +1685,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     return jsonResponse(req, http::status::bad_request, json{{"error", "Invalid JSON"}}, ver);
                 }
                 grpc::ClientContext ctx;
-                framedag::conference_agent::ServerSubRequest greq;
-                greq.set_roomid(roomId);
+                framedag::media_hub::ServerMediaSubscriptionRequest greq;
+                greq.set_sessionid(sessionId);
                 auto* info = greq.mutable_subinfo();
                 info->set_type(subType);
                 if (body.contains("media") && body["media"].is_object()) {
@@ -1729,8 +1729,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 } else if (body.contains("optionsJson") && body["optionsJson"].is_string()) {
                     info->set_options_json(body["optionsJson"].get<std::string>());
                 }
-                framedag::conference_agent::Subscription rep;
-                auto st = stub->AddServerSideSubscription(&ctx, greq, &rep);
+                framedag::media_hub::MediaSubscription rep;
+                auto st = stub->AddServerSideMediaSubscription(&ctx, greq, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
@@ -1743,7 +1743,7 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     item["platformStreamId"] = rep.platform().platform_stream_id();
                     item["agentId"] = rep.platform().agent_id();
                     item["status"] = rep.platform().status();
-                    item["fromStreamId"] = rep.platform().from_stream_id();
+                    item["fromMediaStreamId"] = rep.platform().from_media_stream_id();
                 }
                 return jsonResponse(req, http::status::ok, item, ver);
             }
@@ -1751,8 +1751,8 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 grpc::ClientContext ctx;
                 framedag::IdRequest greq;
                 greq.set_id(parts[4]);
-                framedag::conference_agent::Subscription rep;
-                auto st = stub->GetSubscriptionInfo(&ctx, greq, &rep);
+                framedag::media_hub::MediaSubscription rep;
+                auto st = stub->GetMediaSubscriptionInfo(&ctx, greq, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req,
                                         st.error_code() == grpc::StatusCode::NOT_FOUND
@@ -1768,39 +1768,39 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     item["platformStreamId"] = rep.platform().platform_stream_id();
                     item["agentId"] = rep.platform().agent_id();
                     item["status"] = rep.platform().status();
-                    item["fromStreamId"] = rep.platform().from_stream_id();
+                    item["fromMediaStreamId"] = rep.platform().from_media_stream_id();
                 }
                 return jsonResponse(req, http::status::ok, item, ver);
             }
             if (parts.size() == 5 && method == http::verb::delete_) {
                 grpc::ClientContext ctx;
-                framedag::conference_agent::TypeRequest greq;
+                framedag::media_hub::TypeRequest greq;
                 greq.set_type(subType);
                 greq.set_id(parts[4]);
-                framedag::conference_agent::JoinReply rep;
-                auto st = stub->DeleteSubscription(&ctx, greq, &rep);
+                framedag::SimpleReply rep;
+                auto st = stub->DeleteMediaSubscription(&ctx, greq, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
                                         json{{"error", st.error_message()}}, ver);
                 }
-                return textResponse(req, http::status::ok, "Subscription deleted", ver);
+                return textResponse(req, http::status::ok, "MediaSubscription deleted", ver);
             }
         }
 
-        // /v1/rooms/:room/streaming-ins
+        // /v1/sessions/:session/streaming-ins
         if (parts.size() == 4 && parts[3] == "streaming-ins" && method == http::verb::post) {
-            const std::string ep = resolveConferenceEndpoint(roomId, true);
+            const std::string ep = resolveMediaHubEndpoint(sessionId, true);
             if (ep.empty()) {
                 return jsonResponse(req, http::status::service_unavailable,
-                                    json{{"error", "Conference agent unavailable"}}, ver);
+                                    json{{"error", "MediaHub agent unavailable"}}, ver);
             }
             auto body = json::parse(req.body(), nullptr, false);
             if (body.is_discarded() || !body.is_object() || !body.contains("url")) {
                 return jsonResponse(req, http::status::bad_request, json{{"error", "url required"}}, ver);
             }
             grpc::ClientContext ctx;
-            framedag::conference_agent::StreamingInRequest greq;
-            greq.set_roomid(roomId);
+            framedag::media_hub::MediaStreamingInRequest greq;
+            greq.set_sessionid(sessionId);
             greq.mutable_pubinfo()->set_type("streaming");
             greq.mutable_pubinfo()->mutable_connection()->set_url(body["url"].get<std::string>());
             if (body.contains("transportProtocol") && body["transportProtocol"].is_string()) {
@@ -1809,26 +1809,26 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             }
             greq.mutable_pubinfo()->mutable_media()->mutable_audio()->set_codec("opus_48000_2");
             greq.mutable_pubinfo()->mutable_media()->mutable_video()->set_codec("h264");
-            framedag::conference_agent::Stream rep;
-            auto st = conferenceStub(ep)->AddStreamingIn(&ctx, greq, &rep);
+            framedag::media_hub::MediaStream rep;
+            auto st = mediaHubStub(ep)->AddMediaStreamingIn(&ctx, greq, &rep);
             if (!st.ok()) {
                 return jsonResponse(req, http::status::internal_server_error,
                                     json{{"error", st.error_message()}}, ver);
             }
-            return jsonResponse(req, http::status::ok, streamToJson(rep), ver);
+            return jsonResponse(req, http::status::ok, mediaStreamToJson(rep), ver);
         }
 
-        // /v1/rooms/:room/sipcalls[/:id]
+        // /v1/sessions/:session/sipcalls[/:id]
         if (parts.size() >= 4 && parts[3] == "sipcalls") {
-            const std::string ep = resolveConferenceEndpoint(roomId, true);
+            const std::string ep = resolveMediaHubEndpoint(sessionId, true);
             if (ep.empty()) {
                 return jsonResponse(req, http::status::service_unavailable,
-                                    json{{"error", "Conference agent unavailable"}}, ver);
+                                    json{{"error", "MediaHub agent unavailable"}}, ver);
             }
-            auto stub = conferenceStub(ep);
+            auto stub = mediaHubStub(ep);
             if (parts.size() == 4 && method == http::verb::get) {
                 grpc::ClientContext ctx;
-                framedag::conference_agent::SipCallsReply rep;
+                framedag::media_hub::SipCallsReply rep;
                 auto st = stub->GetSipCalls(&ctx, framedag::Empty{}, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
@@ -1846,11 +1846,11 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     return jsonResponse(req, http::status::bad_request, json{{"error", "peer required"}}, ver);
                 }
                 grpc::ClientContext ctx;
-                framedag::conference_agent::MakeSipCallRequest greq;
+                framedag::media_hub::MakeSipCallRequest greq;
                 greq.set_peer(body["peer"].get<std::string>());
                 greq.mutable_mediain()->set_audio(true);
                 greq.mutable_mediain()->set_video(true);
-                framedag::conference_agent::SipCall rep;
+                framedag::media_hub::SipCall rep;
                 auto st = stub->makeSipCall(&ctx, greq, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
@@ -1873,17 +1873,17 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
             }
         }
 
-        // /v1/rooms/:room/cascades[/:id]
+        // /v1/sessions/:session/cascades[/:id]
         if (parts.size() >= 4 && parts[3] == "cascades") {
-            const std::string ep = resolveConferenceEndpoint(roomId, true);
+            const std::string ep = resolveMediaHubEndpoint(sessionId, true);
             if (ep.empty()) {
                 return jsonResponse(req, http::status::service_unavailable,
-                                    json{{"error", "Conference agent unavailable"}}, ver);
+                                    json{{"error", "MediaHub agent unavailable"}}, ver);
             }
-            auto stub = conferenceStub(ep);
+            auto stub = mediaHubStub(ep);
             if (parts.size() == 4 && method == http::verb::get) {
                 grpc::ClientContext ctx;
-                framedag::conference_agent::CascadesReply rep;
+                framedag::media_hub::CascadesReply rep;
                 auto st = stub->GetCascades(&ctx, framedag::Empty{}, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
@@ -1892,9 +1892,9 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 json arr = json::array();
                 for (const auto& c : rep.result()) {
                     arr.push_back({{"id", c.id()},
-                                   {"remoteConferenceAddress", c.remoteconferenceaddress()},
-                                   {"remoteStreamId", c.remotestreamid()},
-                                   {"localStreamId", c.localstreamid()},
+                                   {"remoteMediaHubAddress", c.remotemediahubaddress()},
+                                   {"remoteMediaStreamId", c.remotemediastreamid()},
+                                   {"localMediaStreamId", c.localmediastreamid()},
                                    {"status", c.status()}});
                 }
                 return jsonResponse(req, http::status::ok, arr, ver);
@@ -1905,13 +1905,13 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                     return jsonResponse(req, http::status::bad_request, json{{"error", "Invalid JSON"}}, ver);
                 }
                 grpc::ClientContext ctx;
-                framedag::conference_agent::CascadeRequest greq;
-                greq.set_remoteconferenceaddress(body.value("remoteConferenceAddress", ""));
-                greq.set_remoteroomid(body.value("remoteRoomId", roomId));
-                greq.set_remotestreamid(body.value("remoteStreamId", ""));
+                framedag::media_hub::CascadeRequest greq;
+                greq.set_remotemediahubaddress(body.value("remoteMediaHubAddress", ""));
+                greq.set_remotesessionid(body.value("remoteSessionId", sessionId));
+                greq.set_remotemediastreamid(body.value("remoteMediaStreamId", ""));
                 greq.set_usetls(body.value("useTls", false));
                 greq.set_tlscafile(body.value("tlsCaFile", ""));
-                framedag::conference_agent::CascadeInfo rep;
+                framedag::media_hub::CascadeInfo rep;
                 auto st = stub->StartCascade(&ctx, greq, &rep);
                 if (!st.ok()) {
                     return jsonResponse(req, http::status::internal_server_error,
@@ -1919,9 +1919,9 @@ ManagementApiServer::HttpResponse ManagementApiServer::handleRequest(const HttpR
                 }
                 return jsonResponse(req, http::status::ok,
                                     json{{"id", rep.id()},
-                                         {"remoteConferenceAddress", rep.remoteconferenceaddress()},
-                                         {"remoteStreamId", rep.remotestreamid()},
-                                         {"localStreamId", rep.localstreamid()},
+                                         {"remoteMediaHubAddress", rep.remotemediahubaddress()},
+                                         {"remoteMediaStreamId", rep.remotemediastreamid()},
+                                         {"localMediaStreamId", rep.localmediastreamid()},
                                          {"status", rep.status()}}, ver);
             }
             if (parts.size() == 5 && method == http::verb::delete_) {

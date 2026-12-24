@@ -248,7 +248,7 @@ TEST(AudioMixerEngineTest, MixMinusAndMuteAndVad)
     std::atomic<int> vadCount{0};
 
     ASSERT_TRUE(mixer.init(
-        "test-room",
+        "test-session",
         "mix-1",
         [&](const std::string& streamId, const std::string& owner, const std::string& /*codec*/) {
             std::scoped_lock lock(vadMutex);
@@ -264,15 +264,15 @@ TEST(AudioMixerEngineTest, MixMinusAndMuteAndVad)
     ASSERT_NE(inA, nullptr);
     ASSERT_NE(inB, nullptr);
 
-    const std::string outRoom = mixer.addOutput("", "pcm_48000_2");
+    const std::string outMediaSession = mixer.addOutput("", "pcm_48000_2");
     const std::string outAlice = mixer.addOutput("alice", "pcm_48000_2");
     const std::string outBob = mixer.addOutput("bob", "pcm_48000_2");
-    ASSERT_FALSE(outRoom.empty());
+    ASSERT_FALSE(outMediaSession.empty());
     ASSERT_FALSE(outAlice.empty());
     ASSERT_FALSE(outBob.empty());
 
-    PcmCaptureSink sinkRoom, sinkAlice, sinkBob;
-    mixer.getOutputSource(outRoom)->addAudioDestination(&sinkRoom);
+    PcmCaptureSink sinkMediaSession, sinkAlice, sinkBob;
+    mixer.getOutputSource(outMediaSession)->addAudioDestination(&sinkMediaSession);
     mixer.getOutputSource(outAlice)->addAudioDestination(&sinkAlice);
     mixer.getOutputSource(outBob)->addAudioDestination(&sinkBob);
 
@@ -288,20 +288,20 @@ TEST(AudioMixerEngineTest, MixMinusAndMuteAndVad)
         return f;
     };
 
-    // 1. Both active: room output has combined signal; alice gets only bob; bob gets only alice.
+    // 1. Both active: session output has combined signal; alice gets only bob; bob gets only alice.
     inA->onFrame(makePcmFrame(pcmA, 0));
     inB->onFrame(makePcmFrame(pcmB, 0));
     mixer.mixOnce();
 
-    ASSERT_EQ(sinkRoom.count(), 1u);
+    ASSERT_EQ(sinkMediaSession.count(), 1u);
     ASSERT_EQ(sinkAlice.count(), 1u);
     ASSERT_EQ(sinkBob.count(), 1u);
-    EXPECT_GT(calcRms(sinkRoom.lastFrame()), 5000.0);
+    EXPECT_GT(calcRms(sinkMediaSession.lastFrame()), 5000.0);
     EXPECT_GT(calcRms(sinkAlice.lastFrame()), 8000.0); // Bob's louder tone
     EXPECT_GT(calcRms(sinkBob.lastFrame()), 3000.0);   // Alice's quieter tone
 
     // 2. Mute Bob, feed Alice only: Alice's mix-minus output MUST be silence!
-    sinkRoom.clear();
+    sinkMediaSession.clear();
     sinkAlice.clear();
     sinkBob.clear();
     ASSERT_TRUE(mixer.setInputActive("inB", false));
@@ -313,7 +313,7 @@ TEST(AudioMixerEngineTest, MixMinusAndMuteAndVad)
     ASSERT_EQ(sinkBob.count(), 1u);
     EXPECT_LT(calcRms(sinkAlice.lastFrame()), 10.0) << "Mix-minus failed: Alice heard herself!";
     EXPECT_GT(calcRms(sinkBob.lastFrame()), 3000.0);
-    EXPECT_GT(calcRms(sinkRoom.lastFrame()), 3000.0);
+    EXPECT_GT(calcRms(sinkMediaSession.lastFrame()), 3000.0);
 
     // 3. Enable VAD (60ms = 3 ticks), unmute Bob (louder than Alice) -> expect VAD = inB / bob.
     ASSERT_TRUE(mixer.setInputActive("inB", true));

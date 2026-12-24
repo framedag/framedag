@@ -35,7 +35,7 @@ void printUsage(const char* prog)
               << "  --port <port>            HTTP listen port (default: 3000)\n"
               << "  --db <path>              SQLite database path (default: framedag_management.db)\n"
               << "  --cluster <addr>         ClusterManager gRPC address (ip:port)\n"
-              << "  --conference <addr>      Direct ConferenceAgent gRPC address (ip:port)\n"
+              << "  --media-hub <addr>      Direct MediaHub gRPC address (ip:port)\n"
               << "  --portal <host>          Default Portal host:port (default: 127.0.0.1:8080)\n"
               << "  --signing-key <path>     Ed25519 private key PEM path (auto-generated if missing)\n"
               << "  --internal-token <tok>   Shared bearer token for /internal/* (or env FRAMEDAG_INTERNAL_TOKEN)\n"
@@ -78,8 +78,8 @@ int main(int argc, char** argv)
             cfg.dbPath = argv[++i];
         } else if (arg == "--cluster" && i + 1 < argc) {
             cfg.clusterManagerAddress = argv[++i];
-        } else if (arg == "--conference" && i + 1 < argc) {
-            cfg.conferenceAddress = argv[++i];
+        } else if (arg == "--media-hub" && i + 1 < argc) {
+            cfg.mediaHubAddress = argv[++i];
         } else if (arg == "--portal" && i + 1 < argc) {
             cfg.portalHost = argv[++i];
         } else if (arg == "--signing-key" && i + 1 < argc) {

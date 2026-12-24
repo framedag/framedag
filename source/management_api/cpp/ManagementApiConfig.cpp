@@ -79,8 +79,8 @@ ManagementApiConfig ManagementApiConfig::loadFromToml(std::string_view path)
         if (auto ttl = (*auth)["refresh_token_ttl_sec"].value<int64_t>(); ttl && *ttl > 0) {
             cfg.refreshTokenTtlSec = static_cast<int>(*ttl);
         }
-        if (auto ttl = (*auth)["room_token_ttl_sec"].value<int64_t>(); ttl && *ttl > 0) {
-            cfg.roomTokenTtlSec = static_cast<int>(*ttl);
+        if (auto ttl = (*auth)["session_token_ttl_sec"].value<int64_t>(); ttl && *ttl > 0) {
+            cfg.sessionTokenTtlSec = static_cast<int>(*ttl);
         }
     }
 
@@ -136,9 +136,9 @@ ManagementApiConfig ManagementApiConfig::loadFromToml(std::string_view path)
             cfg.clusterManagerAddress = *addr;
         }
     }
-    if (auto conf = tbl["conference"].as_table()) {
+    if (auto conf = tbl["media_hub"].as_table()) {
         if (auto addr = (*conf)["address"].value<std::string>()) {
-            cfg.conferenceAddress = *addr;
+            cfg.mediaHubAddress = *addr;
         }
     }
     if (auto portal = tbl["portal"].as_table()) {

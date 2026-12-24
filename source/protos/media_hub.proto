@@ -4,39 +4,39 @@ syntax = "proto3";
 
 import "access_agent.proto";
 
-package framedag.conference_agent;
+package framedag.media_hub;
 
-// The conference service definition.
-service ConferenceAgent {
-  // Join the conference
-  rpc Join(JoinRequest) returns (JoinReply) {}
-  // Leave the conference
-  rpc Leave(IdRequest) returns (SimpleReply) {}
+// The MediaHub service definition.
+service MediaHub {
+  // Attach an endpoint to the media session
+  rpc AttachEndpoint(AttachEndpointRequest) returns (AttachEndpointReply) {}
+  // Detach an endpoint from the media session
+  rpc DetachEndpoint(IdRequest) returns (SimpleReply) {}
   // Send text
   rpc Text(TextRequest) returns (SimpleReply) {}
   // Publish/Subscribe
-  rpc Publish(RoomPublish) returns (SimpleReply) {}
+  rpc Publish(MediaSessionPublish) returns (SimpleReply) {}
   rpc Unpublish(EndRequest) returns (SimpleReply) {}
-  rpc Subscribe(RoomSubscribe) returns (SimpleReply) {}
+  rpc Subscribe(MediaSessionSubscribe) returns (SimpleReply) {}
   rpc Unsubscribe(EndRequest) returns (SimpleReply) {}
-  rpc StreamControl(ControlRequest) returns (SimpleReply) {}
-  rpc SubscriptionControl(ControlRequest) returns (SimpleReply) {}
-  rpc Destroy(Empty) returns (SimpleReply) {}
+  rpc MediaStreamControl(ControlRequest) returns (SimpleReply) {}
+  rpc MediaSubscriptionControl(ControlRequest) returns (SimpleReply) {}
+  rpc DestroyMediaSession(Empty) returns (SimpleReply) {}
 
   // RPC from OAM component.
-  rpc GetParticipants(Empty) returns (ParticipantsReply) {}
-  rpc ControlParticipant(UpdateParticipantRequest) returns (Participant) {}
-  rpc DropParticipant(IdRequest) returns (Participant) {}
-  rpc GetStreams(Empty) returns (StreamsReply) {}
-  rpc GetStreamInfo(IdRequest) returns (Stream) {}
-  rpc ControlStream(ManageControlRequest) returns (Stream) {}
-  rpc DeleteStream(IdRequest) returns (SimpleReply) {}
-  rpc AddStreamingIn(StreamingInRequest) returns (Stream) {}
-  rpc GetSubscriptions(TypeRequest) returns (SubscriptionsReply) {}
-  rpc GetSubscriptionInfo(IdRequest) returns (Subscription) {}
-  rpc AddServerSideSubscription(ServerSubRequest) returns (Subscription) {}
-  rpc ControlSubscription(ManageControlRequest) returns (Subscription) {}
-  rpc DeleteSubscription(TypeRequest) returns (JoinReply) {}
+  rpc GetEndpoints(Empty) returns (EndpointsReply) {}
+  rpc ControlEndpoint(UpdateEndpointRequest) returns (Endpoint) {}
+  rpc DropEndpoint(IdRequest) returns (Endpoint) {}
+  rpc GetMediaStreams(Empty) returns (MediaStreamsReply) {}
+  rpc GetMediaStreamInfo(IdRequest) returns (MediaStream) {}
+  rpc ControlMediaStream(ManageControlRequest) returns (MediaStream) {}
+  rpc DeleteMediaStream(IdRequest) returns (SimpleReply) {}
+  rpc AddMediaStreamingIn(MediaStreamingInRequest) returns (MediaStream) {}
+  rpc GetMediaSubscriptions(TypeRequest) returns (MediaSubscriptionsReply) {}
+  rpc GetMediaSubscriptionInfo(IdRequest) returns (MediaSubscription) {}
+  rpc AddServerSideMediaSubscription(ServerMediaSubscriptionRequest) returns (MediaSubscription) {}
+  rpc ControlMediaSubscription(ManageControlRequest) returns (MediaSubscription) {}
+  rpc DeleteMediaSubscription(TypeRequest) returns (SimpleReply) {}
 
   // SIP calls
   rpc GetSipCalls(Empty) returns (SipCallsReply) {}
@@ -58,7 +58,7 @@ service ConferenceAgent {
   rpc PostWebTransportTokenResult(TokenInfo) returns (SimpleReply) {}
 
   // Cross-cluster cascading
-  rpc GetStreamInternalAddress(IdRequest) returns (AddressReply) {}
+  rpc GetMediaStreamInternalAddress(IdRequest) returns (AddressReply) {}
   rpc StartCascade(CascadeRequest) returns (CascadeInfo) {}
   rpc StopCascade(IdRequest) returns (SimpleReply) {}
   rpc GetCascades(Empty) returns (CascadesReply) {}
@@ -77,14 +77,14 @@ message Permission {
   MediaOption subscribe = 2;
 }
 
-// Origin of users, streams
+// Origin of an endpoint
 message Origin {
   string region = 1;
   string isp = 2;
 }
 
-// Participant Info
-message Participant {
+// Endpoint Info
+message Endpoint {
   string id = 1;
   string user = 2;
   string role = 3;
@@ -93,13 +93,13 @@ message Participant {
   optional Permission permission = 6;
 }
 
-// Request to join the room
-message JoinRequest {
-  string roomId = 1;
-  Participant participant = 2;
+// Request to join the session
+message AttachEndpointRequest {
+  string sessionId = 1;
+  Endpoint endpoint = 2;
 }
 
-// Track of stream
+// Track of a media stream
 message Track {
   optional string id = 1;
   string type = 2;
@@ -124,16 +124,16 @@ message Track {
   optional string from = 11;
 }
 
-// Stream Info
-message Stream {
+// MediaStream Info
+message MediaStream {
   string id = 1;
   string type = 2;
-  message StreamMedia {
+  message MediaContent {
     repeated Track tracks = 1;
   }
-  StreamMedia media = 3;
+  MediaContent media = 3;
   bool data = 4;
-  message StreamInfo {
+  message MediaStreamInfo {
     // Forward
     optional string owner = 1;
     optional string type = 2;
@@ -146,18 +146,18 @@ message Stream {
     // Active audio
     optional string volume = 8;
   }
-  StreamInfo info = 5;
+  MediaStreamInfo info = 5;
 }
 
-message JoinReply {
+message AttachEndpointReply {
   Permission permission = 1;
-  message RoomInfo {
+  message MediaSessionInfo {
     string id = 1;
     repeated string views = 2;
-    repeated Participant participants = 3;
-    repeated Stream streams = 4;
+    repeated Endpoint endpoints = 3;
+    repeated MediaStream mediaStreams = 4;
   }
-  RoomInfo room = 2;
+  MediaSessionInfo session = 2;
 }
 
 // Text request
@@ -179,10 +179,10 @@ message Transport {
   string id = 2;
 }
 
-// Publish request for conference
-message RoomPublish {
-  string participantId = 1;
-  string streamId = 2;
+// Publish request for MediaHub
+message MediaSessionPublish {
+  string endpointId = 1;
+  string mediaStreamId = 2;
   message PublishInfo {
     string type = 1;
     // Media option for publish
@@ -219,10 +219,10 @@ message MediaSubOption {
   repeated Track tracks = 3; 
 }
 
-// Subscribe request for conference
-message RoomSubscribe {
-  string participantId = 1;
-  string subscriptionId = 2;
+// Subscribe request for MediaHub
+message MediaSessionSubscribe {
+  string endpointId = 1;
+  string mediaSubscriptionId = 2;
   message SubscribeInfo {
     string type = 1;
     optional MediaSubOption media = 2;
@@ -241,14 +241,14 @@ message RoomSubscribe {
 
 // Message for unpublish/unsubscribe request
 message EndRequest {
-  string participantId = 1;
-  string sessionId = 2;
+  string endpointId = 1;
+  string targetId = 2;
 }
 
-// Message for stream/subscription control
+// Message for media stream / media subscription control
 message ControlRequest {
-  string participantId = 1;
-  string sessionId = 2;
+  string endpointId = 1;
+  string targetId = 2;
   string command = 3;
 }
 
@@ -278,35 +278,35 @@ message SignalingNotification {
   string name = 2;
   string data = 3; // JSON data
   optional string from = 4;
-  optional string room = 5;
+  optional string session = 5;
 }
 
-// For GetParticipants
-message ParticipantsReply {
-  repeated Participant result = 1;
+// For GetEndpoints
+message EndpointsReply {
+  repeated Endpoint result = 1;
 }
 
-// For ControlParticipant
-message UpdateParticipantRequest {
-  string participantId = 1;
+// For ControlEndpoint
+message UpdateEndpointRequest {
+  string endpointId = 1;
   string jsonPatch = 2;
 }
 
-// For GetStreams
-message StreamsReply {
-  repeated Stream result = 1;
+// For GetMediaStreams
+message MediaStreamsReply {
+  repeated MediaStream result = 1;
 }
 
-// Message for OAM stream/subscription control
+// Message for OAM media stream / media subscription control
 message ManageControlRequest {
   string id = 1;
   repeated string commands = 2;
 }
 
-// Message for AddStreamingInRequest
-message StreamingInRequest {
-  string roomId = 1;
-  message StreamingInfo {
+// Message for AddMediaStreamingInRequest
+message MediaStreamingInRequest {
+  string sessionId = 1;
+  message MediaStreamingInfo {
     string type = 1;
     // Media option for publish
     message MediaPubOption {
@@ -322,7 +322,7 @@ message StreamingInRequest {
     }
     StreamingConnection connection = 3;
   }
-  StreamingInfo pubInfo = 2;
+  MediaStreamingInfo pubInfo = 2;
 }
 
 message TypeRequest {
@@ -330,8 +330,8 @@ message TypeRequest {
   optional string id = 2;
 }
 
-// Subscription info
-message Subscription {
+// MediaSubscription info
+message MediaSubscription {
   string id = 1;
   message SubMedia {
     message SubAudio {
@@ -348,27 +348,27 @@ message Subscription {
     SubAudio audio = 1;
     SubVideo video = 2;
   }
-  message PlatformSubInfo {
+  message PlatformMediaSubscriptionInfo {
     string platform_stream_id = 1;
     string agent_id = 2;
     string status = 3;
-    string from_stream_id = 4;
+    string from_media_stream_id = 4;
   }
   SubMedia media = 2;
   optional string url = 3;
   optional string storage = 4;
   optional string analytics = 5;
-  optional PlatformSubInfo platform = 6;
+  optional PlatformMediaSubscriptionInfo platform = 6;
 }
 
-// Subscription list
-message SubscriptionsReply {
-  repeated Subscription result = 1;
+// MediaSubscription list
+message MediaSubscriptionsReply {
+  repeated MediaSubscription result = 1;
 }
 
-// Message for AddServerSideSubscription
-message ServerSubRequest {
-  string roomId = 1;
+// Message for AddServerSideMediaSubscription
+message ServerMediaSubscriptionRequest {
+  string sessionId = 1;
   message SubscribeInfo {
     string type = 1;
     // Media option for subscribe
@@ -415,7 +415,7 @@ message SipCall {
   string peer = 2;
   string type = 3;
   optional string input = 4;
-  optional Subscription output = 5;
+  optional MediaSubscription output = 5;
 }
 
 // SipCall list
@@ -445,9 +445,9 @@ message TokenInfo {
 // Cross-cluster cascading
 message CascadeRequest {
   string id = 1;
-  string remoteConferenceAddress = 2;
-  string remoteRoomId = 3;
-  string remoteStreamId = 4;
+  string remoteMediaHubAddress = 2;
+  string remoteSessionId = 3;
+  string remoteMediaStreamId = 4;
   bool bidirectional = 5;
   bool useTls = 6;
   string tlsCaFile = 7;
@@ -455,9 +455,9 @@ message CascadeRequest {
 
 message CascadeInfo {
   string id = 1;
-  string remoteConferenceAddress = 2;
-  string remoteStreamId = 3;
-  string localStreamId = 4;
+  string remoteMediaHubAddress = 2;
+  string remoteMediaStreamId = 3;
+  string localMediaStreamId = 4;
   string status = 5;
 }
 

@@ -14,7 +14,7 @@
 
 #include "ClusterManagerService.h"
 #include "ClusterWorkerClient.h"
-#include "ConferenceAgentService.h"
+#include "MediaHubService.h"
 #include <Crypto.h>
 #include "ManagementApiServer.h"
 #include "PortalServer.h"
@@ -133,9 +133,9 @@ TEST(P1ReliabilityTest, PortalReloginAndPrometheusMetrics)
     ASSERT_NE(cmServer, nullptr);
     const std::string cmAddr = "127.0.0.1:" + std::to_string(cmPort);
 
-    framedag_conference::ConferenceAgentConfig confCfg;
+    framedag_media_hub::MediaHubConfig confCfg;
     confCfg.clusterManagerAddress = cmAddr;
-    framedag_conference::ConferenceAgentService confSvc(confCfg);
+    framedag_media_hub::MediaHubService confSvc(confCfg);
     int confPort = 0;
     grpc::ServerBuilder cB;
     cB.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &confPort);
@@ -149,7 +149,7 @@ TEST(P1ReliabilityTest, PortalReloginAndPrometheusMetrics)
         grpc::ClientContext ctx;
         framedag::cluster_manager::JoinInfo req;
         req.set_id("conf-p1-1");
-        req.set_purpose("conference");
+        req.set_purpose("media_hub");
         req.mutable_info()->set_ip("127.0.0.1");
         req.mutable_info()->set_grpcport(confPort);
         req.mutable_info()->set_maxload(1.0);
@@ -185,14 +185,14 @@ TEST(P1ReliabilityTest, PortalReloginAndPrometheusMetrics)
     const uint16_t portalPort = portalServer.listeningPort();
 
     const std::string auth = "Bearer " + apiKey.fullKey;
-    auto roomRes = doHttp(apiPort, "POST", "/v1/rooms", R"({"name":"relogin-room"})", auth);
-    ASSERT_EQ(roomRes.status, 200);
-    const std::string roomId = json::parse(roomRes.body).value("_id", "");
-    ASSERT_FALSE(roomId.empty());
+    auto sessionRes = doHttp(apiPort, "POST", "/v1/sessions", R"({"name":"relogin-session"})", auth);
+    ASSERT_EQ(sessionRes.status, 200);
+    const std::string sessionId = json::parse(sessionRes.body).value("_id", "");
+    ASSERT_FALSE(sessionId.empty());
 
-    auto tokAlice = doHttp(apiPort, "POST", "/v1/rooms/" + roomId + "/tokens",
+    auto tokAlice = doHttp(apiPort, "POST", "/v1/sessions/" + sessionId + "/tokens",
                            R"({"user":"alice","role":"presenter"})", auth).body;
-    auto tokBob = doHttp(apiPort, "POST", "/v1/rooms/" + roomId + "/tokens",
+    auto tokBob = doHttp(apiPort, "POST", "/v1/sessions/" + sessionId + "/tokens",
                          R"({"user":"bob","role":"presenter"})", auth).body;
 
     std::string alicePid;
@@ -214,13 +214,13 @@ TEST(P1ReliabilityTest, PortalReloginAndPrometheusMetrics)
         // Check Prometheus metrics on both servers while both clients are connected.
         auto mgmtMetrics = doHttp(apiPort, "GET", "/metrics");
         EXPECT_EQ(mgmtMetrics.status, 200);
-        EXPECT_NE(mgmtMetrics.body.find("framedag_mgmt_rooms_created_total"), std::string::npos);
+        EXPECT_NE(mgmtMetrics.body.find("framedag_mgmt_sessions_created_total"), std::string::npos);
         EXPECT_NE(mgmtMetrics.body.find("framedag_mgmt_tokens_issued_total"), std::string::npos);
 
         auto portalMetrics = doHttp(portalPort, "GET", "/metrics");
         EXPECT_EQ(portalMetrics.status, 200);
         EXPECT_NE(portalMetrics.body.find("framedag_portal_ws_connections_active"), std::string::npos);
-        EXPECT_NE(portalMetrics.body.find("framedag_portal_logged_in_participants"), std::string::npos);
+        EXPECT_NE(portalMetrics.body.find("framedag_portal_logged_in_endpoints"), std::string::npos);
     }
 
     // Reconnect Alice on a brand new WebSocket using reconnectionTicket.

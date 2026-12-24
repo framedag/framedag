@@ -10,7 +10,7 @@
 
 #include "audio_agent.grpc.pb.h"
 #include "cluster_manager.grpc.pb.h"
-#include "conference_agent.grpc.pb.h"
+#include "media_hub.grpc.pb.h"
 #include "video_agent.grpc.pb.h"
 #include "webrtc_agent.grpc.pb.h"
 
@@ -58,7 +58,7 @@ TEST(ProtosTest, CreateGrpcStubs) {
     auto webrtcStub = framedag::webrtc_agent::WebRTCAgent::NewStub(channel);
     auto audioStub = framedag::audio_agent::AudioAgent::NewStub(channel);
     auto videoStub = framedag::video_agent::VideoAgent::NewStub(channel);
-    auto confStub = framedag::conference_agent::ConferenceAgent::NewStub(channel);
+    auto confStub = framedag::media_hub::MediaHub::NewStub(channel);
 
     EXPECT_NE(clusterStub, nullptr);
     EXPECT_NE(webrtcStub, nullptr);

@@ -14,7 +14,7 @@
 #include <gtest/gtest.h>
 #include <grpcpp/grpcpp.h>
 
-#include <ConferenceAgentService.h>
+#include <MediaHubService.h>
 #include <internal/InternalClient.h>
 
 using namespace std::chrono_literals;
@@ -67,18 +67,18 @@ void runCascadeScenario(bool useTls)
         ASSERT_EQ(std::system(cmd.c_str()), 0);
     }
 
-    framedag_conference::ConferenceAgentConfig cfgA;
+    framedag_media_hub::MediaHubConfig cfgA;
     cfgA.workerId = "conf-A";
     cfgA.defaultMixViews.clear();
     cfgA.tlsCertFile = certFile;
     cfgA.tlsKeyFile = keyFile;
-    framedag_conference::ConferenceAgentService svcA(cfgA);
+    framedag_media_hub::MediaHubService svcA(cfgA);
 
-    framedag_conference::ConferenceAgentConfig cfgB;
+    framedag_media_hub::MediaHubConfig cfgB;
     cfgB.workerId = "conf-B";
     cfgB.defaultMixViews.clear();
     cfgB.tlsCaFile = certFile;
-    framedag_conference::ConferenceAgentService svcB(cfgB);
+    framedag_media_hub::MediaHubService svcB(cfgB);
 
     std::unique_ptr<grpc::Server> srvA, srvB;
     const std::string addrA = startGrpcServer(&svcA, srvA);
@@ -88,20 +88,20 @@ void runCascadeScenario(bool useTls)
     const uint16_t portA = svcA.cascadeBridge()->listeningPort();
     ASSERT_GT(portA, 0u);
     ASSERT_TRUE(svcA.cascadeBridge()->exposeLocalSource("stream_from_A", &srcA));
-    svcA.registerExternalStreamForCascade("stream_from_A", "127.0.0.1", portA, true, true);
+    svcA.registerExternalMediaStreamForCascade("stream_from_A", "127.0.0.1", portA, true, true);
 
-    auto stubB = framedag::conference_agent::ConferenceAgent::NewStub(
+    auto stubB = framedag::media_hub::MediaHub::NewStub(
         grpc::CreateChannel(addrB, grpc::InsecureChannelCredentials()));
 
     grpc::ClientContext cctx;
-    framedag::conference_agent::CascadeRequest creq;
+    framedag::media_hub::CascadeRequest creq;
     creq.set_id(useTls ? "cas_tls_1" : "cas_plain_1");
-    creq.set_remoteconferenceaddress(addrA);
-    creq.set_remoteroomid("room-A");
-    creq.set_remotestreamid("stream_from_A");
+    creq.set_remotemediahubaddress(addrA);
+    creq.set_remotesessionid("session-A");
+    creq.set_remotemediastreamid("stream_from_A");
     creq.set_usetls(useTls);
     creq.set_tlscafile(certFile);
-    framedag::conference_agent::CascadeInfo crep;
+    framedag::media_hub::CascadeInfo crep;
     auto st = stubB->StartCascade(&cctx, creq, &crep);
     ASSERT_TRUE(st.ok()) << st.error_message();
     EXPECT_EQ(crep.status(), "active");
@@ -109,14 +109,14 @@ void runCascadeScenario(bool useTls)
     // Get local stream address on Cluster B and pull frames as a subscriber
     grpc::ClientContext actx;
     framedag::IdRequest areq;
-    areq.set_id(crep.localstreamid());
+    areq.set_id(crep.localmediastreamid());
     framedag::AddressReply arep;
-    ASSERT_TRUE(stubB->GetStreamInternalAddress(&actx, areq, &arep).ok());
+    ASSERT_TRUE(stubB->GetMediaStreamInternalAddress(&actx, areq, &arep).ok());
     ASSERT_GT(arep.port(), 0);
 
     DummyClientListener cliListener;
     CountingDest dest;
-    InternalClient subClient(crep.localstreamid(), "tcp", arep.ip(),
+    InternalClient subClient(crep.localmediastreamid(), "tcp", arep.ip(),
                              static_cast<unsigned int>(arep.port()), &cliListener);
     subClient.addVideoDestination(&dest);
     std::this_thread::sleep_for(200ms);

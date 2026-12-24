@@ -38,7 +38,7 @@ add_subdirectory(source/agent/streaming/cpp)
 add_subdirectory(source/agent/analytics/cpp)
 add_subdirectory(source/agent/sip/cpp)
 add_subdirectory(source/cluster_manager/cpp)
-add_subdirectory(source/agent/conference/cpp)
+add_subdirectory(source/agent/media_hub/cpp)
 add_subdirectory(source/management_api/cpp)
 add_subdirectory(source/portal/cpp)
 

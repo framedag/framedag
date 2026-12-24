@@ -37,11 +37,11 @@ import {
 import { useConsole } from '@/context/ConsoleContext'
 import { useI18n } from '@/i18n/I18nContext'
 import { parsePrometheusText } from '@/lib/prometheus'
-import type { ApiKeyRecord, RoomConfig } from '@/lib/types'
+import type { ApiKeyRecord, MediaSessionConfig } from '@/lib/types'
 
 interface OverviewPageProps {
-  onOpenRoom: (roomId: string) => void
-  onNavigateRooms: () => void
+  onOpenMediaSession: (sessionId: string) => void
+  onNavigateMediaSessions: () => void
   onNavigateApiKeys: () => void
   onNavigateMetrics: () => void
 }
@@ -51,7 +51,7 @@ const CLUSTER_MODULES = [
   { name: 'framedag_webrtc_agent', port: '50051', role: 'WebRTC M161 media ingress and transport' },
   { name: 'framedag_audio_agent', port: '50052', role: 'Audio mixing and codec pipeline' },
   { name: 'framedag_video_agent', port: '50053', role: 'Video mixing and transcoding pipeline' },
-  { name: 'framedag_conference_agent', port: '50054', role: 'Room state machine, signaling and cascading' },
+  { name: 'framedag_media_hub', port: '50054', role: 'MediaSession state machine, signaling and cascading' },
   { name: 'framedag_recording_agent', port: '50055', role: 'Server-side MP4/MKV recording' },
   { name: 'framedag_streaming_agent', port: '50056', role: 'RTMP/HLS/RTSP ingest and egress' },
   { name: 'framedag_analytics_agent', port: '50057', role: 'Standalone AI video analytics process' },
@@ -61,8 +61,8 @@ const CLUSTER_MODULES = [
 ]
 
 export function OverviewPage({
-  onOpenRoom,
-  onNavigateRooms,
+  onOpenMediaSession,
+  onNavigateMediaSessions,
   onNavigateApiKeys,
   onNavigateMetrics,
 }: OverviewPageProps) {
@@ -73,7 +73,7 @@ export function OverviewPage({
     useConsole()
 
   const [loading, setLoading] = useState(true)
-  const [rooms, setRooms] = useState<RoomConfig[]>([])
+  const [sessions, setMediaSessions] = useState<MediaSessionConfig[]>([])
   const [apiKeys, setApiKeys] = useState<ApiKeyRecord[]>([])
   const [apiRequests, setApiRequests] = useState<number>(0)
   const [tokensIssued, setTokensIssued] = useState<number>(0)
@@ -82,24 +82,24 @@ export function OverviewPage({
   const [createOpen, setCreateOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
-  const [newParticipantLimit, setNewParticipantLimit] = useState('50')
+  const [newEndpointLimit, setNewEndpointLimit] = useState('50')
   const [newInputLimit, setNewInputLimit] = useState('20')
 
   const fetchOverview = useCallback(async () => {
     setLoading(true)
     setLoadError(null)
     try {
-      const [roomRes, keyRes, metricsRes] = await Promise.allSettled([
-        client.listRooms(1, 50),
+      const [sessionRes, keyRes, metricsRes] = await Promise.allSettled([
+        client.listMediaSessions(1, 50),
         hasScope('keys:manage') ? client.listApiKeys() : Promise.resolve([]),
         client.getMetrics(),
       ])
 
-      if (roomRes.status === 'fulfilled') {
-        setRooms(Array.isArray(roomRes.value) ? roomRes.value : [])
+      if (sessionRes.status === 'fulfilled') {
+        setMediaSessions(Array.isArray(sessionRes.value) ? sessionRes.value : [])
       } else {
-        setRooms([])
-        setLoadError(roomRes.reason instanceof Error ? roomRes.reason.message : t('Failed to load rooms'))
+        setMediaSessions([])
+        setLoadError(sessionRes.reason instanceof Error ? sessionRes.reason.message : t('Failed to load sessions'))
       }
 
       if (keyRes.status === 'fulfilled') {
@@ -128,28 +128,28 @@ export function OverviewPage({
     void fetchOverview()
   }, [fetchOverview, refreshKey])
 
-  const handleQuickCreateRoom = async (e: React.FormEvent) => {
+  const handleQuickCreateMediaSession = async (e: React.FormEvent) => {
     e.preventDefault()
     const name = newName.trim()
     if (!name) {
-      toast.error(t('Please enter a room name'))
+      toast.error(t('Please enter a session name'))
       return
     }
     setCreating(true)
     try {
-      const created = await client.createRoom({
+      const created = await client.createMediaSession({
         name,
         options: {
-          participantLimit: Number(newParticipantLimit) || 50,
+          endpointLimit: Number(newEndpointLimit) || 50,
           inputLimit: Number(newInputLimit) || 20,
         },
       })
-      toast.success(t('Created room "{name}"', { name: created.name }))
+      toast.success(t('Created session "{name}"', { name: created.name }))
       setCreateOpen(false)
       setNewName('')
       await fetchOverview()
     } catch (err) {
-      toast.error(err instanceof Error ? t('Create failed: {error}', { error: err.message }) : t('Failed to create room'))
+      toast.error(err instanceof Error ? t('Create failed: {error}', { error: err.message }) : t('Failed to create session'))
     } finally {
       setCreating(false)
     }
@@ -162,7 +162,7 @@ export function OverviewPage({
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{t('Cluster Overview')}</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {t('Monitor the pure C++20 FrameDAG control plane, active rooms and service credential summary.')}
+            {t('Monitor the pure C++20 FrameDAG control plane, active sessions and service credential summary.')}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -170,9 +170,9 @@ export function OverviewPage({
             <ShieldCheck className="size-4" />
             {t('Connection Settings')}
           </Button>
-          <Button onClick={() => setCreateOpen(true)} id="btn-overview-create-room">
+          <Button onClick={() => setCreateOpen(true)} id="btn-overview-create-session">
             <Plus className="size-4" />
-            {t('Create Room')}
+            {t('Create MediaSession')}
           </Button>
         </div>
       </div>
@@ -209,20 +209,20 @@ export function OverviewPage({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center justify-between">
-              <span>{t('Active Rooms')}</span>
+              <span>{t('Active MediaSessions')}</span>
               <Video className="size-4 text-muted-foreground" />
             </CardDescription>
             <CardTitle className="text-2xl tabular-nums">
-              {loading ? <Skeleton className="h-8 w-16" /> : formatNumber(rooms.length)}
+              {loading ? <Skeleton className="h-8 w-16" /> : formatNumber(sessions.length)}
             </CardTitle>
           </CardHeader>
           <CardContent>
             <button
               type="button"
-              onClick={onNavigateRooms}
+              onClick={onNavigateMediaSessions}
               className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 cursor-pointer"
             >
-              {t('Open Room Management')} <ArrowRight className="size-3" />
+              {t('Open MediaSession Management')} <ArrowRight className="size-3" />
             </button>
           </CardContent>
         </Card>
@@ -293,16 +293,16 @@ export function OverviewPage({
         </Card>
       </div>
 
-      {/* Main Split: Rooms Quick Table + Architecture */}
+      {/* Main Split: MediaSessions Quick Table + Architecture */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
             <div>
-              <CardTitle>{t('Quick Room Access')}</CardTitle>
-              <CardDescription className="mt-1">{t('Open any room to manage participants, media streams, recording and tokens')}</CardDescription>
+              <CardTitle>{t('Quick MediaSession Access')}</CardTitle>
+              <CardDescription className="mt-1">{t('Open any session to manage endpoints, media streams, recording and tokens')}</CardDescription>
             </div>
-            <Button variant="ghost" size="sm" onClick={onNavigateRooms}>
-              {t('All Rooms')} <ArrowRight className="size-3.5" />
+            <Button variant="ghost" size="sm" onClick={onNavigateMediaSessions}>
+              {t('All MediaSessions')} <ArrowRight className="size-3.5" />
             </Button>
           </CardHeader>
           <CardContent className="p-0">
@@ -312,49 +312,49 @@ export function OverviewPage({
                 <Skeleton className="h-10 w-full" />
                 <Skeleton className="h-10 w-full" />
               </div>
-            ) : rooms.length === 0 ? (
+            ) : sessions.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-center px-6">
                 <Video className="size-8 text-muted-foreground/50 mb-2" />
-                <p className="text-sm font-medium">{t('No rooms yet')}</p>
+                <p className="text-sm font-medium">{t('No sessions yet')}</p>
                 <p className="text-xs text-muted-foreground mt-1 mb-4">
-                  {t('Create a meeting room to issue tokens and connect WebRTC / WHIP / WHEP streams.')}
+                  {t('Create a meeting session to issue tokens and connect WebRTC / WHIP / WHEP streams.')}
                 </p>
                 <Button size="sm" onClick={() => setCreateOpen(true)}>
-                  <Plus className="size-3.5" /> {t('Create First Room')}
+                  <Plus className="size-3.5" /> {t('Create First MediaSession')}
                 </Button>
               </div>
             ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>{t('Room Name')}</TableHead>
-                    <TableHead>{t('Room ID')}</TableHead>
+                    <TableHead>{t('MediaSession Name')}</TableHead>
+                    <TableHead>{t('MediaSession ID')}</TableHead>
                     <TableHead className="text-right">{t('Limits')}</TableHead>
                     <TableHead className="text-right">{t('Views')}</TableHead>
                     <TableHead className="text-right">{t('Actions')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {rooms.slice(0, 6).map((room) => (
-                    <TableRow key={room._id}>
-                      <TableCell className="font-medium">{room.name}</TableCell>
+                  {sessions.slice(0, 6).map((session) => (
+                    <TableRow key={session._id}>
+                      <TableCell className="font-medium">{session.name}</TableCell>
                       <TableCell>
                         <div className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
-                          <span className="max-w-[140px] truncate">{room._id}</span>
-                          <CopyButton value={room._id} label={t('Copy room ID')} />
+                          <span className="max-w-[140px] truncate">{session._id}</span>
+                          <CopyButton value={session._id} label={t('Copy session ID')} />
                         </div>
                       </TableCell>
                       <TableCell className="text-right tabular-nums text-xs text-muted-foreground">
-                        {room.participantLimit} / {room.inputLimit}
+                        {session.endpointLimit} / {session.inputLimit}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
-                        <Badge variant="secondary">{room.views?.length ?? 0}</Badge>
+                        <Badge variant="secondary">{session.views?.length ?? 0}</Badge>
                       </TableCell>
                       <TableCell className="text-right">
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => onOpenRoom(room._id)}
+                          onClick={() => onOpenMediaSession(session._id)}
                         >
                           {t('Workbench')}
                         </Button>
@@ -396,21 +396,21 @@ export function OverviewPage({
         </Card>
       </div>
 
-      {/* Quick Create Room Dialog */}
+      {/* Quick Create MediaSession Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-[440px]">
-          <form onSubmit={handleQuickCreateRoom}>
+          <form onSubmit={handleQuickCreateMediaSession}>
             <DialogHeader>
-              <DialogTitle>{t('Create Meeting Room')}</DialogTitle>
+              <DialogTitle>{t('Create Meeting MediaSession')}</DialogTitle>
               <DialogDescription>
-                {t('Calls POST /v1/rooms to create a room with default presenter and viewer role permissions.')}
+                {t('Calls POST /v1/sessions to create a session with default presenter and viewer role permissions.')}
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-1.5">
-                <Label htmlFor="quick-room-name">{t('Room Name')}</Label>
+                <Label htmlFor="quick-session-name">{t('MediaSession Name')}</Label>
                 <Input
-                  id="quick-room-name"
+                  id="quick-session-name"
                   placeholder={t('e.g. weekly-standup')}
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
@@ -419,13 +419,13 @@ export function OverviewPage({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="quick-part-limit">{t('Participant Limit')}</Label>
+                  <Label htmlFor="quick-part-limit">{t('Endpoint Limit')}</Label>
                   <Input
                     id="quick-part-limit"
                     type="number"
                     min={1}
-                    value={newParticipantLimit}
-                    onChange={(e) => setNewParticipantLimit(e.target.value)}
+                    value={newEndpointLimit}
+                    onChange={(e) => setNewEndpointLimit(e.target.value)}
                   />
                 </div>
                 <div className="grid gap-1.5">
@@ -444,7 +444,7 @@ export function OverviewPage({
               <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
                 {t('Cancel')}
               </Button>
-              <Button type="submit" disabled={creating} id="btn-submit-quick-room">
+              <Button type="submit" disabled={creating} id="btn-submit-quick-session">
                 {creating ? t('Creating...') : t('Create')}
               </Button>
             </DialogFooter>

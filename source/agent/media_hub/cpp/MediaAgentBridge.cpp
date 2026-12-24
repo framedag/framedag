@@ -4,11 +4,11 @@
 
 #include "MediaAgentBridge.h"
 
-namespace framedag_conference {
+namespace framedag_media_hub {
 
 DEFINE_LOGGER(MediaAgentBridge, "framedag.MediaAgentBridge");
 
-MediaAgentBridge::MediaAgentBridge(ConferenceAgentConfig config)
+MediaAgentBridge::MediaAgentBridge(MediaHubConfig config)
     : m_config(std::move(config))
 {
 }
@@ -115,7 +115,7 @@ bool MediaAgentBridge::scheduleAgent(const std::string& purpose,
     return true;
 }
 
-bool MediaAgentBridge::registerConferenceWorker(const std::string& roomId, std::string& errorOut)
+bool MediaAgentBridge::registerMediaHubWorker(const std::string& sessionId, std::string& errorOut)
 {
     auto* stub = clusterStub();
     if (!stub) {
@@ -124,7 +124,7 @@ bool MediaAgentBridge::registerConferenceWorker(const std::string& roomId, std::
     grpc::ClientContext ctx;
     framedag::cluster_manager::JoinInfo req;
     req.set_id(m_config.workerId);
-    req.set_purpose("conference");
+    req.set_purpose("media_hub");
     auto* info = req.mutable_info();
     info->set_ip(m_config.grpcIp);
     info->set_grpcport(static_cast<int32_t>(m_config.grpcPort));
@@ -138,12 +138,12 @@ bool MediaAgentBridge::registerConferenceWorker(const std::string& roomId, std::
         return false;
     }
     m_registeredInCluster = true;
-    if (!roomId.empty()) {
+    if (!sessionId.empty()) {
         grpc::ClientContext pctx;
         framedag::cluster_manager::TaskRequest treq;
         treq.set_id(m_config.workerId);
-        treq.set_purpose("conference");
-        treq.add_tasks(roomId);
+        treq.set_purpose("media_hub");
+        treq.add_tasks(sessionId);
         framedag::SimpleReply srep;
         stub->PickUpTasks(&pctx, treq, &srep);
     }
@@ -163,7 +163,7 @@ void MediaAgentBridge::sendClusterKeepAlive()
     stub->KeepAlive(&ctx, req, &rep);
 }
 
-void MediaAgentBridge::unregisterConferenceWorker()
+void MediaAgentBridge::unregisterMediaHubWorker()
 {
     auto* stub = clusterStub();
     if (!stub || !m_registeredInCluster) {
@@ -438,16 +438,16 @@ bool MediaAgentBridge::resolveAudioAgent(const std::string& task,
 }
 
 bool MediaAgentBridge::initAudioMixer(const std::string& endpoint,
-                                      const std::string& roomId,
+                                      const std::string& sessionId,
                                       const std::string& label,
                                       std::string& err)
 {
     auto stub = audioStub(endpoint);
     grpc::ClientContext ctx;
     framedag::InitRequest req;
-    req.set_id(roomId + "-" + label);
+    req.set_id(sessionId + "-" + label);
     req.set_type("mixing");
-    req.set_domain(roomId);
+    req.set_domain(sessionId);
     framedag::audio_agent::RequestOption opt;
     opt.set_label(label);
     req.mutable_option()->PackFrom(opt);
@@ -469,7 +469,7 @@ bool MediaAgentBridge::deinitAudioMixer(const std::string& endpoint)
 }
 
 bool MediaAgentBridge::audioAddInput(const std::string& endpoint,
-                                     const std::string& streamId,
+                                     const std::string& mediaStreamId,
                                      const std::string& owner,
                                      const std::string& codec,
                                      std::string& err)
@@ -477,7 +477,7 @@ bool MediaAgentBridge::audioAddInput(const std::string& endpoint,
     auto stub = audioStub(endpoint);
     grpc::ClientContext ctx;
     framedag::AddInputRequest req;
-    req.set_id(streamId);
+    req.set_id(mediaStreamId);
     req.set_type("internal");
     req.mutable_media()->mutable_audio()->set_codec(codec.empty() ? "opus_48000_2" : codec);
     framedag::audio_agent::RequestOption opt;
@@ -492,25 +492,25 @@ bool MediaAgentBridge::audioAddInput(const std::string& endpoint,
     return true;
 }
 
-bool MediaAgentBridge::audioRemoveInput(const std::string& endpoint, const std::string& streamId)
+bool MediaAgentBridge::audioRemoveInput(const std::string& endpoint, const std::string& mediaStreamId)
 {
     auto stub = audioStub(endpoint);
     grpc::ClientContext ctx;
     framedag::RemoveInputRequest req;
-    req.set_id(streamId);
+    req.set_id(mediaStreamId);
     framedag::SimpleReply rep;
     return stub->RemoveInput(&ctx, req, &rep).ok();
 }
 
 bool MediaAgentBridge::audioLinkup(const std::string& endpoint,
-                                   const std::string& streamId,
+                                   const std::string& mediaStreamId,
                                    const InternalTrackEndpoint& audioSrc,
                                    std::string& err)
 {
     auto stub = audioStub(endpoint);
     grpc::ClientContext ctx;
     framedag::LinkupRequest req;
-    req.set_id(streamId);
+    req.set_id(mediaStreamId);
     auto* a = req.mutable_from()->mutable_audio();
     a->set_id(audioSrc.id);
     if (!audioSrc.ip.empty()) {
@@ -526,12 +526,12 @@ bool MediaAgentBridge::audioLinkup(const std::string& endpoint,
     return true;
 }
 
-bool MediaAgentBridge::audioCutoff(const std::string& endpoint, const std::string& streamId)
+bool MediaAgentBridge::audioCutoff(const std::string& endpoint, const std::string& mediaStreamId)
 {
     auto stub = audioStub(endpoint);
     grpc::ClientContext ctx;
     framedag::CutoffRequest req;
-    req.set_id(streamId);
+    req.set_id(mediaStreamId);
     framedag::SimpleReply rep;
     return stub->Cutoff(&ctx, req, &rep).ok();
 }
@@ -608,7 +608,7 @@ bool MediaAgentBridge::resolveVideoAgent(const std::string& task,
 }
 
 bool MediaAgentBridge::initVideoMixer(const std::string& endpoint,
-                                      const std::string& roomId,
+                                      const std::string& sessionId,
                                       const std::string& label,
                                       int width,
                                       int height,
@@ -618,9 +618,9 @@ bool MediaAgentBridge::initVideoMixer(const std::string& endpoint,
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
     framedag::InitRequest req;
-    req.set_id(roomId + "-" + label);
+    req.set_id(sessionId + "-" + label);
     req.set_type("mixing");
-    req.set_domain(roomId);
+    req.set_domain(sessionId);
     framedag::video_agent::RequestOption opt;
     opt.set_label(label);
     auto* params = opt.mutable_init()->mutable_parameters();
@@ -647,14 +647,14 @@ bool MediaAgentBridge::deinitVideoMixer(const std::string& endpoint)
 }
 
 bool MediaAgentBridge::videoAddInput(const std::string& endpoint,
-                                     const std::string& streamId,
+                                     const std::string& mediaStreamId,
                                      const std::string& codec,
                                      std::string& err)
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
     framedag::AddInputRequest req;
-    req.set_id(streamId);
+    req.set_id(mediaStreamId);
     req.set_type("internal");
     req.mutable_media()->mutable_video()->set_codec(codec.empty() ? "vp8" : codec);
     framedag::SimpleReply rep;
@@ -666,25 +666,25 @@ bool MediaAgentBridge::videoAddInput(const std::string& endpoint,
     return true;
 }
 
-bool MediaAgentBridge::videoRemoveInput(const std::string& endpoint, const std::string& streamId)
+bool MediaAgentBridge::videoRemoveInput(const std::string& endpoint, const std::string& mediaStreamId)
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
     framedag::RemoveInputRequest req;
-    req.set_id(streamId);
+    req.set_id(mediaStreamId);
     framedag::SimpleReply rep;
     return stub->RemoveInput(&ctx, req, &rep).ok();
 }
 
 bool MediaAgentBridge::videoLinkup(const std::string& endpoint,
-                                   const std::string& streamId,
+                                   const std::string& mediaStreamId,
                                    const InternalTrackEndpoint& videoSrc,
                                    std::string& err)
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
     framedag::LinkupRequest req;
-    req.set_id(streamId);
+    req.set_id(mediaStreamId);
     auto* v = req.mutable_from()->mutable_video();
     v->set_id(videoSrc.id);
     if (!videoSrc.ip.empty()) {
@@ -700,12 +700,12 @@ bool MediaAgentBridge::videoLinkup(const std::string& endpoint,
     return true;
 }
 
-bool MediaAgentBridge::videoCutoff(const std::string& endpoint, const std::string& streamId)
+bool MediaAgentBridge::videoCutoff(const std::string& endpoint, const std::string& mediaStreamId)
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
     framedag::CutoffRequest req;
-    req.set_id(streamId);
+    req.set_id(mediaStreamId);
     framedag::SimpleReply rep;
     return stub->Cutoff(&ctx, req, &rep).ok();
 }
@@ -749,14 +749,14 @@ bool MediaAgentBridge::videoDegenerate(const std::string& endpoint, const std::s
 }
 
 bool MediaAgentBridge::videoSetRegion(const std::string& endpoint,
-                                      const std::string& streamId,
+                                      const std::string& mediaStreamId,
                                       const std::string& regionId,
                                       std::string& err)
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
     framedag::video_agent::RegionRequest req;
-    req.set_streamid(streamId);
+    req.set_streamid(mediaStreamId);
     req.set_regionid(regionId);
     framedag::SimpleReply rep;
     auto st = stub->SetRegion(&ctx, req, &rep);
@@ -768,13 +768,13 @@ bool MediaAgentBridge::videoSetRegion(const std::string& endpoint,
 }
 
 bool MediaAgentBridge::videoSetPrimary(const std::string& endpoint,
-                                       const std::string& streamId,
+                                       const std::string& mediaStreamId,
                                        std::string& err)
 {
     auto stub = videoStub(endpoint);
     grpc::ClientContext ctx;
     framedag::IdRequest req;
-    req.set_id(streamId);
+    req.set_id(mediaStreamId);
     framedag::SimpleReply rep;
     auto st = stub->SetPrimary(&ctx, req, &rep);
     if (!st.ok()) {
@@ -1210,24 +1210,24 @@ bool MediaAgentBridge::sipListCalls(const std::string& endpoint,
 }
 
 bool MediaAgentBridge::getRemoteStreamAddress(const std::string& remoteConfEndpoint,
-                                              const std::string& streamId,
+                                              const std::string& mediaStreamId,
                                               std::string& ipOut,
                                               int32_t& portOut,
-                                              framedag::conference_agent::Stream* infoOut,
+                                              framedag::media_hub::MediaStream* infoOut,
                                               std::string& err)
 {
-    auto stub = framedag::conference_agent::ConferenceAgent::NewStub(getOrCreateChannel(remoteConfEndpoint));
+    auto stub = framedag::media_hub::MediaHub::NewStub(getOrCreateChannel(remoteConfEndpoint));
     if (infoOut) {
         grpc::ClientContext ictx;
         framedag::IdRequest ireq;
-        ireq.set_id(streamId);
-        (void)stub->GetStreamInfo(&ictx, ireq, infoOut);
+        ireq.set_id(mediaStreamId);
+        (void)stub->GetMediaStreamInfo(&ictx, ireq, infoOut);
     }
     grpc::ClientContext ctx;
     framedag::IdRequest req;
-    req.set_id(streamId);
+    req.set_id(mediaStreamId);
     framedag::AddressReply rep;
-    auto st = stub->GetStreamInternalAddress(&ctx, req, &rep);
+    auto st = stub->GetMediaStreamInternalAddress(&ctx, req, &rep);
     if (!st.ok()) {
         err = st.error_message();
         return false;
@@ -1237,4 +1237,4 @@ bool MediaAgentBridge::getRemoteStreamAddress(const std::string& remoteConfEndpo
     return !ipOut.empty() && portOut > 0;
 }
 
-} // namespace framedag_conference
+} // namespace framedag_media_hub

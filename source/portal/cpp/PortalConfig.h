@@ -17,7 +17,7 @@ struct PortalConfig {
     std::string advertiseIp;
     std::string workerId = "portal-1";
     std::string clusterManagerAddress;
-    std::string conferenceAddress;
+    std::string mediaHubAddress;
     std::string managementApiAddress;
     std::string jwksUri;
     std::string staticJwksJson;

@@ -14,7 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include "ClusterManagerService.h"
-#include "ConferenceAgentService.h"
+#include "MediaHubService.h"
 #include <Crypto.h>
 #include <Jwt.h>
 #include "ManagementApiServer.h"
@@ -66,10 +66,10 @@ TEST(TlsWssHttpsTest, HttpsCorsDemoAndWssLoginChatLogout)
         ASSERT_NE(cmServer, nullptr);
         const std::string cmAddr = "127.0.0.1:" + std::to_string(cmPort);
 
-        // 2. ConferenceAgent
-        framedag_conference::ConferenceAgentConfig confCfg;
+        // 2. MediaHub
+        framedag_media_hub::MediaHubConfig confCfg;
         confCfg.clusterManagerAddress = cmAddr;
-        framedag_conference::ConferenceAgentService confSvc(confCfg);
+        framedag_media_hub::MediaHubService confSvc(confCfg);
         int confPort = 0;
         grpc::ServerBuilder cB;
         cB.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &confPort);
@@ -83,7 +83,7 @@ TEST(TlsWssHttpsTest, HttpsCorsDemoAndWssLoginChatLogout)
             grpc::ClientContext ctx;
             framedag::cluster_manager::JoinInfo req;
             req.set_id("conf-tls-1");
-            req.set_purpose("conference");
+            req.set_purpose("media_hub");
             req.mutable_info()->set_ip("127.0.0.1");
             req.mutable_info()->set_grpcport(confPort);
             req.mutable_info()->set_maxload(1.0);
@@ -138,22 +138,22 @@ TEST(TlsWssHttpsTest, HttpsCorsDemoAndWssLoginChatLogout)
         EXPECT_NE(demoRes.body.find("RTCPeerConnection"), std::string::npos);
 
         // Verify HTTPS OPTIONS preflight
-        auto optRes = doHttps(apiPort, "OPTIONS", "/v1/rooms");
+        auto optRes = doHttps(apiPort, "OPTIONS", "/v1/sessions");
         EXPECT_EQ(optRes.status, 204);
         EXPECT_EQ(optRes.header("Access-Control-Allow-Origin"),
                   "https://127.0.0.1:" + std::to_string(apiPort));
 
-        // Create room over HTTPS Bearer API Key
+        // Create session over HTTPS Bearer API Key
         const std::string auth = "Bearer " + apiKey.fullKey;
-        auto roomRes = doHttps(apiPort, "POST", "/v1/rooms", R"({"name":"tls-room"})", auth);
-        ASSERT_EQ(roomRes.status, 200) << roomRes.body;
-        auto roomJson = json::parse(roomRes.body);
-        const std::string roomId = roomJson.value("_id", "");
-        ASSERT_FALSE(roomId.empty());
+        auto sessionRes = doHttps(apiPort, "POST", "/v1/sessions", R"({"name":"tls-session"})", auth);
+        ASSERT_EQ(sessionRes.status, 200) << sessionRes.body;
+        auto sessionJson = json::parse(sessionRes.body);
+        const std::string sessionId = sessionJson.value("_id", "");
+        ASSERT_FALSE(sessionId.empty());
 
-        // Issue Room JWT over HTTPS and confirm framedag.secure=true from cluster portal registration
+        // Issue MediaSession JWT over HTTPS and confirm framedag.secure=true from cluster portal registration
         auto tokRes = doHttps(
-            apiPort, "POST", "/v1/rooms/" + roomId + "/tokens",
+            apiPort, "POST", "/v1/sessions/" + sessionId + "/tokens",
             R"({"user":"tls-alice","role":"presenter"})", auth);
         ASSERT_EQ(tokRes.status, 200) << tokRes.body;
         const std::string tokenStr = tokRes.body;
@@ -167,7 +167,7 @@ TEST(TlsWssHttpsTest, HttpsCorsDemoAndWssLoginChatLogout)
         EXPECT_TRUE(decodedPayload["framedag"].value("secure", false));
 
         auto tokBobRes = doHttps(
-            apiPort, "POST", "/v1/rooms/" + roomId + "/tokens",
+            apiPort, "POST", "/v1/sessions/" + sessionId + "/tokens",
             R"({"user":"tls-bob","role":"presenter"})", auth);
         ASSERT_EQ(tokBobRes.status, 200) << tokBobRes.body;
         const std::string tokenBob = tokBobRes.body;

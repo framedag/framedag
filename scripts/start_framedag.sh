@@ -13,7 +13,7 @@ CM_PORT="${FRAMEDAG_CLUSTER_PORT:-10080}"
 WEBRTC_PORT="${FRAMEDAG_WEBRTC_PORT:-50051}"
 AUDIO_PORT="${FRAMEDAG_AUDIO_PORT:-50052}"
 VIDEO_PORT="${FRAMEDAG_VIDEO_PORT:-50053}"
-CONF_PORT="${FRAMEDAG_CONF_PORT:-50054}"
+MEDIA_HUB_PORT="${FRAMEDAG_MEDIA_HUB_PORT:-50054}"
 RECORDING_PORT="${FRAMEDAG_RECORDING_PORT:-50055}"
 STREAMING_PORT="${FRAMEDAG_STREAMING_PORT:-50056}"
 ANALYTICS_PORT="${FRAMEDAG_ANALYTICS_PORT:-50057}"
@@ -48,7 +48,7 @@ if [[ -n "${FRAMEDAG_BIN_DIR:-}" ]]; then
   BIN_STREAM="${FRAMEDAG_BIN_DIR}/framedag_streaming_agent"
   BIN_ANALYTICS="${FRAMEDAG_BIN_DIR}/framedag_analytics_agent"
   BIN_SIP="${FRAMEDAG_BIN_DIR}/framedag_sip_gateway"
-  BIN_CONF="${FRAMEDAG_BIN_DIR}/framedag_conference_agent"
+  BIN_MEDIA_HUB="${FRAMEDAG_BIN_DIR}/framedag_media_hub"
   BIN_MGMT="${FRAMEDAG_BIN_DIR}/framedag_management_api"
   BIN_PORTAL="${FRAMEDAG_BIN_DIR}/framedag_portal"
   export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-/opt/framedag/lib}"
@@ -61,13 +61,13 @@ else
   BIN_STREAM="${BUILD_DIR}/source/agent/streaming/cpp/framedag_streaming_agent"
   BIN_ANALYTICS="${BUILD_DIR}/source/agent/analytics/cpp/framedag_analytics_agent"
   BIN_SIP="${BUILD_DIR}/source/agent/sip/cpp/framedag_sip_gateway"
-  BIN_CONF="${BUILD_DIR}/source/agent/conference/cpp/framedag_conference_agent"
+  BIN_MEDIA_HUB="${BUILD_DIR}/source/agent/media_hub/cpp/framedag_media_hub"
   BIN_MGMT="${BUILD_DIR}/source/management_api/cpp/framedag_management_api"
   BIN_PORTAL="${BUILD_DIR}/source/portal/cpp/framedag_portal"
   export LD_LIBRARY_PATH="${BUILD_DIR}/source/core/rtc_adapter${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 fi
 
-SERVICES=(cluster_manager webrtc_agent audio_agent video_agent recording_agent streaming_agent analytics_agent sip_gateway conference_agent management_api portal)
+SERVICES=(cluster_manager webrtc_agent audio_agent video_agent recording_agent streaming_agent analytics_agent sip_gateway media_hub management_api portal)
 if [[ -n "${FRAMEDAG_PLATFORM_AGENT_BIN:-}" ]]; then
   SERVICES+=(platform_agent)
 fi
@@ -122,7 +122,7 @@ cmd_start() {
     --ip "${IP}" --port "${MGMT_PORT}"
     --db "${DB_PATH}"
     --cluster "${IP}:${CM_PORT}"
-    --conference "${IP}:${CONF_PORT}"
+    --media-hub "${IP}:${MEDIA_HUB_PORT}"
     --portal "${IP}:${PORTAL_PORT}"
     --internal-token "${internal_token}"
   )
@@ -132,7 +132,7 @@ cmd_start() {
   local portal_args=(
     --ip "${IP}" --port "${PORTAL_PORT}"
     --cluster "${IP}:${CM_PORT}"
-    --conference "${IP}:${CONF_PORT}"
+    --media-hub "${IP}:${MEDIA_HUB_PORT}"
     --management-api "${IP}:${MGMT_PORT}"
     --internal-token "${internal_token}"
   )
@@ -160,8 +160,8 @@ cmd_start() {
   start_one sip_gateway "${BIN_SIP}" --ip "${IP}" --port "${SIP_PORT}" \
     --sip-ip "${IP}" --sip-port "${SIP_UDP_PORT}" \
     --cluster "${IP}:${CM_PORT}" --worker-id "sip-1"
-  start_one conference_agent "${BIN_CONF}" --ip "${IP}" --grpc-port "${CONF_PORT}" \
-    --cluster "${IP}:${CM_PORT}" --worker-id "conference-1" \
+  start_one media_hub "${BIN_MEDIA_HUB}" --ip "${IP}" --grpc-port "${MEDIA_HUB_PORT}" \
+    --cluster "${IP}:${CM_PORT}" --worker-id "media-hub-1" \
     --webrtc "${IP}:${WEBRTC_PORT}" \
     --audio "${IP}:${AUDIO_PORT}" \
     --video "${IP}:${VIDEO_PORT}" \

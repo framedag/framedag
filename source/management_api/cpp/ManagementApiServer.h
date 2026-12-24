@@ -26,7 +26,7 @@
 #include "ManagementStore.h"
 #include "NetHttp.h"
 #include "cluster_manager.grpc.pb.h"
-#include "conference_agent.grpc.pb.h"
+#include "media_hub.grpc.pb.h"
 
 namespace framedag_mgmt {
 
@@ -114,18 +114,18 @@ private:
     bool isOidcEmailAllowed(const nlohmann::json& claims) const;
     nlohmann::json buildAuthConfigJson();
 
-    std::string resolveConferenceEndpoint(const std::string& roomId, bool scheduleIfMissing);
-    std::string resolvePortalHost(const std::string& roomId,
+    std::string resolveMediaHubEndpoint(const std::string& sessionId, bool scheduleIfMissing);
+    std::string resolvePortalHost(const std::string& sessionId,
                                   const nlohmann::json& preference,
                                   bool& secureOut);
 
     std::shared_ptr<grpc::Channel> getOrCreateChannel(const std::string& endpoint);
     framedag::cluster_manager::ClusterManager::Stub* clusterStub();
-    std::unique_ptr<framedag::conference_agent::ConferenceAgent::Stub> conferenceStub(
+    std::unique_ptr<framedag::media_hub::MediaHub::Stub> mediaHubStub(
         const std::string& endpoint);
 
-    static nlohmann::json participantToJson(const framedag::conference_agent::Participant& p);
-    static nlohmann::json streamToJson(const framedag::conference_agent::Stream& s);
+    static nlohmann::json endpointToJson(const framedag::media_hub::Endpoint& p);
+    static nlohmann::json mediaStreamToJson(const framedag::media_hub::MediaStream& s);
     static nlohmann::json apiKeyToJson(const ApiKeyRecord& k);
     static const std::vector<std::string>& allAdminScopes();
 

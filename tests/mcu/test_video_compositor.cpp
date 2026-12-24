@@ -143,7 +143,7 @@ TEST(VideoMixerEngineTest, Vp8DecodeCompositeEncodeRoundTrip)
 {
     framedag_video::VideoMixerEngine mixer;
     framedag_video::VideoMixerInitParams initParams;
-    initParams.owner = "room-1";
+    initParams.owner = "session-1";
     initParams.label = "mix";
     initParams.width = 320;
     initParams.height = 160;

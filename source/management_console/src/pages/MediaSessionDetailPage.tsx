@@ -57,39 +57,39 @@ import { ApiError } from '@/lib/api'
 import { decodeJwt, type DecodedJwtResult } from '@/lib/jwt'
 import type {
   CascadeInfo,
-  Participant,
-  RoomConfig,
-  ServerSubscription,
+  Endpoint,
+  MediaSessionConfig,
+  ServerMediaSubscription,
   SipCall,
-  Stream,
+  MediaStream,
 } from '@/lib/types'
 
-interface RoomDetailPageProps {
-  roomId: string
+interface MediaSessionDetailPageProps {
+  sessionId: string
   onBack: () => void
 }
 
-function isConferenceUnavailable(err: unknown): boolean {
+function isMediaHubUnavailable(err: unknown): boolean {
   if (err instanceof ApiError && err.status === 503) return true
-  if (err instanceof Error && /503|conference agent unavailable/i.test(err.message)) return true
+  if (err instanceof Error && /503|MediaHub agent unavailable/i.test(err.message)) return true
   return false
 }
 
-export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
+export function MediaSessionDetailPage({ sessionId, onBack }: MediaSessionDetailPageProps) {
   const { t, formatTime } = useI18n()
   const { client, config, refreshKey } = useConsole()
-  const [activeTab, setActiveTab] = useState('participants')
+  const [activeTab, setActiveTab] = useState('endpoints')
 
-  const [room, setRoom] = useState<RoomConfig | null>(null)
-  const [loadingRoom, setLoadingRoom] = useState(true)
-  const [roomError, setRoomError] = useState<string | null>(null)
+  const [session, setMediaSession] = useState<MediaSessionConfig | null>(null)
+  const [loadingMediaSession, setLoadingMediaSession] = useState(true)
+  const [sessionError, setMediaSessionError] = useState<string | null>(null)
 
   const [agentOffline, setAgentOffline] = useState(false)
-  const [participants, setParticipants] = useState<Participant[]>([])
-  const [streams, setStreams] = useState<Stream[]>([])
-  const [recordings, setRecordings] = useState<ServerSubscription[]>([])
-  const [streamingOuts, setStreamingOuts] = useState<ServerSubscription[]>([])
-  const [analytics, setAnalytics] = useState<ServerSubscription[]>([])
+  const [endpoints, setEndpoints] = useState<Endpoint[]>([])
+  const [mediaStreams, setMediaStreams] = useState<MediaStream[]>([])
+  const [recordings, setRecordings] = useState<ServerMediaSubscription[]>([])
+  const [streamingOuts, setStreamingOuts] = useState<ServerMediaSubscription[]>([])
+  const [analytics, setAnalytics] = useState<ServerMediaSubscription[]>([])
   const [sipCalls, setSipCalls] = useState<SipCall[]>([])
   const [cascades, setCascades] = useState<CascadeInfo[]>([])
   const [loadingLive, setLoadingLive] = useState(false)
@@ -103,8 +103,8 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
   const [mintedToken, setMintedToken] = useState('')
   const [decodedToken, setDecodedToken] = useState<DecodedJwtResult | null>(null)
 
-  // Edit Participant Permission Dialog
-  const [editingPart, setEditingPart] = useState<Participant | null>(null)
+  // Edit Endpoint Permission Dialog
+  const [editingPart, setEditingPart] = useState<Endpoint | null>(null)
   const [permPubAudio, setPermPubAudio] = useState(true)
   const [permPubVideo, setPermPubVideo] = useState(true)
   const [permSubAudio, setPermSubAudio] = useState(true)
@@ -145,26 +145,26 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
   // Cascade Dialog
   const [casOpen, setCasOpen] = useState(false)
   const [casAddr, setCasAddr] = useState('')
-  const [casRemoteRoom, setCasRemoteRoom] = useState('')
+  const [casRemoteMediaSession, setCasRemoteMediaSession] = useState('')
   const [casRemoteStream, setCasRemoteStream] = useState('')
   const [casUseTls, setCasUseTls] = useState(false)
   const [startingCas, setStartingCas] = useState(false)
 
-  const loadRoom = useCallback(async () => {
-    setLoadingRoom(true)
-    setRoomError(null)
+  const loadMediaSession = useCallback(async () => {
+    setLoadingMediaSession(true)
+    setMediaSessionError(null)
     try {
-      const r = await client.getRoom(roomId)
-      setRoom(r)
+      const r = await client.getMediaSession(sessionId)
+      setMediaSession(r)
       if (r.roles && r.roles.length > 0) {
         setTokenRole((prev) => (r.roles.some((x) => x.role === prev) ? prev : r.roles[0].role))
       }
     } catch (err) {
-      setRoomError(err instanceof Error ? err.message : t('Failed to load room details'))
+      setMediaSessionError(err instanceof Error ? err.message : t('Failed to load session details'))
     } finally {
-      setLoadingRoom(false)
+      setLoadingMediaSession(false)
     }
-  }, [client, roomId, t])
+  }, [client, sessionId, t])
 
   const loadLiveState = useCallback(async () => {
     setLoadingLive(true)
@@ -174,24 +174,24 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         const res = await fn()
         return Array.isArray(res) ? res : []
       } catch (err) {
-        if (isConferenceUnavailable(err)) offline = true
+        if (isMediaHubUnavailable(err)) offline = true
         return []
       }
     }
 
     try {
       const [p, s, r, o, a, sip, cas] = await Promise.all([
-        safeList(() => client.listParticipants(roomId)),
-        safeList(() => client.listStreams(roomId)),
-        safeList(() => client.listRecordings(roomId)),
-        safeList(() => client.listStreamingOuts(roomId)),
-        safeList(() => client.listAnalytics(roomId)),
-        safeList(() => client.listSipCalls(roomId)),
-        safeList(() => client.listCascades(roomId)),
+        safeList(() => client.listEndpoints(sessionId)),
+        safeList(() => client.listMediaStreams(sessionId)),
+        safeList(() => client.listRecordings(sessionId)),
+        safeList(() => client.listStreamingOuts(sessionId)),
+        safeList(() => client.listAnalytics(sessionId)),
+        safeList(() => client.listSipCalls(sessionId)),
+        safeList(() => client.listCascades(sessionId)),
       ])
       setAgentOffline(offline)
-      setParticipants(p)
-      setStreams(s)
+      setEndpoints(p)
+      setMediaStreams(s)
       setRecordings(r)
       setStreamingOuts(o)
       setAnalytics(a)
@@ -205,12 +205,12 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
     } finally {
       setLoadingLive(false)
     }
-  }, [client, roomId])
+  }, [client, sessionId])
 
   useEffect(() => {
-    void loadRoom()
+    void loadMediaSession()
     void loadLiveState()
-  }, [loadRoom, loadLiveState, refreshKey])
+  }, [loadMediaSession, loadLiveState, refreshKey])
 
   const handleMintToken = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -220,7 +220,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
     }
     setMinting(true)
     try {
-      const token = await client.createToken(roomId, {
+      const token = await client.createToken(sessionId, {
         user: tokenUser.trim(),
         role: tokenRole.trim() || 'presenter',
         ...(tokenRegion.trim() || tokenIsp.trim()
@@ -237,7 +237,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
     }
   }
 
-  const openEditPerm = (p: Participant) => {
+  const openEditPerm = (p: Endpoint) => {
     setEditingPart(p)
     setPermPubAudio(p.permission?.publish?.audio ?? true)
     setPermPubVideo(p.permission?.publish?.video ?? true)
@@ -249,13 +249,13 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
     if (!editingPart) return
     setSavingPerm(true)
     try {
-      await client.patchParticipant(roomId, editingPart.id, {
+      await client.patchEndpoint(sessionId, editingPart.id, {
         permission: {
           publish: { audio: permPubAudio, video: permPubVideo },
           subscribe: { audio: permSubAudio, video: permSubVideo },
         },
       })
-      toast.success(t('Participant permissions updated'))
+      toast.success(t('Endpoint permissions updated'))
       setEditingPart(null)
       await loadLiveState()
     } catch (err) {
@@ -265,19 +265,19 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
     }
   }
 
-  const handleDropParticipant = async (p: Participant) => {
+  const handleDropEndpoint = async (p: Endpoint) => {
     try {
-      await client.dropParticipant(roomId, p.id)
-      toast.success(t('Removed participant "{user}"', { user: p.user }))
+      await client.dropEndpoint(sessionId, p.id)
+      toast.success(t('Removed endpoint "{user}"', { user: p.user }))
       await loadLiveState()
     } catch (err) {
       toast.error(err instanceof Error ? t('Remove failed: {error}', { error: err.message }) : t('Remove failed'))
     }
   }
 
-  const handleToggleTrack = async (stream: Stream, trackType: 'audio' | 'video', nextActive: boolean) => {
+  const handleToggleTrack = async (stream: MediaStream, trackType: 'audio' | 'video', nextActive: boolean) => {
     try {
-      await client.patchStream(roomId, stream.id, [
+      await client.patchMediaStream(sessionId, stream.id, [
         {
           op: 'replace',
           path: `/media/${trackType}/status`,
@@ -291,9 +291,9 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
     }
   }
 
-  const handleDeleteStream = async (streamId: string) => {
+  const handleDeleteMediaStream = async (mediaStreamId: string) => {
     try {
-      await client.deleteStream(roomId, streamId)
+      await client.deleteMediaStream(sessionId, mediaStreamId)
       toast.success(t('Media stream deleted'))
       await loadLiveState()
     } catch (err) {
@@ -301,7 +301,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
     }
   }
 
-  const handleAddStreamingIn = async (e: React.FormEvent) => {
+  const handleAddMediaStreamingIn = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!streamInUrl.trim()) {
       toast.error(t('Please enter a source URL'))
@@ -309,7 +309,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
     }
     setAddingStreamIn(true)
     try {
-      await client.addStreamingIn(roomId, {
+      await client.addStreamingIn(sessionId, {
         url: streamInUrl.trim(),
         transportProtocol: streamInTransport,
       })
@@ -332,7 +332,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
     }
     setStartingRec(true)
     try {
-      await client.startRecording(roomId, {
+      await client.startRecording(sessionId, {
         container: recContainer,
         media: { audio: { from: recStreamId.trim() }, video: { from: recStreamId.trim() } },
         ...(recUrl.trim() ? { url: recUrl.trim() } : {}),
@@ -356,7 +356,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
     }
     setStartingOut(true)
     try {
-      await client.startStreamingOut(roomId, {
+      await client.startStreamingOut(sessionId, {
         protocol: outProtocol,
         url: outUrl.trim(),
         media: { audio: { from: outStreamId.trim() }, video: { from: outStreamId.trim() } },
@@ -380,7 +380,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
     }
     setStartingAna(true)
     try {
-      await client.startAnalytics(roomId, {
+      await client.startAnalytics(sessionId, {
         algorithm: anaAlgo.trim(),
         media: { video: { from: anaStreamId.trim() } },
       })
@@ -402,7 +402,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
     }
     setCallingSip(true)
     try {
-      await client.makeSipCall(roomId, sipPeer.trim())
+      await client.makeSipCall(sessionId, sipPeer.trim())
       toast.success(t('SIP call initiated'))
       setSipOpen(false)
       setSipPeer('')
@@ -422,16 +422,16 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
     }
     setStartingCas(true)
     try {
-      await client.startCascade(roomId, {
-        remoteConferenceAddress: casAddr.trim(),
-        ...(casRemoteRoom.trim() ? { remoteRoomId: casRemoteRoom.trim() } : {}),
-        remoteStreamId: casRemoteStream.trim(),
+      await client.startCascade(sessionId, {
+        remoteMediaHubAddress: casAddr.trim(),
+        ...(casRemoteMediaSession.trim() ? { remoteSessionId: casRemoteMediaSession.trim() } : {}),
+        remoteMediaStreamId: casRemoteStream.trim(),
         useTls: casUseTls,
       })
       toast.success(t('Cross-cluster cascade established'))
       setCasOpen(false)
       setCasAddr('')
-      setCasRemoteRoom('')
+      setCasRemoteMediaSession('')
       setCasRemoteStream('')
       await loadLiveState()
     } catch (err) {
@@ -441,8 +441,8 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
     }
   }
 
-  const whipUrl = `${config.portalBaseUrl}/whip/${encodeURIComponent(roomId)}`
-  const whepUrl = `${config.portalBaseUrl}/whep/${encodeURIComponent(roomId)}`
+  const whipUrl = `${config.portalBaseUrl}/whip/${encodeURIComponent(sessionId)}`
+  const whepUrl = `${config.portalBaseUrl}/whep/${encodeURIComponent(sessionId)}`
 
   return (
     <div className="space-y-6">
@@ -454,28 +454,28 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             onClick={onBack}
             className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
           >
-            <ArrowLeft className="size-3.5" /> {t('Back to Rooms')}
+            <ArrowLeft className="size-3.5" /> {t('Back to MediaSessions')}
           </button>
-          {loadingRoom ? (
+          {loadingMediaSession ? (
             <Skeleton className="h-8 w-56" />
-          ) : roomError ? (
-            <h1 className="text-xl font-semibold text-destructive">{t('Failed to load room: {error}', { error: roomError })}</h1>
+          ) : sessionError ? (
+            <h1 className="text-xl font-semibold text-destructive">{t('Failed to load session: {error}', { error: sessionError })}</h1>
           ) : (
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl font-semibold tracking-tight">{room?.name ?? roomId}</h1>
+              <h1 className="text-2xl font-semibold tracking-tight">{session?.name ?? sessionId}</h1>
               <Badge variant="outline" className="font-mono text-xs gap-1">
-                {roomId}
+                {sessionId}
               </Badge>
-              <CopyButton value={roomId} label={t('Copy room ID')} />
+              <CopyButton value={sessionId} label={t('Copy session ID')} />
             </div>
           )}
-          {room && (
+          {session && (
             <p className="text-xs text-muted-foreground tabular-nums">
-              {t('Participants {participants} · Inputs {inputs} · Roles {roles} · Views {views}', {
-                participants: room.participantLimit,
-                inputs: room.inputLimit,
-                roles: room.roles?.map((r) => r.role).join(', ') || t('Default'),
-                views: room.views?.map((v) => v.label).join(', ') || t('None'),
+              {t('Endpoints {endpoints} · Inputs {inputs} · Roles {roles} · Views {views}', {
+                endpoints: session.endpointLimit,
+                inputs: session.inputLimit,
+                roles: session.roles?.map((r) => r.role).join(', ') || t('Default'),
+                views: session.views?.map((v) => v.label).join(', ') || t('None'),
               })}
             </p>
           )}
@@ -498,9 +498,9 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         <div className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300">
           <Info className="size-4 mt-0.5 shrink-0" />
           <div className="space-y-0.5">
-            <div className="font-medium">{t('Conference Agent is not connected (HTTP 503)')}</div>
+            <div className="font-medium">{t('MediaHub Agent is not connected (HTTP 503)')}</div>
             <div className="opacity-90">
-              {t('Management features (room config, token issuance, service credentials, metrics) remain available. Participants, live media streams, recording, streaming, AI analytics, SIP and cascading become available after starting framedag_conference_agent.')}
+              {t('Management features (session config, token issuance, service credentials, metrics) remain available. Endpoints, live media streams, recording, streaming, AI analytics, SIP and cascading become available after starting framedag_media_hub.')}
             </div>
           </div>
         </div>
@@ -509,11 +509,11 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
       {/* 5-Tab Workbench */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
-          <TabsTrigger value="participants" id="tab-participants">
-            <Users className="size-3.5" /> {t('Participants')} ({participants.length})
+          <TabsTrigger value="endpoints" id="tab-endpoints">
+            <Users className="size-3.5" /> {t('Endpoints')} ({endpoints.length})
           </TabsTrigger>
-          <TabsTrigger value="streams" id="tab-streams">
-            <Video className="size-3.5" /> {t('Media Streams')} ({streams.length})
+          <TabsTrigger value="media-streams" id="tab-mediaStreams">
+            <Video className="size-3.5" /> {t('Media Streams')} ({mediaStreams.length})
           </TabsTrigger>
           <TabsTrigger value="egress" id="tab-egress">
             <Disc3 className="size-3.5" /> {t('Recording & Streaming')} ({recordings.length + streamingOuts.length})
@@ -526,31 +526,31 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
           </TabsTrigger>
         </TabsList>
 
-        {/* Tab 1: Participants */}
-        <TabsContent value="participants">
+        {/* Tab 1: Endpoints */}
+        <TabsContent value="endpoints">
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">{t('Online Participants')}</CardTitle>
+              <CardTitle className="text-base">{t('Online Endpoints')}</CardTitle>
               <CardDescription>{t('View connected clients, roles and audio/video publish and subscribe permissions')}</CardDescription>
             </CardHeader>
             <CardContent className="p-0">
-              {participants.length === 0 ? (
+              {endpoints.length === 0 ? (
                 <div className="py-12 text-center text-sm text-muted-foreground">
-                  {agentOffline ? t('Conference Agent is offline; online participants cannot be queried') : t('No online participants in this room')}
+                  {agentOffline ? t('MediaHub Agent is offline; online endpoints cannot be queried') : t('No online endpoints in this session')}
                 </div>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t('User')}</TableHead>
-                      <TableHead>{t('Participant ID')}</TableHead>
+                      <TableHead>{t('Endpoint ID')}</TableHead>
                       <TableHead>{t('Role')}</TableHead>
                       <TableHead>{t('Permissions')}</TableHead>
                       <TableHead className="text-right">{t('Actions')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {participants.map((p) => (
+                    {endpoints.map((p) => (
                       <TableRow key={p.id}>
                         <TableCell className="font-medium">{p.user}</TableCell>
                         <TableCell className="font-mono text-xs text-muted-foreground">{p.id}</TableCell>
@@ -582,8 +582,8 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                               variant="ghost"
                               size="icon-sm"
                               className="text-destructive hover:text-destructive"
-                              onClick={() => void handleDropParticipant(p)}
-                              title={t('Kick from room')}
+                              onClick={() => void handleDropEndpoint(p)}
+                              title={t('Kick from session')}
                             >
                               <Trash2 className="size-3.5" />
                             </Button>
@@ -598,12 +598,12 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
           </Card>
         </TabsContent>
 
-        {/* Tab 2: Streams */}
-        <TabsContent value="streams">
+        {/* Tab 2: MediaStreams */}
+        <TabsContent value="media-streams">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
               <div>
-                <CardTitle className="text-base">{t('Room Media Streams')}</CardTitle>
+                <CardTitle className="text-base">{t('Media Streams')}</CardTitle>
                 <CardDescription>{t('Manage forward/mixed stream track state or ingest external RTSP/RTMP sources')}</CardDescription>
               </div>
               <Button size="sm" onClick={() => setStreamInOpen(true)} disabled={agentOffline}>
@@ -611,15 +611,15 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
               </Button>
             </CardHeader>
             <CardContent className="p-0">
-              {streams.length === 0 ? (
+              {mediaStreams.length === 0 ? (
                 <div className="py-12 text-center text-sm text-muted-foreground">
-                  {agentOffline ? t('Conference Agent is offline; live media streams cannot be queried') : t('No active media streams in this room')}
+                  {agentOffline ? t('MediaHub Agent is offline; live media streams cannot be queried') : t('No active media streams in this session')}
                 </div>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{t('Stream ID')}</TableHead>
+                      <TableHead>{t('MediaStream ID')}</TableHead>
                       <TableHead>{t('Type')}</TableHead>
                       <TableHead>{t('Tracks')}</TableHead>
                       <TableHead>{t('Views')}</TableHead>
@@ -627,7 +627,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {streams.map((st) => {
+                    {mediaStreams.map((st) => {
                       const audioTrack = st.media?.tracks?.find((t) => t.type === 'audio')
                       const videoTrack = st.media?.tracks?.find((t) => t.type === 'video')
                       const audioActive = audioTrack?.status !== 'inactive'
@@ -696,7 +696,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                                 variant="ghost"
                                 size="icon-sm"
                                 className="text-destructive hover:text-destructive"
-                                onClick={() => void handleDeleteStream(st.id)}
+                                onClick={() => void handleDeleteMediaStream(st.id)}
                                 title={t('Delete stream')}
                               >
                                 <Trash2 className="size-3.5" />
@@ -721,7 +721,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 <CardTitle className="text-base flex items-center gap-2">
                   <Disc3 className="size-4 text-muted-foreground" /> {t('Server Recording')}
                 </CardTitle>
-                <CardDescription>{t('Record room audio/video streams to MP4 / MKV files')}</CardDescription>
+                <CardDescription>{t('Record session audio/video streams to MP4 / MKV files')}</CardDescription>
               </div>
               <Button size="sm" onClick={() => setRecOpen(true)} disabled={agentOffline}>
                 <Plus className="size-3.5" /> {t('Start Recording')}
@@ -753,7 +753,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                             className="text-destructive"
                             onClick={async () => {
                               try {
-                                await client.stopRecording(roomId, r.id)
+                                await client.stopRecording(sessionId, r.id)
                                 toast.success(t('Recording stopped'))
                                 await loadLiveState()
                               } catch (err) {
@@ -778,7 +778,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 <CardTitle className="text-base flex items-center gap-2">
                   <Radio className="size-4 text-muted-foreground" /> {t('Streaming Out')}
                 </CardTitle>
-                <CardDescription>{t('Forward room media streams to RTMP / HLS / RTSP CDNs')}</CardDescription>
+                <CardDescription>{t('Forward session media streams to RTMP / HLS / RTSP CDNs')}</CardDescription>
               </div>
               <Button size="sm" onClick={() => setOutOpen(true)} disabled={agentOffline}>
                 <Plus className="size-3.5" /> {t('Start Streaming')}
@@ -808,7 +808,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                             className="text-destructive"
                             onClick={async () => {
                               try {
-                                await client.stopStreamingOut(roomId, o.id)
+                                await client.stopStreamingOut(sessionId, o.id)
                                 toast.success(t('Streaming stopped'))
                                 await loadLiveState()
                               } catch (err) {
@@ -870,7 +870,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                             className="text-destructive"
                             onClick={async () => {
                               try {
-                                await client.stopAnalytics(roomId, a.id)
+                                await client.stopAnalytics(sessionId, a.id)
                                 toast.success(t('Analytics task stopped'))
                                 await loadLiveState()
                               } catch (err) {
@@ -895,7 +895,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 <CardTitle className="text-base flex items-center gap-2">
                   <PhoneCall className="size-4 text-muted-foreground" /> {t('SIP Call Bridging')}
                 </CardTitle>
-                <CardDescription>{t('Place or manage in-room SIP calls through framedag_sip_gateway')}</CardDescription>
+                <CardDescription>{t('Place or manage in-session SIP calls through framedag_sip_gateway')}</CardDescription>
               </div>
               <Button size="sm" onClick={() => setSipOpen(true)} disabled={agentOffline}>
                 <Plus className="size-3.5" /> {t('Place Call')}
@@ -929,7 +929,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                             className="text-destructive"
                             onClick={async () => {
                               try {
-                                await client.endSipCall(roomId, c.id)
+                                await client.endSipCall(sessionId, c.id)
                                 toast.success(t('SIP call ended'))
                                 await loadLiveState()
                               } catch (err) {
@@ -954,7 +954,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 <CardTitle className="text-base flex items-center gap-2">
                   <Globe2 className="size-4 text-muted-foreground" /> {t('Cross-Cluster Cascading')}
                 </CardTitle>
-                <CardDescription>{t('Subscribe to media streams from a remote FrameDAG cluster into this room')}</CardDescription>
+                <CardDescription>{t('Subscribe to media streams from a remote FrameDAG cluster into this session')}</CardDescription>
               </div>
               <Button size="sm" onClick={() => setCasOpen(true)} disabled={agentOffline}>
                 <Plus className="size-3.5" /> {t('Create Cascade')}
@@ -969,7 +969,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                     <TableRow>
                       <TableHead>{t('Cascade ID')}</TableHead>
                       <TableHead>{t('Remote Address')}</TableHead>
-                      <TableHead>{t('Remote Stream ID')}</TableHead>
+                      <TableHead>{t('Remote Media Stream ID')}</TableHead>
                       <TableHead>{t('Status')}</TableHead>
                       <TableHead className="text-right">{t('Actions')}</TableHead>
                     </TableRow>
@@ -978,8 +978,8 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                     {cascades.map((c) => (
                       <TableRow key={c.id}>
                         <TableCell className="font-mono text-xs">{c.id}</TableCell>
-                        <TableCell className="font-mono text-xs">{c.remoteConferenceAddress}</TableCell>
-                        <TableCell className="font-mono text-xs">{c.remoteStreamId}</TableCell>
+                        <TableCell className="font-mono text-xs">{c.remoteMediaHubAddress}</TableCell>
+                        <TableCell className="font-mono text-xs">{c.remoteMediaStreamId}</TableCell>
                         <TableCell>
                           <Badge variant={c.status === 'active' ? 'success' : 'secondary'}>
                             {c.status}
@@ -992,7 +992,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                             className="text-destructive"
                             onClick={async () => {
                               try {
-                                await client.stopCascade(roomId, c.id)
+                                await client.stopCascade(sessionId, c.id)
                                 toast.success(t('Cascade disconnected'))
                                 await loadLiveState()
                               } catch (err) {
@@ -1018,7 +1018,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">{t('Issue One-Time Join Token')}</CardTitle>
-                <CardDescription>{t('Calls POST /v1/rooms/:room/tokens to generate a standard Ed25519 (EdDSA) Room JWT')}</CardDescription>
+                <CardDescription>{t('Calls POST /v1/sessions/:session/tokens to generate a standard Ed25519 (EdDSA) MediaSession JWT')}</CardDescription>
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleMintToken} className="space-y-4">
@@ -1064,7 +1064,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                   </div>
                   <Button type="submit" disabled={minting} id="btn-mint-token">
                     <KeyRound className="size-4" />
-                    {minting ? t('Issuing...') : t('Generate Room JWT')}
+                    {minting ? t('Issuing...') : t('Generate MediaSession JWT')}
                   </Button>
                 </form>
 
@@ -1072,7 +1072,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                   <div className="mt-5 space-y-3 border-t pt-4">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-medium">Room JWT (EdDSA / Ed25519)</span>
+                        <span className="text-xs font-medium">MediaSession JWT (EdDSA / Ed25519)</span>
                         {decodedToken?.expiresAt && (
                           <Badge variant={decodedToken.isExpired ? 'destructive' : 'success'} className="text-[10px]">
                             {decodedToken.isExpired ? t('Expired') : t('Expires at {time}', { time: formatTime(decodedToken.expiresAt) })}
@@ -1117,7 +1117,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">{t('WHIP / WHEP Commands')}</CardTitle>
-                <CardDescription>{t('Publish or pull streams using standard WebRTC HTTP through the Portal gateway')}</CardDescription>
+                <CardDescription>{t('Publish or pull media streams using standard WebRTC HTTP through the Portal gateway')}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-1.5">
@@ -1151,11 +1151,11 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
         </TabsContent>
       </Tabs>
 
-      {/* Dialog: Edit Participant Permissions */}
+      {/* Dialog: Edit Endpoint Permissions */}
       <Dialog open={editingPart !== null} onOpenChange={(o) => !o && setEditingPart(null)}>
         <DialogContent className="sm:max-w-[400px]">
           <DialogHeader>
-            <DialogTitle>{t('Adjust Participant Permissions')}</DialogTitle>
+            <DialogTitle>{t('Adjust Endpoint Permissions')}</DialogTitle>
             <DialogDescription>
               {editingPart?.user}（<span className="font-mono text-xs">{editingPart?.id}</span>）
             </DialogDescription>
@@ -1192,9 +1192,9 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
       {/* Dialog: Streaming In */}
       <Dialog open={streamInOpen} onOpenChange={setStreamInOpen}>
         <DialogContent className="sm:max-w-[440px]">
-          <form onSubmit={handleAddStreamingIn}>
+          <form onSubmit={handleAddMediaStreamingIn}>
             <DialogHeader>
-              <DialogTitle>{t('External Stream In (Streaming In)')}</DialogTitle>
+              <DialogTitle>{t('External MediaStream In (Streaming In)')}</DialogTitle>
               <DialogDescription>{t('Supports RTSP / RTMP / HTTP-FLV source URLs')}</DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-4">
@@ -1226,7 +1226,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 {t('Cancel')}
               </Button>
               <Button type="submit" disabled={addingStreamIn}>
-                {addingStreamIn ? t('Adding...') : t('Add Stream')}
+                {addingStreamIn ? t('Adding...') : t('Add MediaStream')}
               </Button>
             </DialogFooter>
           </form>
@@ -1242,7 +1242,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-1.5">
-                <Label htmlFor="rec-stream">{t('Source Stream ID')}</Label>
+                <Label htmlFor="rec-stream">{t('Source Media Stream ID')}</Label>
                 <Input
                   id="rec-stream"
                   value={recStreamId}
@@ -1295,7 +1295,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-1.5">
-                <Label htmlFor="out-stream">{t('Source Stream ID')}</Label>
+                <Label htmlFor="out-stream">{t('Source Media Stream ID')}</Label>
                 <Input
                   id="out-stream"
                   value={outStreamId}
@@ -1317,7 +1317,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 </Select>
               </div>
               <div className="grid gap-1.5">
-                <Label htmlFor="out-url">{t('Target Stream URL')}</Label>
+                <Label htmlFor="out-url">{t('Target MediaStream URL')}</Label>
                 <Input
                   id="out-url"
                   value={outUrl}
@@ -1348,7 +1348,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-1.5">
-                <Label htmlFor="ana-stream">{t('Source Video Stream ID')}</Label>
+                <Label htmlFor="ana-stream">{t('Source Video Media Stream ID')}</Label>
                 <Input
                   id="ana-stream"
                   value={anaStreamId}
@@ -1419,7 +1419,7 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-1.5">
-                <Label htmlFor="cas-addr">{t('Remote Conference Address')}</Label>
+                <Label htmlFor="cas-addr">{t('Remote MediaHub Address')}</Label>
                 <Input
                   id="cas-addr"
                   value={casAddr}
@@ -1429,16 +1429,16 @@ export function RoomDetailPage({ roomId, onBack }: RoomDetailPageProps) {
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label htmlFor="cas-room">{t('Remote Room ID (optional)')}</Label>
+                <Label htmlFor="cas-session">{t('Remote MediaSession ID (optional)')}</Label>
                 <Input
-                  id="cas-room"
-                  value={casRemoteRoom}
-                  onChange={(e) => setCasRemoteRoom(e.target.value)}
+                  id="cas-session"
+                  value={casRemoteMediaSession}
+                  onChange={(e) => setCasRemoteMediaSession(e.target.value)}
                   className="font-mono text-xs"
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label htmlFor="cas-stream">{t('Remote Stream ID')}</Label>
+                <Label htmlFor="cas-stream">{t('Remote Media Stream ID')}</Label>
                 <Input
                   id="cas-stream"
                   value={casRemoteStream}

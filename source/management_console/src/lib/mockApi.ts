@@ -6,12 +6,12 @@ import type {
   CascadeInfo,
   IFrameDAGManagementClient,
   LoginResponse,
-  Participant,
-  RoomConfig,
-  RoomCreatePayload,
-  ServerSubscription,
+  Endpoint,
+  MediaSessionConfig,
+  MediaSessionCreatePayload,
+  ServerMediaSubscription,
   SipCall,
-  Stream,
+  MediaStream,
   TokenRequest,
 } from './types'
 
@@ -19,7 +19,7 @@ function b64u(obj: unknown): string {
   return btoa(JSON.stringify(obj)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-function makeDemoJwt(roomId: string, user: string, role: string): string {
+function makeDemoJwt(sessionId: string, user: string, role: string): string {
   const now = Math.floor(Date.now() / 1000)
   return [
     b64u({ alg: 'EdDSA', typ: 'JWT', kid: 'framedag-demo-0001' }),
@@ -30,7 +30,7 @@ function makeDemoJwt(roomId: string, user: string, role: string): string {
       iat: now,
       nbf: now,
       exp: now + 600,
-      video: { room: roomId, role, roomJoin: true, canPublish: true, canSubscribe: true },
+      video: { session: sessionId, role, sessionJoin: true, canPublish: true, canSubscribe: true },
       framedag: { host: '127.0.0.1:8080', secure: false },
     }),
     'demo_ed25519_signature',
@@ -43,9 +43,9 @@ const DEMO_USER: AuthUser = {
   role: 'admin',
   kind: 'admin_user',
   scopes: [
-    'rooms:read',
-    'rooms:write',
-    'participants:manage',
+    'sessions:read',
+    'sessions:write',
+    'endpoints:manage',
     'tokens:create',
     'keys:manage',
     'users:manage',
@@ -59,7 +59,7 @@ export class MockFrameDAGManagementClient implements IFrameDAGManagementClient {
       id: 'a1b2c3d4e5f6',
       name: 'demo-backend',
       prefix: 'framedag_sk_a1b2c3d4e5f6',
-      scopes: ['rooms:read', 'rooms:write', 'tokens:create'],
+      scopes: ['sessions:read', 'sessions:write', 'tokens:create'],
       expiresAt: 0,
       revokedAt: 0,
       revoked: false,
@@ -81,12 +81,12 @@ export class MockFrameDAGManagementClient implements IFrameDAGManagementClient {
     },
   ]
 
-  private rooms: RoomConfig[] = [
+  private sessions: MediaSessionConfig[] = [
     {
-      _id: 'room_demo_001',
+      _id: 'session_demo_001',
       name: 'all-hands-live',
       inputLimit: 20,
-      participantLimit: 100,
+      endpointLimit: 100,
       roles: [
         { role: 'presenter', publish: { audio: true, video: true }, subscribe: { audio: true, video: true } },
         { role: 'viewer', publish: { audio: false, video: false }, subscribe: { audio: true, video: true } },
@@ -95,9 +95,9 @@ export class MockFrameDAGManagementClient implements IFrameDAGManagementClient {
     },
   ]
 
-  private participants = new Map<string, Participant[]>([
+  private endpoints = new Map<string, Endpoint[]>([
     [
-      'room_demo_001',
+      'session_demo_001',
       [
         {
           id: 'p_alice',
@@ -109,9 +109,9 @@ export class MockFrameDAGManagementClient implements IFrameDAGManagementClient {
     ],
   ])
 
-  private streams = new Map<string, Stream[]>([
+  private mediaStreams = new Map<string, MediaStream[]>([
     [
-      'room_demo_001',
+      'session_demo_001',
       [
         {
           id: 's_mixed',
@@ -128,9 +128,9 @@ export class MockFrameDAGManagementClient implements IFrameDAGManagementClient {
     ],
   ])
 
-  private recordings = new Map<string, ServerSubscription[]>()
-  private streamingOuts = new Map<string, ServerSubscription[]>()
-  private analytics = new Map<string, ServerSubscription[]>()
+  private recordings = new Map<string, ServerMediaSubscription[]>()
+  private streamingOuts = new Map<string, ServerMediaSubscription[]>()
+  private analytics = new Map<string, ServerMediaSubscription[]>()
   private sipCalls = new Map<string, SipCall[]>()
   private cascades = new Map<string, CascadeInfo[]>()
   private issuedCount = 3
@@ -172,10 +172,10 @@ export class MockFrameDAGManagementClient implements IFrameDAGManagementClient {
       '# HELP framedag_mgmt_http_requests_total Total HTTP requests handled by framedag_management_api',
       '# TYPE framedag_mgmt_http_requests_total counter',
       'framedag_mgmt_http_requests_total 128',
-      '# HELP framedag_mgmt_rooms_created_total Total rooms created',
-      '# TYPE framedag_mgmt_rooms_created_total counter',
-      `framedag_mgmt_rooms_created_total ${this.rooms.length}`,
-      '# HELP framedag_mgmt_tokens_issued_total Total room access tokens issued',
+      '# HELP framedag_mgmt_sessions_created_total Total sessions created',
+      '# TYPE framedag_mgmt_sessions_created_total counter',
+      `framedag_mgmt_sessions_created_total ${this.sessions.length}`,
+      '# HELP framedag_mgmt_tokens_issued_total Total session access tokens issued',
       '# TYPE framedag_mgmt_tokens_issued_total counter',
       `framedag_mgmt_tokens_issued_total ${this.issuedCount}`,
     ].join('\n')
@@ -243,165 +243,165 @@ export class MockFrameDAGManagementClient implements IFrameDAGManagementClient {
     return [...this.auditLogs]
   }
 
-  async listRooms(): Promise<RoomConfig[]> {
-    return [...this.rooms]
+  async listMediaSessions(): Promise<MediaSessionConfig[]> {
+    return [...this.sessions]
   }
 
-  async getRoom(roomId: string): Promise<RoomConfig> {
-    const found = this.rooms.find((r) => r._id === roomId)
-    if (!found) throw new Error('Room not found')
+  async getMediaSession(sessionId: string): Promise<MediaSessionConfig> {
+    const found = this.sessions.find((r) => r._id === sessionId)
+    if (!found) throw new Error('MediaSession not found')
     return { ...found }
   }
 
-  async createRoom(payload: RoomCreatePayload): Promise<RoomConfig> {
-    const room: RoomConfig = {
-      _id: `room_${Math.random().toString(16).slice(2, 10)}`,
+  async createMediaSession(payload: MediaSessionCreatePayload): Promise<MediaSessionConfig> {
+    const session: MediaSessionConfig = {
+      _id: `session_${Math.random().toString(16).slice(2, 10)}`,
       name: payload.name,
       inputLimit: payload.options?.inputLimit ?? 20,
-      participantLimit: payload.options?.participantLimit ?? 50,
+      endpointLimit: payload.options?.endpointLimit ?? 50,
       roles: [
         { role: 'presenter', publish: { audio: true, video: true }, subscribe: { audio: true, video: true } },
         { role: 'viewer', publish: { audio: false, video: false }, subscribe: { audio: true, video: true } },
       ],
       views: payload.options?.views ?? [{ label: 'common' }],
     }
-    this.rooms.unshift(room)
-    return room
+    this.sessions.unshift(session)
+    return session
   }
 
-  async updateRoom(roomId: string, patch: Partial<RoomConfig>): Promise<RoomConfig> {
-    const idx = this.rooms.findIndex((r) => r._id === roomId)
-    if (idx < 0) throw new Error('Room not found')
-    this.rooms[idx] = { ...this.rooms[idx], ...patch, _id: roomId }
-    return this.rooms[idx]
+  async updateMediaSession(sessionId: string, patch: Partial<MediaSessionConfig>): Promise<MediaSessionConfig> {
+    const idx = this.sessions.findIndex((r) => r._id === sessionId)
+    if (idx < 0) throw new Error('MediaSession not found')
+    this.sessions[idx] = { ...this.sessions[idx], ...patch, _id: sessionId }
+    return this.sessions[idx]
   }
 
-  async deleteRoom(roomId: string): Promise<void> {
-    this.rooms = this.rooms.filter((r) => r._id !== roomId)
+  async deleteMediaSession(sessionId: string): Promise<void> {
+    this.sessions = this.sessions.filter((r) => r._id !== sessionId)
   }
 
-  async createToken(roomId: string, req: TokenRequest): Promise<string> {
+  async createToken(sessionId: string, req: TokenRequest): Promise<string> {
     this.issuedCount += 1
-    return makeDemoJwt(roomId, req.user, req.role)
+    return makeDemoJwt(sessionId, req.user, req.role)
   }
 
-  async listParticipants(roomId: string) {
-    return [...(this.participants.get(roomId) ?? [])]
+  async listEndpoints(sessionId: string) {
+    return [...(this.endpoints.get(sessionId) ?? [])]
   }
 
-  async patchParticipant(roomId: string, pid: string, patch: Record<string, unknown>) {
-    const list = this.participants.get(roomId) ?? []
+  async patchEndpoint(sessionId: string, pid: string, patch: Record<string, unknown>) {
+    const list = this.endpoints.get(sessionId) ?? []
     const found = list.find((p) => p.id === pid)
-    if (!found) throw new Error('Participant not found')
-    if (patch.permission) found.permission = patch.permission as Participant['permission']
+    if (!found) throw new Error('Endpoint not found')
+    if (patch.permission) found.permission = patch.permission as Endpoint['permission']
     return { ...found }
   }
 
-  async dropParticipant(roomId: string, pid: string) {
-    this.participants.set(roomId, (this.participants.get(roomId) ?? []).filter((p) => p.id !== pid))
+  async dropEndpoint(sessionId: string, pid: string) {
+    this.endpoints.set(sessionId, (this.endpoints.get(sessionId) ?? []).filter((p) => p.id !== pid))
   }
 
-  async listStreams(roomId: string) {
-    return [...(this.streams.get(roomId) ?? [])]
+  async listMediaStreams(sessionId: string) {
+    return [...(this.mediaStreams.get(sessionId) ?? [])]
   }
 
-  async patchStream(roomId: string, sid: string) {
-    const list = this.streams.get(roomId) ?? []
+  async patchMediaStream(sessionId: string, sid: string) {
+    const list = this.mediaStreams.get(sessionId) ?? []
     const found = list.find((s) => s.id === sid)
-    if (!found) throw new Error('Stream not found')
+    if (!found) throw new Error('MediaStream not found')
     return { ...found }
   }
 
-  async deleteStream(roomId: string, sid: string) {
-    this.streams.set(roomId, (this.streams.get(roomId) ?? []).filter((s) => s.id !== sid))
+  async deleteMediaStream(sessionId: string, sid: string) {
+    this.mediaStreams.set(sessionId, (this.mediaStreams.get(sessionId) ?? []).filter((s) => s.id !== sid))
   }
 
-  async addStreamingIn(roomId: string, payload: { url: string }) {
-    const st: Stream = {
+  async addStreamingIn(sessionId: string, payload: { url: string }) {
+    const st: MediaStream = {
       id: `s_in_${Math.random().toString(16).slice(2, 8)}`,
       type: 'forward',
       media: { tracks: [{ id: 't_v', type: 'video', status: 'active', format: { codec: 'h264' } }] },
       info: { label: payload.url },
     }
-    const list = this.streams.get(roomId) ?? []
+    const list = this.mediaStreams.get(sessionId) ?? []
     list.push(st)
-    this.streams.set(roomId, list)
+    this.mediaStreams.set(sessionId, list)
     return st
   }
 
-  async listRecordings(roomId: string) {
-    return [...(this.recordings.get(roomId) ?? [])]
+  async listRecordings(sessionId: string) {
+    return [...(this.recordings.get(sessionId) ?? [])]
   }
-  async startRecording(roomId: string, payload: { container: string; url?: string }) {
-    const rec: ServerSubscription = { id: `rec_${Math.random().toString(16).slice(2, 8)}`, storage: payload.url ?? `/recordings/demo.${payload.container}` }
-    const list = this.recordings.get(roomId) ?? []
+  async startRecording(sessionId: string, payload: { container: string; url?: string }) {
+    const rec: ServerMediaSubscription = { id: `rec_${Math.random().toString(16).slice(2, 8)}`, storage: payload.url ?? `/recordings/demo.${payload.container}` }
+    const list = this.recordings.get(sessionId) ?? []
     list.push(rec)
-    this.recordings.set(roomId, list)
+    this.recordings.set(sessionId, list)
     return rec
   }
-  async stopRecording(roomId: string, id: string) {
-    this.recordings.set(roomId, (this.recordings.get(roomId) ?? []).filter((x) => x.id !== id))
+  async stopRecording(sessionId: string, id: string) {
+    this.recordings.set(sessionId, (this.recordings.get(sessionId) ?? []).filter((x) => x.id !== id))
   }
 
-  async listStreamingOuts(roomId: string) {
-    return [...(this.streamingOuts.get(roomId) ?? [])]
+  async listStreamingOuts(sessionId: string) {
+    return [...(this.streamingOuts.get(sessionId) ?? [])]
   }
-  async startStreamingOut(roomId: string, payload: { url: string }) {
-    const out: ServerSubscription = { id: `out_${Math.random().toString(16).slice(2, 8)}`, url: payload.url }
-    const list = this.streamingOuts.get(roomId) ?? []
+  async startStreamingOut(sessionId: string, payload: { url: string }) {
+    const out: ServerMediaSubscription = { id: `out_${Math.random().toString(16).slice(2, 8)}`, url: payload.url }
+    const list = this.streamingOuts.get(sessionId) ?? []
     list.push(out)
-    this.streamingOuts.set(roomId, list)
+    this.streamingOuts.set(sessionId, list)
     return out
   }
-  async stopStreamingOut(roomId: string, id: string) {
-    this.streamingOuts.set(roomId, (this.streamingOuts.get(roomId) ?? []).filter((x) => x.id !== id))
+  async stopStreamingOut(sessionId: string, id: string) {
+    this.streamingOuts.set(sessionId, (this.streamingOuts.get(sessionId) ?? []).filter((x) => x.id !== id))
   }
 
-  async listAnalytics(roomId: string) {
-    return [...(this.analytics.get(roomId) ?? [])]
+  async listAnalytics(sessionId: string) {
+    return [...(this.analytics.get(sessionId) ?? [])]
   }
-  async startAnalytics(roomId: string, payload: { algorithm: string }) {
-    const a: ServerSubscription = { id: `ana_${Math.random().toString(16).slice(2, 8)}`, analytics: payload.algorithm }
-    const list = this.analytics.get(roomId) ?? []
+  async startAnalytics(sessionId: string, payload: { algorithm: string }) {
+    const a: ServerMediaSubscription = { id: `ana_${Math.random().toString(16).slice(2, 8)}`, analytics: payload.algorithm }
+    const list = this.analytics.get(sessionId) ?? []
     list.push(a)
-    this.analytics.set(roomId, list)
+    this.analytics.set(sessionId, list)
     return a
   }
-  async stopAnalytics(roomId: string, id: string) {
-    this.analytics.set(roomId, (this.analytics.get(roomId) ?? []).filter((x) => x.id !== id))
+  async stopAnalytics(sessionId: string, id: string) {
+    this.analytics.set(sessionId, (this.analytics.get(sessionId) ?? []).filter((x) => x.id !== id))
   }
 
-  async listSipCalls(roomId: string) {
-    return [...(this.sipCalls.get(roomId) ?? [])]
+  async listSipCalls(sessionId: string) {
+    return [...(this.sipCalls.get(sessionId) ?? [])]
   }
-  async makeSipCall(roomId: string, peer: string) {
+  async makeSipCall(sessionId: string, peer: string) {
     const c: SipCall = { id: `sip_${Math.random().toString(16).slice(2, 8)}`, peer, type: 'dial-out' }
-    const list = this.sipCalls.get(roomId) ?? []
+    const list = this.sipCalls.get(sessionId) ?? []
     list.push(c)
-    this.sipCalls.set(roomId, list)
+    this.sipCalls.set(sessionId, list)
     return c
   }
-  async endSipCall(roomId: string, id: string) {
-    this.sipCalls.set(roomId, (this.sipCalls.get(roomId) ?? []).filter((x) => x.id !== id))
+  async endSipCall(sessionId: string, id: string) {
+    this.sipCalls.set(sessionId, (this.sipCalls.get(sessionId) ?? []).filter((x) => x.id !== id))
   }
 
-  async listCascades(roomId: string) {
-    return [...(this.cascades.get(roomId) ?? [])]
+  async listCascades(sessionId: string) {
+    return [...(this.cascades.get(sessionId) ?? [])]
   }
-  async startCascade(roomId: string, payload: { remoteConferenceAddress: string; remoteStreamId: string }) {
+  async startCascade(sessionId: string, payload: { remoteMediaHubAddress: string; remoteMediaStreamId: string }) {
     const c: CascadeInfo = {
       id: `cas_${Math.random().toString(16).slice(2, 8)}`,
-      remoteConferenceAddress: payload.remoteConferenceAddress,
-      remoteStreamId: payload.remoteStreamId,
-      localStreamId: 's_cas_local',
+      remoteMediaHubAddress: payload.remoteMediaHubAddress,
+      remoteMediaStreamId: payload.remoteMediaStreamId,
+      localMediaStreamId: 's_cas_local',
       status: 'active',
     }
-    const list = this.cascades.get(roomId) ?? []
+    const list = this.cascades.get(sessionId) ?? []
     list.push(c)
-    this.cascades.set(roomId, list)
+    this.cascades.set(sessionId, list)
     return c
   }
-  async stopCascade(roomId: string, id: string) {
-    this.cascades.set(roomId, (this.cascades.get(roomId) ?? []).filter((x) => x.id !== id))
+  async stopCascade(sessionId: string, id: string) {
+    this.cascades.set(sessionId, (this.cascades.get(sessionId) ?? []).filter((x) => x.id !== id))
   }
 }

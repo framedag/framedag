@@ -65,7 +65,7 @@ void AudioAgentService::shutdown()
         std::scoped_lock lock(m_mutex);
         links.swap(m_links);
         outputIds.swap(m_outputIds);
-        m_subscriptions.clear();
+        m_mediaSubscriptions.clear();
     }
 
     // 1. Stop mixer thread before tearing down inputs/outputs.
@@ -187,7 +187,7 @@ grpc::Status AudioAgentService::Deinit(grpc::ServerContext* /*context*/,
         std::scoped_lock lock(m_mutex);
         links.swap(m_links);
         outputIds.swap(m_outputIds);
-        m_subscriptions.clear();
+        m_mediaSubscriptions.clear();
     }
     m_mixer->stop();
     for (auto& [id, link] : links) {
@@ -433,7 +433,7 @@ grpc::Status AudioAgentService::Subscribe(grpc::ServerContext* /*context*/,
     }
     {
         std::scoped_lock lock(m_mutex);
-        m_subscriptions[subId] = fromId;
+        m_mediaSubscriptions[subId] = fromId;
     }
     response->set_id(subId);
     return grpc::Status::OK;
@@ -445,7 +445,7 @@ grpc::Status AudioAgentService::Unsubscribe(grpc::ServerContext* /*context*/,
 {
     {
         std::scoped_lock lock(m_mutex);
-        m_subscriptions.erase(request->id());
+        m_mediaSubscriptions.erase(request->id());
     }
     response->set_message("ok");
     return grpc::Status::OK;

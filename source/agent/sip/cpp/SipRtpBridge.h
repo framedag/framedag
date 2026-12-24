@@ -41,7 +41,7 @@ public:
     [[nodiscard]] uint16_t localAudioPort() const noexcept { return m_localAudioPort; }
     [[nodiscard]] uint16_t localVideoPort() const noexcept { return m_localVideoPort; }
 
-    // FrameDestination (outbound room -> SIP peer)
+    // FrameDestination (outbound session -> SIP peer)
     void onFrame(const framedag_base::Frame& frame) override;
 
     [[nodiscard]] uint64_t packetsIn() const noexcept { return m_packetsIn.load(std::memory_order_acquire); }

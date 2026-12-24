@@ -124,14 +124,14 @@ struct AnswerWaiter {
     grpc::ClientContext ctx;
     std::jthread thread;
 
-    void start(std::shared_ptr<grpc::Channel> ch, const std::string& participantId)
+    void start(std::shared_ptr<grpc::Channel> ch, const std::string& endpointId)
     {
-        thread = std::jthread([this, ch = std::move(ch), participantId] {
-            auto stub = framedag::conference_agent::ConferenceAgent::NewStub(ch);
+        thread = std::jthread([this, ch = std::move(ch), endpointId] {
+            auto stub = framedag::media_hub::MediaHub::NewStub(ch);
             framedag::IdRequest req;
-            req.set_id(participantId);
+            req.set_id(endpointId);
             auto reader = stub->ListenToNotifications(&ctx, req);
-            framedag::conference_agent::SignalingNotification notif;
+            framedag::media_hub::SignalingNotification notif;
             while (reader->Read(&notif)) {
                 if (notif.name() == "soac") {
                     auto j = json::parse(notif.data(), nullptr, false);
@@ -262,40 +262,40 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handleRequest(const HttpRequest& 
 }
 
 WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhip(const HttpRequest& req,
-                                                              const std::string& pathRoom,
+                                                              const std::string& pathMediaSession,
                                                               const std::string& query)
 {
     if (req.body().empty()) {
         return makeError(http::status::bad_request, "Empty SDP offer", req.version());
     }
 
-    std::string roomId = pathRoom.empty() ? getQueryParam(query, "room") : pathRoom;
+    std::string sessionId = pathMediaSession.empty() ? getQueryParam(query, "session") : pathMediaSession;
     std::string user = "whip-publisher";
     std::string role = "presenter";
     std::string err;
 
     const std::string token = extractBearerToken(req);
     if (!token.empty()) {
-        if (!m_server->verifyToken(token, roomId, user, role, err)) {
+        if (!m_server->verifyToken(token, sessionId, user, role, err)) {
             return makeError(http::status::unauthorized, err, req.version());
         }
     }
-    if (roomId.empty()) {
-        return makeError(http::status::bad_request, "roomId or Bearer token is required", req.version());
+    if (sessionId.empty()) {
+        return makeError(http::status::bad_request, "sessionId or Bearer token is required", req.version());
     }
 
-    const std::string confEp = m_server->resolveConferenceEndpoint(roomId, err);
-    if (confEp.empty()) {
+    const std::string mediaHubEp = m_server->resolveMediaHubEndpoint(sessionId, err);
+    if (mediaHubEp.empty()) {
         return makeError(http::status::service_unavailable, err, req.version());
     }
 
-    const std::string pid = m_server->nextParticipantId();
-    const std::string streamId = m_server->nextSessionId("whip_");
-    const std::string transportId = "tr-" + streamId;
+    const std::string pid = m_server->nextEndpointId();
+    const std::string mediaStreamId = m_server->nextSessionId("whip_");
+    const std::string transportId = "tr-" + mediaStreamId;
     const std::string resourceId = "res_" + std::to_string(m_idCounter.fetch_add(1));
 
-    auto ch = m_server->getOrCreateChannel(confEp);
-    auto stub = framedag::conference_agent::ConferenceAgent::NewStub(ch);
+    auto ch = m_server->getOrCreateChannel(mediaHubEp);
+    auto stub = framedag::media_hub::MediaHub::NewStub(ch);
 
     AnswerWaiter waiter;
     waiter.start(ch, pid);
@@ -303,15 +303,15 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhip(const HttpRequest&
 
     {
         grpc::ClientContext jctx;
-        framedag::conference_agent::JoinRequest jreq;
-        jreq.set_roomid(roomId);
-        auto* part = jreq.mutable_participant();
+        framedag::media_hub::AttachEndpointRequest jreq;
+        jreq.set_sessionid(sessionId);
+        auto* part = jreq.mutable_endpoint();
         part->set_id(pid);
         part->set_user(user);
         part->set_role(role);
         part->set_portal("whip");
-        framedag::conference_agent::JoinReply jrep;
-        auto st = stub->Join(&jctx, jreq, &jrep);
+        framedag::media_hub::AttachEndpointReply jrep;
+        auto st = stub->AttachEndpoint(&jctx, jreq, &jrep);
         if (!st.ok()) {
             return makeError(http::status::internal_server_error, st.error_message(), req.version());
         }
@@ -320,9 +320,9 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhip(const HttpRequest&
     const auto offerMedia = parseOfferMedia(req.body());
     {
         grpc::ClientContext pctx;
-        framedag::conference_agent::RoomPublish preq;
-        preq.set_participantid(pid);
-        preq.set_streamid(streamId);
+        framedag::media_hub::MediaSessionPublish preq;
+        preq.set_endpointid(pid);
+        preq.set_mediastreamid(mediaStreamId);
         auto* pubInfo = preq.mutable_pubinfo();
         pubInfo->set_type("webrtc");
         pubInfo->set_transportid(transportId);
@@ -345,14 +345,14 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhip(const HttpRequest&
             framedag::IdRequest lreq;
             lreq.set_id(pid);
             framedag::SimpleReply lrep;
-            stub->Leave(&lctx, lreq, &lrep);
+            stub->DetachEndpoint(&lctx, lreq, &lrep);
             return makeError(http::status::internal_server_error, st.error_message(), req.version());
         }
     }
 
     {
         grpc::ClientContext sctx;
-        framedag::conference_agent::SignalingRequest sreq;
+        framedag::media_hub::SignalingRequest sreq;
         sreq.set_id(transportId);
         sreq.mutable_signaling()->set_type("offer");
         sreq.mutable_signaling()->set_sdp(req.body());
@@ -366,16 +366,16 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhip(const HttpRequest&
     const std::string answerSdp = waiter.wait(5000ms);
     if (answerSdp.empty()) {
         grpc::ClientContext uctx;
-        framedag::conference_agent::EndRequest ureq;
-        ureq.set_participantid(pid);
-        ureq.set_sessionid(streamId);
+        framedag::media_hub::EndRequest ureq;
+        ureq.set_endpointid(pid);
+        ureq.set_targetid(mediaStreamId);
         framedag::SimpleReply urep;
         stub->Unpublish(&uctx, ureq, &urep);
         grpc::ClientContext lctx;
         framedag::IdRequest lreq;
         lreq.set_id(pid);
         framedag::SimpleReply lrep;
-        stub->Leave(&lctx, lreq, &lrep);
+        stub->DetachEndpoint(&lctx, lreq, &lrep);
         return makeError(http::status::gateway_timeout, "Timed out waiting for SDP answer",
                          req.version());
     }
@@ -384,7 +384,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhip(const HttpRequest&
     {
         std::scoped_lock lock(m_mutex);
         m_resources[resourceId] = WhipWhepResource{
-            resourceId, true, pid, streamId, transportId, roomId, confEp, etag};
+            resourceId, true, pid, mediaStreamId, transportId, sessionId, mediaHubEp, etag};
     }
 
     framedag_base::MetricsRegistry::instance().incrementCounter(
@@ -401,14 +401,14 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhip(const HttpRequest&
 }
 
 WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhep(const HttpRequest& req,
-                                                              const std::string& pathRoom,
+                                                              const std::string& pathMediaSession,
                                                               const std::string& query)
 {
     if (req.body().empty()) {
         return makeError(http::status::bad_request, "Empty SDP offer", req.version());
     }
 
-    std::string roomId = pathRoom.empty() ? getQueryParam(query, "room") : pathRoom;
+    std::string sessionId = pathMediaSession.empty() ? getQueryParam(query, "session") : pathMediaSession;
     const std::string requestedStream = getQueryParam(query, "stream");
     std::string user = "whep-viewer";
     std::string role = "viewer";
@@ -416,29 +416,29 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhep(const HttpRequest&
 
     const std::string token = extractBearerToken(req);
     if (!token.empty()) {
-        if (!m_server->verifyToken(token, roomId, user, role, err)) {
+        if (!m_server->verifyToken(token, sessionId, user, role, err)) {
             return makeError(http::status::unauthorized, err, req.version());
         }
     }
-    if (roomId.empty()) {
-        return makeError(http::status::bad_request, "roomId or Bearer token is required", req.version());
+    if (sessionId.empty()) {
+        return makeError(http::status::bad_request, "sessionId or Bearer token is required", req.version());
     }
 
-    const std::string confEp = m_server->resolveConferenceEndpoint(roomId, err);
-    if (confEp.empty()) {
+    const std::string mediaHubEp = m_server->resolveMediaHubEndpoint(sessionId, err);
+    if (mediaHubEp.empty()) {
         return makeError(http::status::service_unavailable, err, req.version());
     }
 
-    auto ch = m_server->getOrCreateChannel(confEp);
-    auto stub = framedag::conference_agent::ConferenceAgent::NewStub(ch);
+    auto ch = m_server->getOrCreateChannel(mediaHubEp);
+    auto stub = framedag::media_hub::MediaHub::NewStub(ch);
 
     std::string targetStreamId = requestedStream;
     bool targetHasAudio = true;
     bool targetHasVideo = true;
     {
         grpc::ClientContext gctx;
-        framedag::conference_agent::StreamsReply srep;
-        auto st = stub->GetStreams(&gctx, framedag::Empty{}, &srep);
+        framedag::media_hub::MediaStreamsReply srep;
+        auto st = stub->GetMediaStreams(&gctx, framedag::Empty{}, &srep);
         if (!st.ok()) {
             return makeError(http::status::internal_server_error, st.error_message(), req.version());
         }
@@ -477,7 +477,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhep(const HttpRequest&
         }
     }
 
-    const std::string pid = m_server->nextParticipantId();
+    const std::string pid = m_server->nextEndpointId();
     const std::string subId = m_server->nextSessionId("whep_");
     const std::string transportId = "tr-" + subId;
     const std::string resourceId = "res_" + std::to_string(m_idCounter.fetch_add(1));
@@ -488,15 +488,15 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhep(const HttpRequest&
 
     {
         grpc::ClientContext jctx;
-        framedag::conference_agent::JoinRequest jreq;
-        jreq.set_roomid(roomId);
-        auto* part = jreq.mutable_participant();
+        framedag::media_hub::AttachEndpointRequest jreq;
+        jreq.set_sessionid(sessionId);
+        auto* part = jreq.mutable_endpoint();
         part->set_id(pid);
         part->set_user(user);
         part->set_role(role);
         part->set_portal("whep");
-        framedag::conference_agent::JoinReply jrep;
-        auto st = stub->Join(&jctx, jreq, &jrep);
+        framedag::media_hub::AttachEndpointReply jrep;
+        auto st = stub->AttachEndpoint(&jctx, jreq, &jrep);
         if (!st.ok()) {
             return makeError(http::status::internal_server_error, st.error_message(), req.version());
         }
@@ -505,9 +505,9 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhep(const HttpRequest&
     const auto offerMedia = parseOfferMedia(req.body());
     {
         grpc::ClientContext subCtx;
-        framedag::conference_agent::RoomSubscribe sreq;
-        sreq.set_participantid(pid);
-        sreq.set_subscriptionid(subId);
+        framedag::media_hub::MediaSessionSubscribe sreq;
+        sreq.set_endpointid(pid);
+        sreq.set_mediasubscriptionid(subId);
         auto* info = sreq.mutable_subinfo();
         info->set_type("webrtc");
         info->set_transportid(transportId);
@@ -524,14 +524,14 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhep(const HttpRequest&
             framedag::IdRequest lreq;
             lreq.set_id(pid);
             framedag::SimpleReply lrep;
-            stub->Leave(&lctx, lreq, &lrep);
+            stub->DetachEndpoint(&lctx, lreq, &lrep);
             return makeError(http::status::internal_server_error, st.error_message(), req.version());
         }
     }
 
     {
         grpc::ClientContext sctx;
-        framedag::conference_agent::SignalingRequest sreq;
+        framedag::media_hub::SignalingRequest sreq;
         sreq.set_id(transportId);
         sreq.mutable_signaling()->set_type("offer");
         sreq.mutable_signaling()->set_sdp(req.body());
@@ -545,16 +545,16 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhep(const HttpRequest&
     const std::string answerSdp = waiter.wait(5000ms);
     if (answerSdp.empty()) {
         grpc::ClientContext uctx;
-        framedag::conference_agent::EndRequest ureq;
-        ureq.set_participantid(pid);
-        ureq.set_sessionid(subId);
+        framedag::media_hub::EndRequest ureq;
+        ureq.set_endpointid(pid);
+        ureq.set_targetid(subId);
         framedag::SimpleReply urep;
         stub->Unsubscribe(&uctx, ureq, &urep);
         grpc::ClientContext lctx;
         framedag::IdRequest lreq;
         lreq.set_id(pid);
         framedag::SimpleReply lrep;
-        stub->Leave(&lctx, lreq, &lrep);
+        stub->DetachEndpoint(&lctx, lreq, &lrep);
         return makeError(http::status::gateway_timeout, "Timed out waiting for SDP answer",
                          req.version());
     }
@@ -563,7 +563,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePostWhep(const HttpRequest&
     {
         std::scoped_lock lock(m_mutex);
         m_resources[resourceId] = WhipWhepResource{
-            resourceId, false, pid, subId, transportId, roomId, confEp, etag};
+            resourceId, false, pid, subId, transportId, sessionId, mediaHubEp, etag};
     }
 
     framedag_base::MetricsRegistry::instance().incrementCounter(
@@ -593,7 +593,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePatchResource(const HttpReq
         resource = it->second;
     }
 
-    auto stub = m_server->conferenceStub(resource.confEndpoint);
+    auto stub = m_server->mediaHubStub(resource.mediaHubEndpoint);
     std::string currentMid = "0";
     int currentMlineIdx = -1;
     forEachLine(req.body(), [&](std::string_view line) {
@@ -603,7 +603,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePatchResource(const HttpReq
             currentMid.assign(line.substr(6));
         } else if (line.starts_with("a=candidate:")) {
             grpc::ClientContext ctx;
-            framedag::conference_agent::SignalingRequest sreq;
+            framedag::media_hub::SignalingRequest sreq;
             sreq.set_id(resource.transportId);
             auto* sig = sreq.mutable_signaling();
             sig->set_type("candidate");
@@ -615,7 +615,7 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handlePatchResource(const HttpReq
             stub->OnSessionSignaling(&ctx, sreq, &srep);
         } else if (line == "a=end-of-candidates") {
             grpc::ClientContext ctx;
-            framedag::conference_agent::SignalingRequest sreq;
+            framedag::media_hub::SignalingRequest sreq;
             sreq.set_id(resource.transportId);
             auto* sig = sreq.mutable_signaling();
             sig->set_type("candidate");
@@ -649,12 +649,12 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handleDeleteResource(const HttpRe
         m_resources.erase(it);
     }
 
-    auto stub = m_server->conferenceStub(resource.confEndpoint);
+    auto stub = m_server->mediaHubStub(resource.mediaHubEndpoint);
     {
         grpc::ClientContext ctx;
-        framedag::conference_agent::EndRequest ereq;
-        ereq.set_participantid(resource.participantId);
-        ereq.set_sessionid(resource.sessionId);
+        framedag::media_hub::EndRequest ereq;
+        ereq.set_endpointid(resource.endpointId);
+        ereq.set_targetid(resource.mediaTargetId);
         framedag::SimpleReply erep;
         if (isWhip) {
             stub->Unpublish(&ctx, ereq, &erep);
@@ -665,9 +665,9 @@ WhipWhepHandler::HttpResponse WhipWhepHandler::handleDeleteResource(const HttpRe
     {
         grpc::ClientContext lctx;
         framedag::IdRequest lreq;
-        lreq.set_id(resource.participantId);
+        lreq.set_id(resource.endpointId);
         framedag::SimpleReply lrep;
-        stub->Leave(&lctx, lreq, &lrep);
+        stub->DetachEndpoint(&lctx, lreq, &lrep);
     }
 
     HttpResponse res{http::status::ok, req.version()};

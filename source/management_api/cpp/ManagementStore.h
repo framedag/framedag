@@ -64,7 +64,7 @@ struct AuditLogRecord {
 
 struct ConsumedTokenRecord {
     std::string jti;
-    std::string roomId;
+    std::string sessionId;
     std::string user;
     std::string role;
     std::string host;
@@ -122,21 +122,21 @@ public:
                         int statusCode);
     [[nodiscard]] std::vector<AuditLogRecord> listAuditLogs(int limit = 100) const;
 
-    // Rooms CRUD (cluster-wide for authorized principals)
-    std::optional<nlohmann::json> createRoom(const std::string& ownerId,
+    // MediaSessions CRUD (cluster-wide for authorized principals)
+    std::optional<nlohmann::json> createMediaSession(const std::string& ownerId,
                                              const std::string& name,
                                              const nlohmann::json& options = nlohmann::json::object());
-    [[nodiscard]] std::optional<nlohmann::json> getRoomById(const std::string& roomId) const;
-    [[nodiscard]] std::vector<nlohmann::json> listRooms(int page = 1, int perPage = 50) const;
-    std::optional<nlohmann::json> updateRoom(const std::string& roomId,
+    [[nodiscard]] std::optional<nlohmann::json> getMediaSessionById(const std::string& sessionId) const;
+    [[nodiscard]] std::vector<nlohmann::json> listMediaSessions(int page = 1, int perPage = 50) const;
+    std::optional<nlohmann::json> updateMediaSession(const std::string& sessionId,
                                              const nlohmann::json& updates);
-    bool deleteRoom(const std::string& roomId);
+    bool deleteMediaSession(const std::string& sessionId);
 
-    // One-time Room JWT tracking
+    // One-time MediaSession JWT tracking
     bool registerTokenJti(const ConsumedTokenRecord& rec);
     std::optional<ConsumedTokenRecord> consumeTokenJti(const std::string& jti, int64_t nowSec);
 
-    static nlohmann::json defaultRoomConfig(const std::string& id,
+    static nlohmann::json defaultMediaSessionConfig(const std::string& id,
                                             const std::string& name,
                                             const nlohmann::json& options);
 

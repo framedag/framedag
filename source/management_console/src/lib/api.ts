@@ -7,12 +7,12 @@ import type {
   EndpointConfig,
   IFrameDAGManagementClient,
   LoginResponse,
-  Participant,
-  RoomConfig,
-  RoomCreatePayload,
-  ServerSubscription,
+  Endpoint,
+  MediaSessionConfig,
+  MediaSessionCreatePayload,
+  ServerMediaSubscription,
   SipCall,
-  Stream,
+  MediaStream,
   TokenRequest,
 } from './types'
 import { normalizeBaseUrl } from './utils'
@@ -201,217 +201,217 @@ export class FrameDAGManagementClient implements IFrameDAGManagementClient {
     return this.request<AuditLogRecord[]>(`/v1/audit-logs?limit=${limit}`)
   }
 
-  // Rooms
-  listRooms(page = 1, perPage = 100): Promise<RoomConfig[]> {
-    return this.request<RoomConfig[]>(`/v1/rooms?page=${page}&per_page=${perPage}`)
+  // MediaSessions
+  listMediaSessions(page = 1, perPage = 100): Promise<MediaSessionConfig[]> {
+    return this.request<MediaSessionConfig[]>(`/v1/sessions?page=${page}&per_page=${perPage}`)
   }
 
-  getRoom(roomId: string): Promise<RoomConfig> {
-    return this.request<RoomConfig>(`/v1/rooms/${encodeURIComponent(roomId)}`)
+  getMediaSession(sessionId: string): Promise<MediaSessionConfig> {
+    return this.request<MediaSessionConfig>(`/v1/sessions/${encodeURIComponent(sessionId)}`)
   }
 
-  createRoom(payload: RoomCreatePayload): Promise<RoomConfig> {
-    return this.request<RoomConfig>('/v1/rooms', { method: 'POST', body: payload })
+  createMediaSession(payload: MediaSessionCreatePayload): Promise<MediaSessionConfig> {
+    return this.request<MediaSessionConfig>('/v1/sessions', { method: 'POST', body: payload })
   }
 
-  updateRoom(roomId: string, patch: Partial<RoomConfig>): Promise<RoomConfig> {
-    return this.request<RoomConfig>(`/v1/rooms/${encodeURIComponent(roomId)}`, {
+  updateMediaSession(sessionId: string, patch: Partial<MediaSessionConfig>): Promise<MediaSessionConfig> {
+    return this.request<MediaSessionConfig>(`/v1/sessions/${encodeURIComponent(sessionId)}`, {
       method: 'PUT',
       body: patch,
     })
   }
 
-  async deleteRoom(roomId: string): Promise<void> {
-    await this.request<string>(`/v1/rooms/${encodeURIComponent(roomId)}`, {
+  async deleteMediaSession(sessionId: string): Promise<void> {
+    await this.request<string>(`/v1/sessions/${encodeURIComponent(sessionId)}`, {
       method: 'DELETE',
       expectText: true,
     })
   }
 
-  // Room JWT Token
-  createToken(roomId: string, req: TokenRequest): Promise<string> {
-    return this.request<string>(`/v1/rooms/${encodeURIComponent(roomId)}/tokens`, {
+  // MediaSession JWT Token
+  createToken(sessionId: string, req: TokenRequest): Promise<string> {
+    return this.request<string>(`/v1/sessions/${encodeURIComponent(sessionId)}/tokens`, {
       method: 'POST',
       body: req,
       expectText: true,
     })
   }
 
-  // Participants
-  listParticipants(roomId: string): Promise<Participant[]> {
-    return this.request<Participant[]>(`/v1/rooms/${encodeURIComponent(roomId)}/participants`)
+  // Endpoints
+  listEndpoints(sessionId: string): Promise<Endpoint[]> {
+    return this.request<Endpoint[]>(`/v1/sessions/${encodeURIComponent(sessionId)}/endpoints`)
   }
 
-  patchParticipant(
-    roomId: string,
-    participantId: string,
+  patchEndpoint(
+    sessionId: string,
+    endpointId: string,
     patch: Record<string, unknown>,
-  ): Promise<Participant> {
-    return this.request<Participant>(
-      `/v1/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(participantId)}`,
+  ): Promise<Endpoint> {
+    return this.request<Endpoint>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/endpoints/${encodeURIComponent(endpointId)}`,
       { method: 'PATCH', body: patch },
     )
   }
 
-  async dropParticipant(roomId: string, participantId: string): Promise<void> {
+  async dropEndpoint(sessionId: string, endpointId: string): Promise<void> {
     await this.request<string>(
-      `/v1/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(participantId)}`,
+      `/v1/sessions/${encodeURIComponent(sessionId)}/endpoints/${encodeURIComponent(endpointId)}`,
       { method: 'DELETE', expectText: true },
     )
   }
 
-  // Streams
-  listStreams(roomId: string): Promise<Stream[]> {
-    return this.request<Stream[]>(`/v1/rooms/${encodeURIComponent(roomId)}/streams`)
+  // MediaStreams
+  listMediaStreams(sessionId: string): Promise<MediaStream[]> {
+    return this.request<MediaStream[]>(`/v1/sessions/${encodeURIComponent(sessionId)}/media-streams`)
   }
 
-  patchStream(
-    roomId: string,
-    streamId: string,
+  patchMediaStream(
+    sessionId: string,
+    mediaStreamId: string,
     commands: Array<Record<string, unknown>>,
-  ): Promise<Stream> {
-    return this.request<Stream>(
-      `/v1/rooms/${encodeURIComponent(roomId)}/streams/${encodeURIComponent(streamId)}`,
+  ): Promise<MediaStream> {
+    return this.request<MediaStream>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/media-streams/${encodeURIComponent(mediaStreamId)}`,
       { method: 'PATCH', body: commands },
     )
   }
 
-  async deleteStream(roomId: string, streamId: string): Promise<void> {
+  async deleteMediaStream(sessionId: string, mediaStreamId: string): Promise<void> {
     await this.request<string>(
-      `/v1/rooms/${encodeURIComponent(roomId)}/streams/${encodeURIComponent(streamId)}`,
+      `/v1/sessions/${encodeURIComponent(sessionId)}/media-streams/${encodeURIComponent(mediaStreamId)}`,
       { method: 'DELETE', expectText: true },
     )
   }
 
   addStreamingIn(
-    roomId: string,
+    sessionId: string,
     payload: { url: string; transportProtocol?: string },
-  ): Promise<Stream> {
-    return this.request<Stream>(`/v1/rooms/${encodeURIComponent(roomId)}/streaming-ins`, {
+  ): Promise<MediaStream> {
+    return this.request<MediaStream>(`/v1/sessions/${encodeURIComponent(sessionId)}/streaming-ins`, {
       method: 'POST',
       body: payload,
     })
   }
 
   // Recordings
-  listRecordings(roomId: string): Promise<ServerSubscription[]> {
-    return this.request<ServerSubscription[]>(`/v1/rooms/${encodeURIComponent(roomId)}/recordings`)
+  listRecordings(sessionId: string): Promise<ServerMediaSubscription[]> {
+    return this.request<ServerMediaSubscription[]>(`/v1/sessions/${encodeURIComponent(sessionId)}/recordings`)
   }
 
   startRecording(
-    roomId: string,
+    sessionId: string,
     payload: {
       media: { audio?: { from: string }; video?: { from: string } }
       container: string
       url?: string
     },
-  ): Promise<ServerSubscription> {
-    return this.request<ServerSubscription>(`/v1/rooms/${encodeURIComponent(roomId)}/recordings`, {
+  ): Promise<ServerMediaSubscription> {
+    return this.request<ServerMediaSubscription>(`/v1/sessions/${encodeURIComponent(sessionId)}/recordings`, {
       method: 'POST',
       body: payload,
     })
   }
 
-  async stopRecording(roomId: string, id: string): Promise<void> {
+  async stopRecording(sessionId: string, id: string): Promise<void> {
     await this.request<string>(
-      `/v1/rooms/${encodeURIComponent(roomId)}/recordings/${encodeURIComponent(id)}`,
+      `/v1/sessions/${encodeURIComponent(sessionId)}/recordings/${encodeURIComponent(id)}`,
       { method: 'DELETE', expectText: true },
     )
   }
 
   // Streaming Outs
-  listStreamingOuts(roomId: string): Promise<ServerSubscription[]> {
-    return this.request<ServerSubscription[]>(
-      `/v1/rooms/${encodeURIComponent(roomId)}/streaming-outs`,
+  listStreamingOuts(sessionId: string): Promise<ServerMediaSubscription[]> {
+    return this.request<ServerMediaSubscription[]>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/streaming-outs`,
     )
   }
 
   startStreamingOut(
-    roomId: string,
+    sessionId: string,
     payload: {
       media: { audio?: { from: string }; video?: { from: string } }
       protocol: string
       url: string
     },
-  ): Promise<ServerSubscription> {
-    return this.request<ServerSubscription>(
-      `/v1/rooms/${encodeURIComponent(roomId)}/streaming-outs`,
+  ): Promise<ServerMediaSubscription> {
+    return this.request<ServerMediaSubscription>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/streaming-outs`,
       { method: 'POST', body: payload },
     )
   }
 
-  async stopStreamingOut(roomId: string, id: string): Promise<void> {
+  async stopStreamingOut(sessionId: string, id: string): Promise<void> {
     await this.request<string>(
-      `/v1/rooms/${encodeURIComponent(roomId)}/streaming-outs/${encodeURIComponent(id)}`,
+      `/v1/sessions/${encodeURIComponent(sessionId)}/streaming-outs/${encodeURIComponent(id)}`,
       { method: 'DELETE', expectText: true },
     )
   }
 
   // Analytics
-  listAnalytics(roomId: string): Promise<ServerSubscription[]> {
-    return this.request<ServerSubscription[]>(`/v1/rooms/${encodeURIComponent(roomId)}/analytics`)
+  listAnalytics(sessionId: string): Promise<ServerMediaSubscription[]> {
+    return this.request<ServerMediaSubscription[]>(`/v1/sessions/${encodeURIComponent(sessionId)}/analytics`)
   }
 
   startAnalytics(
-    roomId: string,
+    sessionId: string,
     payload: { media: { audio?: { from: string }; video?: { from: string } }; algorithm: string },
-  ): Promise<ServerSubscription> {
-    return this.request<ServerSubscription>(`/v1/rooms/${encodeURIComponent(roomId)}/analytics`, {
+  ): Promise<ServerMediaSubscription> {
+    return this.request<ServerMediaSubscription>(`/v1/sessions/${encodeURIComponent(sessionId)}/analytics`, {
       method: 'POST',
       body: payload,
     })
   }
 
-  async stopAnalytics(roomId: string, id: string): Promise<void> {
+  async stopAnalytics(sessionId: string, id: string): Promise<void> {
     await this.request<string>(
-      `/v1/rooms/${encodeURIComponent(roomId)}/analytics/${encodeURIComponent(id)}`,
+      `/v1/sessions/${encodeURIComponent(sessionId)}/analytics/${encodeURIComponent(id)}`,
       { method: 'DELETE', expectText: true },
     )
   }
 
   // SIP Calls
-  listSipCalls(roomId: string): Promise<SipCall[]> {
-    return this.request<SipCall[]>(`/v1/rooms/${encodeURIComponent(roomId)}/sipcalls`)
+  listSipCalls(sessionId: string): Promise<SipCall[]> {
+    return this.request<SipCall[]>(`/v1/sessions/${encodeURIComponent(sessionId)}/sipcalls`)
   }
 
-  makeSipCall(roomId: string, peer: string): Promise<SipCall> {
-    return this.request<SipCall>(`/v1/rooms/${encodeURIComponent(roomId)}/sipcalls`, {
+  makeSipCall(sessionId: string, peer: string): Promise<SipCall> {
+    return this.request<SipCall>(`/v1/sessions/${encodeURIComponent(sessionId)}/sipcalls`, {
       method: 'POST',
       body: { peer },
     })
   }
 
-  async endSipCall(roomId: string, callId: string): Promise<void> {
+  async endSipCall(sessionId: string, callId: string): Promise<void> {
     await this.request<string>(
-      `/v1/rooms/${encodeURIComponent(roomId)}/sipcalls/${encodeURIComponent(callId)}`,
+      `/v1/sessions/${encodeURIComponent(sessionId)}/sipcalls/${encodeURIComponent(callId)}`,
       { method: 'DELETE', expectText: true },
     )
   }
 
   // Cascades
-  listCascades(roomId: string): Promise<CascadeInfo[]> {
-    return this.request<CascadeInfo[]>(`/v1/rooms/${encodeURIComponent(roomId)}/cascades`)
+  listCascades(sessionId: string): Promise<CascadeInfo[]> {
+    return this.request<CascadeInfo[]>(`/v1/sessions/${encodeURIComponent(sessionId)}/cascades`)
   }
 
   startCascade(
-    roomId: string,
+    sessionId: string,
     payload: {
-      remoteConferenceAddress: string
-      remoteRoomId?: string
-      remoteStreamId: string
+      remoteMediaHubAddress: string
+      remoteSessionId?: string
+      remoteMediaStreamId: string
       useTls?: boolean
       tlsCaFile?: string
     },
   ): Promise<CascadeInfo> {
-    return this.request<CascadeInfo>(`/v1/rooms/${encodeURIComponent(roomId)}/cascades`, {
+    return this.request<CascadeInfo>(`/v1/sessions/${encodeURIComponent(sessionId)}/cascades`, {
       method: 'POST',
       body: payload,
     })
   }
 
-  async stopCascade(roomId: string, id: string): Promise<void> {
+  async stopCascade(sessionId: string, id: string): Promise<void> {
     await this.request<string>(
-      `/v1/rooms/${encodeURIComponent(roomId)}/cascades/${encodeURIComponent(id)}`,
+      `/v1/sessions/${encodeURIComponent(sessionId)}/cascades/${encodeURIComponent(id)}`,
       { method: 'DELETE', expectText: true },
     )
   }

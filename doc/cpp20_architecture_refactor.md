@@ -26,7 +26,7 @@ flowchart TB
         Portal["portal (WebSocket + FrameDAG JSON 信令网关)"]
         MgmtAPI["management_api (HTTP REST + 状态存储)"]
         Cluster["cluster_manager (节点调度与健康检查)"]
-        Conf["conference_agent (房间 / 流 / 布局控制器)"]
+        Conf["media_hub (会话 / 流 / 布局控制器)"]
     end
 
     subgraph MediaPlane["媒体面 (纯 C++20 / 进程内或独立微服务)"]
@@ -102,7 +102,7 @@ flowchart TB
 
 | 模块 | 决策 | 说明 |
 | --- | --- | --- |
-| `source/protos` (核心 10 个 `.proto`) | **保留并升级** | `format`, `access_agent`, `process_agent` 保留在 `package framedag;` 并通过 `import public` 传递导出；7 个服务 proto（`cluster_manager`, `conference_agent`, `webrtc_agent`, `audio_agent`, `video_agent`, `node_manager`, `internal`）按服务划分子包（如 `framedag.webrtc_agent`），消除原 Node.js 分root加载时的同名消息冲突 |
+| `source/protos` (核心 10 个 `.proto`) | **保留并升级** | `format`, `access_agent`, `process_agent` 保留在 `package framedag;` 并通过 `import public` 传递导出；7 个服务 proto（`cluster_manager`, `media_hub`, `webrtc_agent`, `audio_agent`, `video_agent`, `node_manager`, `internal`）按服务划分子包（如 `framedag.webrtc_agent`），消除原 Node.js 分root加载时的同名消息冲突 |
 | `source/core/common` | **保留并重构** | `spdlog` 日志、`io_context`、`steady_timer`、RTP/RTCP 工具 |
 | `source/core/rtc_adapter` | **保留并升级** | 升级至 WebRTC M161，封装为 ABI 隔离动态库 `libframedag_rtc_adapter.so` |
 | `source/core/framedag_base` | **保留并重构** | 剥离 M59，引入原生 `I420Buffer`、FFmpeg 6 编解码器、`libyuv` 转换器、现代 C++20 流水线与选择器 |
@@ -110,7 +110,7 @@ flowchart TB
 | `audio_agent` | **Phase 3 迁移** | 原生 PCM 混音 + FFmpeg/`libopus` + gRPC 服务 |
 | `video_agent` | **Phase 3 迁移** | `SoftVideoCompositor` + `FFmpegFrameEncoder/Decoder` + gRPC 服务 |
 | `cluster_manager` | **Phase 4 迁移** | C++20 gRPC 集群注册、心跳与负载调度 |
-| `conference_agent` | **Phase 4 迁移** | C++20 gRPC 房间、流、订阅、布局状态机 |
+| `media_hub` | **Phase 4 迁移** | C++20 gRPC 会话、媒体流、媒体订阅、布局状态机 |
 | `management_api` | **Phase 4 迁移** | C++20 HTTP REST API + SQLite/MongoDB 适配 |
 | `portal` | **Phase 5 迁移** | C++20 WebSocket + FrameDAG JSON 信令网关 |
 | `recording`, `streaming`, `cascading` | **纯 C++20 轻量化重建** | 已落地为 `framedag_recording_agent`、`framedag_streaming_agent` (+ WHIP/WHEP) 与 `CascadeBridge` |
@@ -139,12 +139,12 @@ flowchart TB
   - 通过 `tests/mcu/` 5 个测试套验证 Opus/G.711 编解码、mix-minus 与 VAD、视频合屏色块与 VP8 闭环、Audio/Video gRPC 生命周期及三代理（Audio + Video + WebRTC）跨进程内部 TCP 媒体转发（全部 14/14 测试通过）。
 - **Phase 4（控制面服务 — 当前已落地）**：
   - 在 `source/cluster_manager/cpp/` 实现纯 C++20 `cluster_manager`：全部 13 个 `framedag.cluster_manager.ClusterManager` gRPC 接口、6 种调度策略（`least-used`/`most-used`/`last-used`/`round-robin`/`randomly-pick`/`weight-robin`）、区域/ISP/视频编解码能力匹配、任务预留与可中断心跳超时驱逐，以及独立可执行文件 `framedag_cluster_manager`。
-  - 在 `source/agent/conference/cpp/` 实现纯 C++20 `conference_agent`：房间/参与者/流/订阅/混流视图状态机、OAM gRPC 接口、基于 `MediaAgentBridge` 的 `ClusterManager`/`WebRtcAgent`/`AudioAgent`/`VideoAgent` 实时编排与 `onTransportProgress`/SDP/布局/VAD 通知中继，以及独立可执行文件 `framedag_conference_agent`。
-  - 在 `source/management_api/cpp/` 实现纯 C++20 `management_api`：Crow HTTP/1.1 REST（支持 keep-alive 与 chunked request）服务、OpenSSL 3 HMAC-SHA256 `MAuth` 认证、SQLite 3 持久化（services/rooms/一次性签名 token）、通过 gRPC 代理至 `ConferenceAgent` 的房间实时 OAM 接口，以及独立可执行文件 `framedag_management_api`。
-  - 通过 `tests/control/` 3 个测试套验证集群调度与心跳驱逐、五服务（ClusterManager + WebRTC + Audio + Video + Conference）全链路编排、MAuth/SQLite 与 HTTP REST → gRPC OAM 代理（全部 17/17 测试通过）。
+  - 在 `source/agent/media_hub/cpp/` 实现纯 C++20 `media_hub`：会话/端点/媒体流/媒体订阅/混流视图状态机、OAM gRPC 接口、基于 `MediaAgentBridge` 的 `ClusterManager`/`WebRtcAgent`/`AudioAgent`/`VideoAgent` 实时编排与 `onTransportProgress`/SDP/布局/VAD 通知中继，以及独立可执行文件 `framedag_media_hub`。
+  - 在 `source/management_api/cpp/` 实现纯 C++20 `management_api`：Crow HTTP/1.1 REST（支持 keep-alive 与 chunked request）服务、OpenSSL 3 HMAC-SHA256 `MAuth` 认证、SQLite 3 持久化（services/sessions/一次性签名 token）、通过 gRPC 代理至 `MediaHub` 的会话实时 OAM 接口，以及独立可执行文件 `framedag_management_api`。
+  - 通过 `tests/control/` 3 个测试套验证集群调度与心跳驱逐、五服务（ClusterManager + WebRTC + Audio + Video + MediaHub）全链路编排、MAuth/SQLite 与 HTTP REST → gRPC OAM 代理（全部 17/17 测试通过）。
 - **Phase 5（信令网关、打包与清理 — 当前已落地）**：
-  - 在 `source/portal/cpp/` 实现纯 C++20 `portal`：Crow RFC 6455 WebSocket 服务 + IXWebSocket 客户端协议验证、同端口 HTTP `GET /health`、通过 `ManagementApiServer` 校验一次性签名 Token（支持离线 HMAC 回退）、`ClusterManager` 调度与注册、完整 FrameDAG JSON 信令事件（`login`/`logout`/`refreshReconnectionTicket`/`text`/`publish`/`unpublish`/`subscribe`/`unsubscribe`/`soac`/`stream-control`/`subscription-control`）及 `ConferenceAgent` 通知推送，产出独立二进制 `framedag_portal`（默认 `8080`）。
-  - 在 `tests/portal/test_portal_e2e.cpp` 完成七服务（ClusterManager + WebRtcAgent + AudioAgent + VideoAgent + ConferenceAgent + ManagementApi + Portal）全链路端到端集成测试（HTTP MAuth 建房/签发 Token → Token 防重放 → WebSocket 登录/聊天/发布/真实 SDP Answer 中继/订阅 SFU 与 MCU 混流/流控/登出）。
+  - 在 `source/portal/cpp/` 实现纯 C++20 `portal`：Crow RFC 6455 WebSocket 服务 + IXWebSocket 客户端协议验证、同端口 HTTP `GET /health`、通过 `ManagementApiServer` 校验一次性签名 Token（支持离线 HMAC 回退）、`ClusterManager` 调度与注册、完整 FrameDAG JSON 信令事件（`login`/`logout`/`refreshReconnectionTicket`/`text`/`publish`/`unpublish`/`subscribe`/`unsubscribe`/`soac`/`media-stream-control`/`media-subscription-control`）及 `MediaHub` 通知推送，产出独立二进制 `framedag_portal`（默认 `8080`）。
+  - 在 `tests/portal/test_portal_e2e.cpp` 完成七服务（ClusterManager + WebRtcAgent + AudioAgent + VideoAgent + MediaHub + ManagementApi + Portal）全链路端到端集成测试（HTTP MAuth 创建会话/签发 Token → Token 防重放 → WebSocket 登录/聊天/发布/真实 SDP Answer 中继/订阅 SFU 与 MCU 混流/流控/登出）。
   - 提供多阶段 `docker/Dockerfile`、`scripts/start_framedag.sh`、`deploy/systemd/framedag.service` 与更新后的 `README.md`。
   - 彻底清理全部遗留 Node.js（`.js`、`package.json`、`binding*.gyp`）、被剔除边缘模块（`sip`/`quic`/`recording`/`streaming`/`analytics` 等）与 M59/MSDK/VCM/Licode/补丁文件，仓库内 `.js`/`binding*.gyp`/`package.json` 数量清零。
   - 清理 `build/` 后从零全量构建，18/18 CTest 测试通过，7 个独立二进制与 `libframedag_rtc_adapter.so` ABI 隔离边界全部验证通过。
@@ -175,12 +175,12 @@ flowchart TB
 
 - **Prometheus `/metrics` 指标与独立 HTTP 端点（`source/core/common/Metrics.{h,cpp}`）**：
   - 新增 `framedag_base::MetricsRegistry`（Counter / Gauge 文本 Exposition 格式）与 `framedag_base::MetricsHttpServer`（`GET /metrics` 与 `GET /health`）。
-  - `ManagementApiServer` 与 `PortalServer`（明文与 TLS 升级会话）直接暴露 `GET /metrics` 并接入核心业务计数器/仪表；`framedag_cluster_manager`、`framedag_webrtc_agent`、`framedag_audio_agent`、`framedag_video_agent`、`framedag_conference_agent` 支持 `--metrics-port <port>` 启动独立指标服务。
+  - `ManagementApiServer` 与 `PortalServer`（明文与 TLS 升级会话）直接暴露 `GET /metrics` 并接入核心业务计数器/仪表；`framedag_cluster_manager`、`framedag_webrtc_agent`、`framedag_audio_agent`、`framedag_video_agent`、`framedag_media_hub` 支持 `--metrics-port <port>` 启动独立指标服务。
 - **集群 Worker 可靠性（`source/cluster_manager/cpp/ClusterWorkerClient.{h,cpp}`）**：
   - 抽象静态库 `framedag_cluster_client`，封装 `KeepAlive` 后台心跳线程、动态 `loadProvider` 负载上报、心跳失败自动重新 `Join`（记录 `rejoinCount()`）以及停止时 `Quit`。
-  - 接入 `webrtc`/`audio`/`video`/`conference`（新增 `--cluster` 与 `--worker-id` 参数，同步更新 `scripts/start_framedag.sh`）以及 `PortalServer`。
+  - 接入 `webrtc`/`audio`/`video`/`media_hub`（新增 `--cluster` 与 `--worker-id` 参数，同步更新 `scripts/start_framedag.sh`）以及 `PortalServer`。
 - **Portal WebSocket `relogin` 会话恢复（`source/portal/cpp/PortalServer.{h,cpp}`）**：
-  - 在 `login` 与 `refreshReconnectionTicket` 时持久化 `TicketSessionRecord`；收到 `event="relogin"` 时校验 HMAC-SHA256 `reconnectionTicket` 签名与过期时间，通过 `ConferenceAgent::Join` 以原 `participantId` 恢复会话并刷新票据，同步递增 `framedag_portal_relogins_total`。
+  - 在 `login` 与 `refreshReconnectionTicket` 时持久化 `TicketSessionRecord`；收到 `event="relogin"` 时校验 HMAC-SHA256 `reconnectionTicket` 签名与过期时间，通过 `MediaHub::AttachEndpoint` 以原 `endpointId` 恢复会话并刷新票据，同步递增 `framedag_portal_relogins_total`。
 - **零转码 `MediaRecorder` 与硬件编码探测（`source/core/framedag_base/`）**：
   - 新增 `MediaRecorder`（依赖 `libavformat`），支持 MKV / WebM / fragmented MP4（`frag_keyframe+empty_moov+default_base_moof`）封装 VP8/VP9/H.264/H.265/AV1 与 Opus/PCMU/PCMA；对于 MP4 内的 H.264/H.265 自动提取 Annex-B 参数集（SPS/PPS/VPS）填充 `codecpar->extradata` 以生成有效 `avcC`/`hvcC` 盒，并由 `libavformat` 完成单次包格式转换。
   - `FFmpegFrameEncoder` 新增 `HwAccelMode`（`SoftwareOnly`/`Auto`/`Vaapi`/`Nvenc`）及 `FRAMEDAG_HW_ACCEL` 环境变量探测，按候选顺序尝试 NVENC/VAAPI 并在不可用时回退至软件编码器（默认 `SoftwareOnly` 避免无硬件环境噪音）。
@@ -199,8 +199,8 @@ flowchart TB
 - **推拉流 `streaming` + WHIP/WHEP（`source/agent/streaming/cpp/`，`framedag_streaming_agent`，默认端口 `50056`）**：
   - 定义 `source/protos/streaming_agent.proto`；`StreamingMuxer` 支持 RTMP/FLV、HLS、MPEG-TS、MKV、fMP4 推流；`StreamingDemuxer` 支持 RTSP/RTMP/本地文件拉流（自动 `h264_mp4toannexb`/`hevc_mp4toannexb` 与本地文件 20ms 发包节流）。
   - `PortalServer` 新增 [`WhipWhepHandler`](source/portal/cpp/WhipWhepHandler.h)，在 HTTP/HTTPS 同端口提供 `POST/PATCH/DELETE/OPTIONS /whip` 与 `/whep` 端点（异步线程执行 gRPC 与 Answer SDP 等待，不阻塞 `io_context`）。
-- **跨集群级联 `cascading`（`source/agent/conference/cpp/CascadeBridge.{h,cpp}`）**：
-  - `conference_agent.proto` 新增 `GetStreamInternalAddress`/`StartCascade`/`StopCascade`/`GetCascades` RPC。
+- **跨集群级联 `cascading`（`source/agent/media_hub/cpp/CascadeBridge.{h,cpp}`）**：
+  - `media_hub.proto` 新增 `GetMediaStreamInternalAddress`/`StartCascade`/`StopCascade`/`GetCascades` RPC。
   - `CascadeBridge` 延迟启动 `InternalServer`（支持 TLS），通过 `CascadeRelay`（`FrameDestination` + `FrameSource`）双向转发媒体帧与关键帧反馈。
 - **解耦 AI 分析微服务 `analytics`（`source/agent/analytics/cpp/`，`framedag_analytics_agent`，默认端口 `50057`）**：
   - 定义 `source/protos/analytics_agent.proto`；通过 `InternalClient` 拉流并用 `FFmpegFrameDecoder`/`AudioDecoder` 解码为 `I420Buffer`/48kHz PCM，提供 `IVideoAnalyzer`、`IAudioAnalyzer` 与 `AnalyticsPluginRegistry` 便于接入 ONNX Runtime / TensorRT / Whisper。
@@ -209,6 +209,6 @@ flowchart TB
   - 定义 `source/protos/sip_gateway.proto`；零 `libre` 依赖纯 C++20 实现 RFC 3261 `SipMessage`（含 MD5 Digest 认证与 SDP 构建/解析）与 `SipRtpBridge`（RFC 3550 + RFC 6184 FU-A 分片重组，`::poll` 50ms 退出防阻塞）。
   - 支持 `REGISTER`/`OPTIONS`/`INVITE`/`ACK`/`BYE`、呼入/呼出双向 RTP 桥接及 `InternalServer` 入站接入。
 - **控制面打通、运维脚本与验证**：
-  - `MediaAgentBridge`、`ConferenceAgentService`（`AddStreamingIn`、`AddServerSideSubscription`、`DeleteSubscription`、`makeSipCall`/`endSipCall`/`GetSipCalls`、`StartCascade`/`StopCascade`）与 `ManagementApiServer`（`/v1/rooms/:room/{recordings,streaming-ins,streaming-outs,analytics,sipcalls,cascades}`）全部打通。
+  - `MediaAgentBridge`、`MediaHubService`（`AddMediaStreamingIn`、`AddServerSideMediaSubscription`、`DeleteMediaSubscription`、`makeSipCall`/`endSipCall`/`GetSipCalls`、`StartCascade`/`StopCascade`）与 `ManagementApiServer`（`/v1/sessions/:session/{recordings,streaming-ins,streaming-outs,analytics,sipcalls,cascades}`）全部打通。
   - `scripts/start_framedag.sh` 扩展为管理全部 **11 个独立 C++20 服务**。
   - 新增 `tests/extensions/` 5 个端到端测试套（`test_recording_agent`、`test_streaming_and_whip_whep`、`test_cascading`、`test_analytics_agent`、`test_sip_gateway`）；全量 **27/27（100%）** CTest 测试通过（8.43s），零 `.js`/`package.json`/`binding*.gyp` 文件，`libframedag_rtc_adapter.so` 仅导出 `CreateRtcAdapter` 与 `DestroyRtcAdapter`。

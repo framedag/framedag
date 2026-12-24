@@ -102,7 +102,7 @@ TEST(AudioAgentGrpcTest, FullRpcLifecycleTcpMixingAndVad)
         framedag::InitRequest req;
         req.set_id("mixer-1");
         req.set_type("mixing");
-        req.set_domain("room-a");
+        req.set_domain("session-a");
         framedag::audio_agent::InitReply reply;
         ASSERT_TRUE(stub->Init(&ctx, req, &reply).ok());
         EXPECT_GT(reply.codecs_size(), 0);

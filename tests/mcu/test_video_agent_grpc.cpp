@@ -138,7 +138,7 @@ TEST(VideoAgentGrpcTest, FullRpcLifecycleLayoutAndTcpCompositing)
         framedag::InitRequest req;
         req.set_id("vmix-1");
         req.set_type("mixing");
-        req.set_domain("room-v");
+        req.set_domain("session-v");
         framedag::video_agent::InitReply reply;
         ASSERT_TRUE(stub->Init(&ctx, req, &reply).ok());
         EXPECT_GT(reply.codecs().encode_size(), 0);

@@ -5,7 +5,7 @@ add_executable(test_portal_e2e test_portal_e2e.cpp)
 target_link_libraries(test_portal_e2e PRIVATE
   framedag_portal_lib
   framedag_management_api_lib
-  framedag_conference_agent_lib
+  framedag_media_hub_lib
   framedag_cluster_manager_lib
   framedag_webrtc_agent_lib
   framedag_audio_agent_lib
@@ -25,7 +25,7 @@ target_compile_definitions(test_tls_wss_https PRIVATE FRAMEDAG_DEMO_DIR="${CMAKE
 target_link_libraries(test_tls_wss_https PRIVATE
   framedag_portal_lib
   framedag_management_api_lib
-  framedag_conference_agent_lib
+  framedag_media_hub_lib
   framedag_cluster_manager_lib
   GTest::gtest_main
   GTest::gtest

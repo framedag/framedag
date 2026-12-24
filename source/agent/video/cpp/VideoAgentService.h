@@ -135,7 +135,7 @@ private:
 
     std::mutex m_mutex;
     std::unordered_map<std::string, LinkState> m_links;
-    std::unordered_map<std::string, std::string> m_subscriptions;
+    std::unordered_map<std::string, std::string> m_mediaSubscriptions;
     std::vector<std::string> m_outputIds;
     std::atomic<uint64_t> m_nextId{1};
 };

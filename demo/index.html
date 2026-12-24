@@ -208,15 +208,15 @@
       <input id="mgmtUrl" type="text">
       <label for="apiKey">API Key (framedag_sk_...)</label>
       <input id="apiKey" type="password" data-i18n-placeholder="placeholder.apiKey" placeholder="Paste framedag_sk_... API Key">
-      <label for="roomId">Room ID</label>
-      <input id="roomId" type="text" data-i18n-placeholder="placeholder.roomId" placeholder="Create a room or enter an existing Room ID">
+      <label for="sessionId">MediaSession ID</label>
+      <input id="sessionId" type="text" data-i18n-placeholder="placeholder.sessionId" placeholder="Create a session or enter an existing MediaSession ID">
       <label for="userName" data-i18n="label.userName">Username</label>
       <input id="userName" type="text" value="browser-user">
       <label for="role" data-i18n="label.role">Role</label>
       <input id="role" type="text" value="presenter">
       <div class="row">
-        <button id="btnCreateRoom" class="secondary" data-i18n="btn.createRoom">Create Room</button>
-        <button id="btnJoin" data-i18n="btn.join">Join Room</button>
+        <button id="btnCreateMediaSession" class="secondary" data-i18n="btn.createMediaSession">Create MediaSession</button>
+        <button id="btnJoin" data-i18n="btn.join">Join MediaSession</button>
         <button id="btnLeave" class="danger" disabled data-i18n="btn.leave">Leave</button>
       </div>
     </div>
@@ -247,13 +247,13 @@
     </div>
 
     <div class="card">
-      <h2 data-i18n="section.streams">Room Streams (SFU / MCU Mix)</h2>
+      <h2 data-i18n="section.media_streams">Media Streams (SFU / MCU Mix)</h2>
       <div id="streamList" class="list"></div>
     </div>
 
     <div class="card">
-      <h2 data-i18n="section.participants">Participants</h2>
-      <div id="participantList" class="list"></div>
+      <h2 data-i18n="section.endpoints">Endpoints</h2>
+      <div id="endpointList" class="list"></div>
     </div>
   </div>
 
@@ -300,11 +300,11 @@
       'section.connect': 'Connection & Auth (Bearer API Key / WSS)',
       'label.mgmtUrl': 'Management API URL',
       'placeholder.apiKey': 'Paste framedag_sk_... API Key',
-      'placeholder.roomId': 'Create a room or enter an existing Room ID',
+      'placeholder.sessionId': 'Create a session or enter an existing MediaSession ID',
       'label.userName': 'Username',
       'label.role': 'Role',
-      'btn.createRoom': 'Create Room',
-      'btn.join': 'Join Room',
+      'btn.createMediaSession': 'Create MediaSession',
+      'btn.join': 'Join MediaSession',
       'btn.leave': 'Leave',
       'section.publish': 'Local Publish (Unified Plan + Trickle ICE)',
       'label.mediaSource': 'Media Source',
@@ -317,8 +317,8 @@
       'btn.unmuteAudio': 'Unmute Audio',
       'btn.muteVideo': 'Mute Video',
       'btn.unmuteVideo': 'Unmute Video',
-      'section.streams': 'Room Streams (SFU / MCU Mix)',
-      'section.participants': 'Participants',
+      'section.media_streams': 'Media Streams (SFU / MCU Mix)',
+      'section.endpoints': 'Endpoints',
       'section.videos': 'Video',
       'label.localPreview': 'Local Preview',
       'section.chat': 'Chat',
@@ -334,20 +334,20 @@
       'log.answer': 'Received answer ({id}), len={len}',
       'log.offer': 'Received offer ({id}), len={len}',
       'log.soacError': 'soac handling error: {error}',
-      'log.streamAdded': 'Stream added: {id} ({type})',
-      'log.streamRemoved': 'Stream removed: {id}',
-      'log.participantJoined': 'Participant joined: {id}',
-      'log.participantLeft': 'Participant left: {id}',
+      'log.streamAdded': 'MediaStream added: {id} ({type})',
+      'log.streamRemoved': 'MediaStream removed: {id}',
+      'log.endpointJoined': 'Endpoint joined: {id}',
+      'log.endpointLeft': 'Endpoint left: {id}',
       'log.notify': 'Notification {event}: {data}',
-      'log.roomCreated': 'Room created: {id}',
-      'log.roomCreateFailed': 'Failed to create room: {error}',
-      'log.needRoom': 'Create or enter a Room ID first',
+      'log.sessionCreated': 'MediaSession created: {id}',
+      'log.sessionCreateFailed': 'Failed to create session: {error}',
+      'log.needMediaSession': 'Create or enter a MediaSession ID first',
       'log.tokenOk': 'Token acquired, connecting to {url} (secure={secure})',
-      'log.loginOk': 'Logged in: participantId={id}, room streams={count}',
+      'log.loginOk': 'Logged in: endpointId={id}, session media streams={count}',
       'log.loginFailed': 'Login failed: {error}',
       'log.wsError': 'WebSocket error (trust or open the HTTPS address first if using a self-signed certificate)',
       'log.wsClosed': 'WebSocket disconnected',
-      'log.joinFailed': 'Failed to join room: {error}',
+      'log.joinFailed': 'Failed to join session: {error}',
       'log.iceSendFailed': 'Failed to send ICE candidate: {error}',
       'log.pubState': 'Publish PC state: {state}',
       'log.published': 'Publishing id={id}, codec={codec}',
@@ -355,12 +355,12 @@
       'log.subIceSendFailed': 'Failed to send subscribe ICE candidate: {error}',
       'log.subState': 'Subscribe PC ({id}) state: {state}',
       'log.trackReceived': 'Remote track received: {kind} (stream={stream})',
-      'log.subStarted': 'Started subscription subId={id} -> {stream}',
-      'log.subFailed': 'Subscription failed: {error}',
+      'log.subStarted': 'Started mediaSubscription subId={id} -> {stream}',
+      'log.subFailed': 'MediaSubscription failed: {error}',
       'log.unsubscribed': 'Unsubscribed: {id}',
       'log.trackMuted': '{kind} muted',
       'log.trackUnmuted': '{kind} unmuted',
-      'log.streamControlFailed': 'stream-control failed: {error}',
+      'log.mediaStreamControlFailed': 'media-stream-control failed: {error}',
       'log.chatSendFailed': 'Failed to send chat: {error}',
     },
     zh: {
@@ -370,11 +370,11 @@
       'section.connect': '连接与鉴权 (Bearer API Key / WSS)',
       'label.mgmtUrl': 'Management API 地址',
       'placeholder.apiKey': '粘贴 framedag_sk_... API Key',
-      'placeholder.roomId': '点击创建房间或输入已有 Room ID',
+      'placeholder.sessionId': '点击创建会话或输入已有 MediaSession ID',
       'label.userName': '用户名',
       'label.role': '角色',
-      'btn.createRoom': '创建房间',
-      'btn.join': '加入房间',
+      'btn.createMediaSession': '创建会话',
+      'btn.join': '加入会话',
       'btn.leave': '退出',
       'section.publish': '本地推流 (Unified Plan + Trickle ICE)',
       'label.mediaSource': '媒体源',
@@ -387,8 +387,8 @@
       'btn.unmuteAudio': '恢复音频',
       'btn.muteVideo': '静音视频',
       'btn.unmuteVideo': '恢复视频',
-      'section.streams': '房间流 (SFU / MCU Mix)',
-      'section.participants': '参与者',
+      'section.media_streams': '媒体流 (SFU / MCU Mix)',
+      'section.endpoints': '端点',
       'section.videos': '视频画面',
       'label.localPreview': '本地预览',
       'section.chat': '聊天消息',
@@ -406,18 +406,18 @@
       'log.soacError': 'soac 处理错误: {error}',
       'log.streamAdded': '新增流: {id} ({type})',
       'log.streamRemoved': '移除流: {id}',
-      'log.participantJoined': '参与者加入: {id}',
-      'log.participantLeft': '参与者离开: {id}',
+      'log.endpointJoined': '端点加入: {id}',
+      'log.endpointLeft': '端点离开: {id}',
       'log.notify': '通知 {event}: {data}',
-      'log.roomCreated': '已创建房间: {id}',
-      'log.roomCreateFailed': '创建房间失败: {error}',
-      'log.needRoom': '请先创建或输入 Room ID',
+      'log.sessionCreated': '已创建会话: {id}',
+      'log.sessionCreateFailed': '创建会话失败: {error}',
+      'log.needMediaSession': '请先创建或输入 MediaSession ID',
       'log.tokenOk': '获取 token 成功，连接 {url} (secure={secure})',
-      'log.loginOk': '登录成功: participantId={id}, 房间流={count}',
+      'log.loginOk': '登录成功: endpointId={id}, 媒体流={count}',
       'log.loginFailed': '登录失败: {error}',
       'log.wsError': 'WebSocket 错误 (若使用自签名证书请先信任或访问对应 HTTPS 地址)',
       'log.wsClosed': 'WebSocket 已断开',
-      'log.joinFailed': '加入房间失败: {error}',
+      'log.joinFailed': '加入会话失败: {error}',
       'log.iceSendFailed': '发送 ICE candidate 失败: {error}',
       'log.pubState': 'Publish PC 状态: {state}',
       'log.published': '已发布推流 id={id}, codec={codec}',
@@ -430,7 +430,7 @@
       'log.unsubscribed': '已取消订阅: {id}',
       'log.trackMuted': '{kind} 已静音',
       'log.trackUnmuted': '{kind} 已恢复',
-      'log.streamControlFailed': 'stream-control 失败: {error}',
+      'log.mediaStreamControlFailed': 'media-stream-control 失败: {error}',
       'log.chatSendFailed': '发送聊天失败: {error}',
     },
   };
@@ -464,12 +464,12 @@
   }
   function refreshDynamicLabels() {
     const badge = $('connStatus');
-    const connected = Boolean(state.ws && state.ws.readyState === WebSocket.OPEN && state.participantId);
-    badge.textContent = connected ? t('status.connected', { id: state.participantId || '' }) : t('status.disconnected');
+    const connected = Boolean(state.ws && state.ws.readyState === WebSocket.OPEN && state.endpointId);
+    badge.textContent = connected ? t('status.connected', { id: state.endpointId || '' }) : t('status.disconnected');
     $('btnToggleAudio').textContent = state.audioMuted ? t('btn.unmuteAudio') : t('btn.muteAudio');
     $('btnToggleVideo').textContent = state.videoMuted ? t('btn.unmuteVideo') : t('btn.muteVideo');
     document.querySelectorAll('.video-label[data-stream-id]').forEach((el) => {
-      el.textContent = t('video.subscribed', { id: el.dataset.streamId });
+      el.textContent = t('video.subscribed', { id: el.dataset.mediaStreamId });
     });
     renderStreams();
   }
@@ -478,9 +478,9 @@
     ws: null,
     reqId: 1,
     pending: new Map(),
-    participantId: null,
-    streams: new Map(),
-    participants: new Map(),
+    endpointId: null,
+    mediaStreams: new Map(),
+    endpoints: new Map(),
     pubId: null,
     pubTransportId: null,
     pubPc: null,
@@ -489,7 +489,7 @@
     audioCtx: null,
     audioMuted: false,
     videoMuted: false,
-    subs: new Map(), // subId -> { streamId, transportId, pc, tileEl }
+    subs: new Map(), // subId -> { mediaStreamId, transportId, pc, tileEl }
   };
 
   function log(msg) {
@@ -509,7 +509,7 @@
 
   function setConnected(connected) {
     const badge = $('connStatus');
-    badge.textContent = connected ? t('status.connected', { id: state.participantId || '' }) : t('status.disconnected');
+    badge.textContent = connected ? t('status.connected', { id: state.endpointId || '' }) : t('status.disconnected');
     badge.classList.toggle('connected', connected);
     $('btnJoin').disabled = connected;
     $('btnLeave').disabled = !connected;
@@ -568,10 +568,10 @@
     });
   }
 
-  function renderParticipants() {
-    const list = $('participantList');
+  function renderEndpoints() {
+    const list = $('endpointList');
     list.innerHTML = '';
-    for (const p of state.participants.values()) {
+    for (const p of state.endpoints.values()) {
       const item = document.createElement('div');
       item.className = 'list-item';
       const meta = document.createElement('div');
@@ -585,7 +585,7 @@
   function renderStreams() {
     const list = $('streamList');
     list.innerHTML = '';
-    for (const s of state.streams.values()) {
+    for (const s of state.mediaStreams.values()) {
       const item = document.createElement('div');
       item.className = 'list-item';
       const meta = document.createElement('div');
@@ -593,7 +593,7 @@
       const label = s.type === 'mixed' ? `[MCU MIX] ${s.id}` : `[SFU] ${s.id}`;
       meta.textContent = label;
       const btn = document.createElement('button');
-      const existingSub = Array.from(state.subs.entries()).find(([, v]) => v.streamId === s.id);
+      const existingSub = Array.from(state.subs.entries()).find(([, v]) => v.mediaStreamId === s.id);
       if (existingSub) {
         btn.className = 'danger';
         btn.textContent = t('btn.unsubscribe');
@@ -711,24 +711,24 @@
     const data = msg.data || {};
     if (event === 'soac') {
       handleSoacNotification(data).catch((e) => log(t('log.soacError', { error: e.message })));
-    } else if (event === 'stream') {
+    } else if (event === 'media_stream') {
       if (data.status === 'add' && data.data) {
-        state.streams.set(data.data.id, data.data);
+        state.mediaStreams.set(data.data.id, data.data);
         log(t('log.streamAdded', { id: data.data.id, type: data.data.type }));
       } else if (data.status === 'remove' && data.id) {
-        state.streams.delete(data.id);
+        state.mediaStreams.delete(data.id);
         log(t('log.streamRemoved', { id: data.id }));
       }
       renderStreams();
-    } else if (event === 'participant') {
+    } else if (event === 'endpoint') {
       if (data.action === 'join' && data.data) {
-        state.participants.set(data.data.id, data.data);
-        log(t('log.participantJoined', { id: data.data.user || data.data.id }));
+        state.endpoints.set(data.data.id, data.data);
+        log(t('log.endpointJoined', { id: data.data.user || data.data.id }));
       } else if (data.action === 'leave' && data.data) {
-        state.participants.delete(data.data);
-        log(t('log.participantLeft', { id: data.data }));
+        state.endpoints.delete(data.data);
+        log(t('log.endpointLeft', { id: data.data }));
       }
-      renderParticipants();
+      renderEndpoints();
     } else if (event === 'text') {
       appendChat(msg.from || 'unknown', data.message || '');
     } else {
@@ -736,25 +736,25 @@
     }
   }
 
-  async function createRoom() {
+  async function createMediaSession() {
     try {
-      const raw = await apiRequest('POST', '/v1/rooms', { name: 'demo-room' });
-      const room = JSON.parse(raw);
-      $('roomId').value = room._id || room.id || '';
-      log(t('log.roomCreated', { id: $('roomId').value }));
+      const raw = await apiRequest('POST', '/v1/sessions', { name: 'demo-session' });
+      const session = JSON.parse(raw);
+      $('sessionId').value = session._id || session.id || '';
+      log(t('log.sessionCreated', { id: $('sessionId').value }));
     } catch (e) {
-      log(t('log.roomCreateFailed', { error: e.message }));
+      log(t('log.sessionCreateFailed', { error: e.message }));
     }
   }
 
-  async function joinRoom() {
-    const roomId = $('roomId').value.trim();
-    if (!roomId) {
-      log(t('log.needRoom'));
+  async function joinMediaSession() {
+    const sessionId = $('sessionId').value.trim();
+    if (!sessionId) {
+      log(t('log.needMediaSession'));
       return;
     }
     try {
-      const tokenStr = (await apiRequest('POST', `/v1/rooms/${encodeURIComponent(roomId)}/tokens`, {
+      const tokenStr = (await apiRequest('POST', `/v1/sessions/${encodeURIComponent(sessionId)}/tokens`, {
         user: $('userName').value.trim() || 'browser-user',
         role: $('role').value.trim() || 'presenter',
       })).trim();
@@ -768,15 +768,15 @@
       ws.onopen = async () => {
         try {
           const loginData = await wsSend('login', { token: tokenStr });
-          state.participantId = loginData.id;
-          state.participants.clear();
-          state.streams.clear();
-          (loginData.room?.participants || []).forEach((p) => state.participants.set(p.id, p));
-          (loginData.room?.streams || []).forEach((s) => state.streams.set(s.id, s));
-          renderParticipants();
+          state.endpointId = loginData.id;
+          state.endpoints.clear();
+          state.mediaStreams.clear();
+          (loginData.session?.endpoints || []).forEach((p) => state.endpoints.set(p.id, p));
+          (loginData.session?.mediaStreams || []).forEach((s) => state.mediaStreams.set(s.id, s));
+          renderEndpoints();
           renderStreams();
           setConnected(true);
-          log(t('log.loginOk', { id: state.participantId, count: state.streams.size }));
+          log(t('log.loginOk', { id: state.endpointId, count: state.mediaStreams.size }));
         } catch (err) {
           log(t('log.loginFailed', { error: err.message }));
           ws.close();
@@ -811,17 +811,17 @@
     }
     state.subs.clear();
     stopLocalPublish(false);
-    state.streams.clear();
-    state.participants.clear();
+    state.mediaStreams.clear();
+    state.endpoints.clear();
     renderStreams();
-    renderParticipants();
-    state.participantId = null;
+    renderEndpoints();
+    state.endpointId = null;
     state.ws = null;
     state.pending.clear();
     setConnected(false);
   }
 
-  async function leaveRoom() {
+  async function leaveMediaSession() {
     if (state.ws && state.ws.readyState === WebSocket.OPEN) {
       try { await wsSend('logout', {}); } catch (_) {}
       state.ws.close();
@@ -916,16 +916,16 @@
     state.videoMuted = false;
     $('btnToggleAudio').textContent = t('btn.muteAudio');
     $('btnToggleVideo').textContent = t('btn.muteVideo');
-    setConnected(!!(state.ws && state.ws.readyState === WebSocket.OPEN && state.participantId));
+    setConnected(!!(state.ws && state.ws.readyState === WebSocket.OPEN && state.endpointId));
   }
 
-  async function subscribeStream(streamId) {
+  async function subscribeStream(mediaStreamId) {
     try {
       const subRes = await wsSend('subscribe', {
         type: 'webrtc',
         media: {
-          audio: { from: streamId },
-          video: { from: streamId },
+          audio: { from: mediaStreamId },
+          video: { from: mediaStreamId },
         },
       });
       const subId = subRes.id;
@@ -938,8 +938,8 @@
       video.playsInline = true;
       const label = document.createElement('div');
       label.className = 'video-label';
-      label.dataset.streamId = streamId;
-      label.textContent = t('video.subscribed', { id: streamId });
+      label.dataset.mediaStreamId = mediaStreamId;
+      label.textContent = t('video.subscribed', { id: mediaStreamId });
       tile.appendChild(video);
       tile.appendChild(label);
       $('videoGrid').appendChild(tile);
@@ -952,7 +952,7 @@
       video.srcObject = remoteStream;
       pc.ontrack = (ev) => {
         remoteStream.addTrack(ev.track);
-        log(t('log.trackReceived', { kind: ev.track.kind, stream: streamId }));
+        log(t('log.trackReceived', { kind: ev.track.kind, stream: mediaStreamId }));
       };
       pc.onicecandidate = (ev) => {
         wsSend('soac', {
@@ -967,15 +967,15 @@
           },
         }).catch((e) => log(t('log.subIceSendFailed', { error: e.message })));
       };
-      pc.onconnectionstatechange = () => log(t('log.subState', { id: streamId, state: pc.connectionState }));
+      pc.onconnectionstatechange = () => log(t('log.subState', { id: mediaStreamId, state: pc.connectionState }));
 
-      state.subs.set(subId, { streamId, transportId, pc, tileEl: tile });
+      state.subs.set(subId, { mediaStreamId, transportId, pc, tileEl: tile });
       renderStreams();
 
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       await wsSend('soac', { id: subId, signaling: { type: 'offer', sdp: offer.sdp } });
-      log(t('log.subStarted', { id: subId, stream: streamId }));
+      log(t('log.subStarted', { id: subId, stream: mediaStreamId }));
     } catch (e) {
       log(t('log.subFailed', { error: e.message }));
     }
@@ -997,7 +997,7 @@
     const isAudio = trackKind === 'audio';
     const nextMuted = isAudio ? !state.audioMuted : !state.videoMuted;
     try {
-      await wsSend('stream-control', {
+      await wsSend('media-stream-control', {
         id: state.pubId,
         operation: nextMuted ? 'pause' : 'play',
         data: trackKind,
@@ -1013,7 +1013,7 @@
       }
       log(t(nextMuted ? 'log.trackMuted' : 'log.trackUnmuted', { kind: trackKind }));
     } catch (e) {
-      log(t('log.streamControlFailed', { error: e.message }));
+      log(t('log.mediaStreamControlFailed', { error: e.message }));
     }
   }
 
@@ -1029,9 +1029,9 @@
     }
   }
 
-  $('btnCreateRoom').onclick = createRoom;
-  $('btnJoin').onclick = joinRoom;
-  $('btnLeave').onclick = leaveRoom;
+  $('btnCreateMediaSession').onclick = createMediaSession;
+  $('btnJoin').onclick = joinMediaSession;
+  $('btnLeave').onclick = leaveMediaSession;
   $('btnPublish').onclick = publishStream;
   $('btnUnpublish').onclick = () => stopLocalPublish(true);
   $('btnToggleAudio').onclick = () => toggleMute('audio');

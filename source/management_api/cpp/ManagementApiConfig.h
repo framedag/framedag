@@ -25,7 +25,7 @@ struct OidcConfig {
     std::string roleClaim = "roles";
     std::string adminRoleValue = "framedag-admin";
     std::vector<std::string> allowedEmails;
-    std::vector<std::string> defaultScopes = {"rooms:read", "rooms:write", "participants:manage", "tokens:create"};
+    std::vector<std::string> defaultScopes = {"sessions:read", "sessions:write", "endpoints:manage", "tokens:create"};
     bool tlsVerify = true;
 };
 
@@ -34,7 +34,7 @@ struct ManagementApiConfig {
     uint16_t httpPort = 3000;
     std::string dbPath = "framedag_management.db";
     std::string clusterManagerAddress;
-    std::string conferenceAddress;
+    std::string mediaHubAddress;
     std::string portalHost = "127.0.0.1:8080";
     bool portalSecure = false;
 
@@ -47,7 +47,7 @@ struct ManagementApiConfig {
     std::string bootstrapApiKey;
     int accessTokenTtlSec = 900;
     int refreshTokenTtlSec = 604800;
-    int roomTokenTtlSec = 600;
+    int sessionTokenTtlSec = 600;
     std::string corsAllowedOrigin = "*";
     OidcConfig oidc;
 

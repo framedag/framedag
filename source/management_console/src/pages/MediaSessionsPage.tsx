@@ -30,16 +30,16 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { useConsole } from '@/context/ConsoleContext'
 import { useI18n } from '@/i18n/I18nContext'
-import type { RoomConfig, RoomRole, RoomView } from '@/lib/types'
+import type { MediaSessionConfig, MediaSessionRole, MediaSessionView } from '@/lib/types'
 
-interface RoomsPageProps {
-  onOpenRoom: (roomId: string) => void
+interface MediaSessionsPageProps {
+  onOpenMediaSession: (sessionId: string) => void
 }
 
-export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
+export function MediaSessionsPage({ onOpenMediaSession }: MediaSessionsPageProps) {
   const { t } = useI18n()
   const { client, refreshKey } = useConsole()
-  const [rooms, setRooms] = useState<RoomConfig[]>([])
+  const [sessions, setMediaSessions] = useState<MediaSessionConfig[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -48,60 +48,60 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
   const [createOpen, setCreateOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   const [createName, setCreateName] = useState('')
-  const [createParticipantLimit, setCreateParticipantLimit] = useState('50')
+  const [createEndpointLimit, setCreateEndpointLimit] = useState('50')
   const [createInputLimit, setCreateInputLimit] = useState('20')
   const [createMixLabel, setCreateMixLabel] = useState('')
 
   // Edit Dialog
-  const [editingRoom, setEditingRoom] = useState<RoomConfig | null>(null)
+  const [editingMediaSession, setEditingMediaSession] = useState<MediaSessionConfig | null>(null)
   const [editTab, setEditTab] = useState('visual')
   const [editName, setEditName] = useState('')
-  const [editParticipantLimit, setEditParticipantLimit] = useState('50')
+  const [editEndpointLimit, setEditEndpointLimit] = useState('50')
   const [editInputLimit, setEditInputLimit] = useState('20')
-  const [editRoles, setEditRoles] = useState<RoomRole[]>([])
+  const [editRoles, setEditRoles] = useState<MediaSessionRole[]>([])
   const [editJson, setEditJson] = useState('')
   const [savingEdit, setSavingEdit] = useState(false)
 
   // Delete Confirm Dialog
-  const [deletingRoom, setDeletingRoom] = useState<RoomConfig | null>(null)
+  const [deletingMediaSession, setDeletingMediaSession] = useState<MediaSessionConfig | null>(null)
   const [deleting, setDeleting] = useState(false)
 
-  const loadRooms = useCallback(async () => {
+  const loadMediaSessions = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const list = await client.listRooms(1, 200)
-      setRooms(Array.isArray(list) ? list : [])
+      const list = await client.listMediaSessions(1, 200)
+      setMediaSessions(Array.isArray(list) ? list : [])
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('Failed to load rooms'))
-      setRooms([])
+      setError(err instanceof Error ? err.message : t('Failed to load sessions'))
+      setMediaSessions([])
     } finally {
       setLoading(false)
     }
   }, [client, t])
 
   useEffect(() => {
-    void loadRooms()
-  }, [loadRooms, refreshKey])
+    void loadMediaSessions()
+  }, [loadMediaSessions, refreshKey])
 
-  const filteredRooms = useMemo(() => {
+  const filteredMediaSessions = useMemo(() => {
     const q = search.trim().toLowerCase()
-    if (!q) return rooms
-    return rooms.filter(
+    if (!q) return sessions
+    return sessions.filter(
       (r) => r.name.toLowerCase().includes(q) || r._id.toLowerCase().includes(q),
     )
-  }, [rooms, search])
+  }, [sessions, search])
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()
     const name = createName.trim()
     if (!name) {
-      toast.error(t('Please enter a room name'))
+      toast.error(t('Please enter a session name'))
       return
     }
     setCreating(true)
     try {
-      const views: RoomView[] | undefined = createMixLabel.trim()
+      const views: MediaSessionView[] | undefined = createMixLabel.trim()
         ? [
             {
               label: createMixLabel.trim(),
@@ -117,19 +117,19 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
             },
           ]
         : undefined
-      const created = await client.createRoom({
+      const created = await client.createMediaSession({
         name,
         options: {
-          participantLimit: Number(createParticipantLimit) || 50,
+          endpointLimit: Number(createEndpointLimit) || 50,
           inputLimit: Number(createInputLimit) || 20,
           ...(views ? { views } : {}),
         },
       })
-      toast.success(t('Room "{name}" created', { name: created.name }))
+      toast.success(t('MediaSession "{name}" created', { name: created.name }))
       setCreateOpen(false)
       setCreateName('')
       setCreateMixLabel('')
-      await loadRooms()
+      await loadMediaSessions()
     } catch (err) {
       toast.error(err instanceof Error ? t('Create failed: {error}', { error: err.message }) : t('Create failed'))
     } finally {
@@ -137,22 +137,22 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
     }
   }
 
-  const openEdit = (room: RoomConfig) => {
-    setEditingRoom(room)
+  const openEdit = (session: MediaSessionConfig) => {
+    setEditingMediaSession(session)
     setEditTab('visual')
-    setEditName(room.name)
-    setEditParticipantLimit(String(room.participantLimit))
-    setEditInputLimit(String(room.inputLimit))
+    setEditName(session.name)
+    setEditEndpointLimit(String(session.endpointLimit))
+    setEditInputLimit(String(session.inputLimit))
     setEditRoles(
-      Array.isArray(room.roles)
-        ? room.roles.map((r) => ({
+      Array.isArray(session.roles)
+        ? session.roles.map((r) => ({
             role: r.role,
             publish: { audio: Boolean(r.publish?.audio), video: Boolean(r.publish?.video) },
             subscribe: { audio: Boolean(r.subscribe?.audio), video: Boolean(r.subscribe?.video) },
           }))
         : [],
     )
-    setEditJson(JSON.stringify(room, null, 2))
+    setEditJson(JSON.stringify(session, null, 2))
   }
 
   const toggleRolePermission = (
@@ -175,24 +175,24 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
   }
 
   const handleSaveEdit = async () => {
-    if (!editingRoom) return
+    if (!editingMediaSession) return
     setSavingEdit(true)
     try {
-      let patch: Partial<RoomConfig>
+      let patch: Partial<MediaSessionConfig>
       if (editTab === 'json') {
-        patch = JSON.parse(editJson) as Partial<RoomConfig>
+        patch = JSON.parse(editJson) as Partial<MediaSessionConfig>
       } else {
         patch = {
-          name: editName.trim() || editingRoom.name,
-          participantLimit: Number(editParticipantLimit) || editingRoom.participantLimit,
-          inputLimit: Number(editInputLimit) || editingRoom.inputLimit,
+          name: editName.trim() || editingMediaSession.name,
+          endpointLimit: Number(editEndpointLimit) || editingMediaSession.endpointLimit,
+          inputLimit: Number(editInputLimit) || editingMediaSession.inputLimit,
           roles: editRoles,
         }
       }
-      await client.updateRoom(editingRoom._id, patch)
-      toast.success(t('Room configuration updated'))
-      setEditingRoom(null)
-      await loadRooms()
+      await client.updateMediaSession(editingMediaSession._id, patch)
+      toast.success(t('MediaSession configuration updated'))
+      setEditingMediaSession(null)
+      await loadMediaSessions()
     } catch (err) {
       toast.error(err instanceof Error ? t('Update failed: {error}', { error: err.message }) : t('Update failed'))
     } finally {
@@ -201,13 +201,13 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
   }
 
   const handleConfirmDelete = async () => {
-    if (!deletingRoom) return
+    if (!deletingMediaSession) return
     setDeleting(true)
     try {
-      await client.deleteRoom(deletingRoom._id)
-      toast.success(t('Room "{name}" deleted', { name: deletingRoom.name }))
-      setDeletingRoom(null)
-      await loadRooms()
+      await client.deleteMediaSession(deletingMediaSession._id)
+      toast.success(t('MediaSession "{name}" deleted', { name: deletingMediaSession.name }))
+      setDeletingMediaSession(null)
+      await loadMediaSessions()
     } catch (err) {
       toast.error(err instanceof Error ? t('Delete failed: {error}', { error: err.message }) : t('Delete failed'))
     } finally {
@@ -220,14 +220,14 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{t('Room Management')}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{t('MediaSession Management')}</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {t('Manage meeting room configuration, role permissions and mixed views, and open the per-room workbench.')}
+            {t('Manage meeting session configuration, role permissions and mixed views, and open the per-session workbench.')}
           </p>
         </div>
-        <Button onClick={() => setCreateOpen(true)} id="btn-rooms-create">
+        <Button onClick={() => setCreateOpen(true)} id="btn-sessions-create">
           <Plus className="size-4" />
-          {t('Create Room')}
+          {t('Create MediaSession')}
         </Button>
       </div>
 
@@ -236,15 +236,15 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
         <div className="relative w-full sm:max-w-sm">
           <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
           <Input
-            placeholder={t('Search by room name or _id...')}
+            placeholder={t('Search by session name or _id...')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9"
-            id="input-rooms-search"
+            id="input-sessions-search"
           />
         </div>
         <div className="text-xs text-muted-foreground tabular-nums">
-          {t('{shown} / {total} rooms', { shown: filteredRooms.length, total: rooms.length })}
+          {t('{shown} / {total} sessions', { shown: filteredMediaSessions.length, total: sessions.length })}
         </div>
       </div>
 
@@ -260,20 +260,20 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
           ) : error ? (
             <div className="py-12 text-center px-6">
               <p className="text-sm font-medium text-destructive">{t('Load failed: {error}', { error })}</p>
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => void loadRooms()}>
+              <Button variant="outline" size="sm" className="mt-3" onClick={() => void loadMediaSessions()}>
                 {t('Retry')}
               </Button>
             </div>
-          ) : filteredRooms.length === 0 ? (
+          ) : filteredMediaSessions.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-14 text-center px-6">
               <Video className="size-8 text-muted-foreground/50 mb-2" />
-              <p className="text-sm font-medium">{search ? t('No matching rooms') : t('No rooms')}</p>
+              <p className="text-sm font-medium">{search ? t('No matching sessions') : t('No sessions')}</p>
               <p className="text-xs text-muted-foreground mt-1 mb-4">
-                {search ? t('Try clearing filters or using a different keyword.') : t('Click the button in the top right to create your first meeting room.')}
+                {search ? t('Try clearing filters or using a different keyword.') : t('Click the button in the top right to create your first meeting session.')}
               </p>
               {!search && (
                 <Button size="sm" onClick={() => setCreateOpen(true)}>
-                  <Plus className="size-3.5" /> {t('Create Room')}
+                  <Plus className="size-3.5" /> {t('Create MediaSession')}
                 </Button>
               )}
             </div>
@@ -282,8 +282,8 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
               <TableHeader>
                 <TableRow>
                   <TableHead>{t('Name')}</TableHead>
-                  <TableHead>{t('Room ID')}</TableHead>
-                  <TableHead className="text-right">{t('Participants')}</TableHead>
+                  <TableHead>{t('MediaSession ID')}</TableHead>
+                  <TableHead className="text-right">{t('Endpoints')}</TableHead>
                   <TableHead className="text-right">{t('Inputs')}</TableHead>
                   <TableHead className="text-right">{t('Roles')}</TableHead>
                   <TableHead>{t('Mixed Views')}</TableHead>
@@ -291,24 +291,24 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredRooms.map((room) => (
-                  <TableRow key={room._id}>
-                    <TableCell className="font-medium">{room.name}</TableCell>
+                {filteredMediaSessions.map((session) => (
+                  <TableRow key={session._id}>
+                    <TableCell className="font-medium">{session.name}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
-                        <span className="max-w-[160px] truncate">{room._id}</span>
-                        <CopyButton value={room._id} label={t('Copy room ID')} />
+                        <span className="max-w-[160px] truncate">{session._id}</span>
+                        <CopyButton value={session._id} label={t('Copy session ID')} />
                       </div>
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{room.participantLimit}</TableCell>
-                    <TableCell className="text-right tabular-nums">{room.inputLimit}</TableCell>
+                    <TableCell className="text-right tabular-nums">{session.endpointLimit}</TableCell>
+                    <TableCell className="text-right tabular-nums">{session.inputLimit}</TableCell>
                     <TableCell className="text-right tabular-nums">
-                      <Badge variant="outline">{room.roles?.length ?? 0}</Badge>
+                      <Badge variant="outline">{session.roles?.length ?? 0}</Badge>
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
-                        {room.views && room.views.length > 0 ? (
-                          room.views.map((v) => (
+                        {session.views && session.views.length > 0 ? (
+                          session.views.map((v) => (
                             <Badge key={v.label} variant="secondary" className="font-mono text-[11px]">
                               {v.label}
                             </Badge>
@@ -323,8 +323,8 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => onOpenRoom(room._id)}
-                          id={`btn-enter-room-${room._id}`}
+                          onClick={() => onOpenMediaSession(session._id)}
+                          id={`btn-enter-session-${session._id}`}
                         >
                           <FolderOpen className="size-3.5" />
                           {t('Enter')}
@@ -332,7 +332,7 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          onClick={() => openEdit(room)}
+                          onClick={() => openEdit(session)}
                           title={t('Edit configuration')}
                         >
                           <Edit3 className="size-3.5" />
@@ -340,9 +340,9 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          onClick={() => setDeletingRoom(room)}
+                          onClick={() => setDeletingMediaSession(session)}
                           className="text-destructive hover:text-destructive"
-                          title={t('Delete room')}
+                          title={t('Delete session')}
                         >
                           <Trash2 className="size-3.5" />
                         </Button>
@@ -356,20 +356,20 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
         </CardContent>
       </Card>
 
-      {/* Create Room Dialog */}
+      {/* Create MediaSession Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-[460px]">
           <form onSubmit={handleCreate}>
             <DialogHeader>
-              <DialogTitle>{t('Create Room')}</DialogTitle>
+              <DialogTitle>{t('Create MediaSession')}</DialogTitle>
               <DialogDescription>{t('After creation, issue tokens or edit full role/view configuration in the workbench.')}</DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-1.5">
-                <Label htmlFor="room-create-name">{t('Room Name')}</Label>
+                <Label htmlFor="session-create-name">{t('MediaSession Name')}</Label>
                 <Input
-                  id="room-create-name"
-                  placeholder={t('e.g. demo-conference')}
+                  id="session-create-name"
+                  placeholder={t('e.g. demo-session')}
                   value={createName}
                   onChange={(e) => setCreateName(e.target.value)}
                   autoFocus
@@ -377,19 +377,19 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="room-create-part">{t('Participant Limit')}</Label>
+                  <Label htmlFor="session-create-part">{t('Endpoint Limit')}</Label>
                   <Input
-                    id="room-create-part"
+                    id="session-create-part"
                     type="number"
                     min={1}
-                    value={createParticipantLimit}
-                    onChange={(e) => setCreateParticipantLimit(e.target.value)}
+                    value={createEndpointLimit}
+                    onChange={(e) => setCreateEndpointLimit(e.target.value)}
                   />
                 </div>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="room-create-input">{t('Input Limit')}</Label>
+                  <Label htmlFor="session-create-input">{t('Input Limit')}</Label>
                   <Input
-                    id="room-create-input"
+                    id="session-create-input"
                     type="number"
                     min={1}
                     value={createInputLimit}
@@ -398,9 +398,9 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
                 </div>
               </div>
               <div className="grid gap-1.5">
-                <Label htmlFor="room-create-view">{t('Initial mixed view label (optional)')}</Label>
+                <Label htmlFor="session-create-view">{t('Initial mixed view label (optional)')}</Label>
                 <Input
-                  id="room-create-view"
+                  id="session-create-view"
                   placeholder={t('e.g. common (leave empty to skip the default mixed view)')}
                   value={createMixLabel}
                   onChange={(e) => setCreateMixLabel(e.target.value)}
@@ -412,7 +412,7 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
               <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
                 {t('Cancel')}
               </Button>
-              <Button type="submit" disabled={creating} id="btn-rooms-create-submit">
+              <Button type="submit" disabled={creating} id="btn-sessions-create-submit">
                 {creating ? t('Creating...') : t('Create')}
               </Button>
             </DialogFooter>
@@ -420,12 +420,12 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
         </DialogContent>
       </Dialog>
 
-      {/* Edit Room Dialog */}
-      <Dialog open={editingRoom !== null} onOpenChange={(open) => !open && setEditingRoom(null)}>
+      {/* Edit MediaSession Dialog */}
+      <Dialog open={editingMediaSession !== null} onOpenChange={(open) => !open && setEditingMediaSession(null)}>
         <DialogContent className="sm:max-w-[600px]">
           <DialogHeader>
-            <DialogTitle>{t('Edit Room Configuration')}</DialogTitle>
-            <DialogDescription className="font-mono text-xs">{editingRoom?._id}</DialogDescription>
+            <DialogTitle>{t('Edit MediaSession Configuration')}</DialogTitle>
+            <DialogDescription className="font-mono text-xs">{editingMediaSession?._id}</DialogDescription>
           </DialogHeader>
 
           <Tabs value={editTab} onValueChange={setEditTab}>
@@ -436,28 +436,28 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
 
             <TabsContent value="visual" className="space-y-4">
               <div className="grid gap-1.5">
-                <Label htmlFor="room-edit-name">{t('Room Name')}</Label>
+                <Label htmlFor="session-edit-name">{t('MediaSession Name')}</Label>
                 <Input
-                  id="room-edit-name"
+                  id="session-edit-name"
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="room-edit-part">{t('Participant Limit')}</Label>
+                  <Label htmlFor="session-edit-part">{t('Endpoint Limit')}</Label>
                   <Input
-                    id="room-edit-part"
+                    id="session-edit-part"
                     type="number"
                     min={1}
-                    value={editParticipantLimit}
-                    onChange={(e) => setEditParticipantLimit(e.target.value)}
+                    value={editEndpointLimit}
+                    onChange={(e) => setEditEndpointLimit(e.target.value)}
                   />
                 </div>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="room-edit-input">{t('Input Limit')}</Label>
+                  <Label htmlFor="session-edit-input">{t('Input Limit')}</Label>
                   <Input
-                    id="room-edit-input"
+                    id="session-edit-input"
                     type="number"
                     min={1}
                     value={editInputLimit}
@@ -521,7 +521,7 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
           </Tabs>
 
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setEditingRoom(null)}>
+            <Button variant="ghost" onClick={() => setEditingMediaSession(null)}>
               {t('Cancel')}
             </Button>
             <Button onClick={handleSaveEdit} disabled={savingEdit}>
@@ -531,17 +531,17 @@ export function RoomsPage({ onOpenRoom }: RoomsPageProps) {
         </DialogContent>
       </Dialog>
 
-      {/* Delete Room Confirmation */}
-      <Dialog open={deletingRoom !== null} onOpenChange={(open) => !open && setDeletingRoom(null)}>
+      {/* Delete MediaSession Confirmation */}
+      <Dialog open={deletingMediaSession !== null} onOpenChange={(open) => !open && setDeletingMediaSession(null)}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
-            <DialogTitle>{t('Delete room?')}</DialogTitle>
+            <DialogTitle>{t('Delete session?')}</DialogTitle>
             <DialogDescription>
-              {t('This will delete room "{name}"', { name: deletingRoom?.name ?? '' })} (<span className="font-mono text-xs">{deletingRoom?._id}</span>). {t('This action cannot be undone.')}
+              {t('This will delete session "{name}"', { name: deletingMediaSession?.name ?? '' })} (<span className="font-mono text-xs">{deletingMediaSession?._id}</span>). {t('This action cannot be undone.')}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setDeletingRoom(null)}>
+            <Button variant="ghost" onClick={() => setDeletingMediaSession(null)}>
               {t('Cancel')}
             </Button>
             <Button variant="destructive" onClick={handleConfirmDelete} disabled={deleting}>
