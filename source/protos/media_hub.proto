@@ -357,7 +357,7 @@ message MediaSubscription {
   SubMedia media = 2;
   optional string url = 3;
   optional string storage = 4;
-  optional string analytics = 5;
+  reserved 5;
   optional PlatformMediaSubscriptionInfo platform = 6;
 }
 

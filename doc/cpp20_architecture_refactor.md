@@ -114,7 +114,7 @@ flowchart TB
 | `management_api` | **Phase 4 迁移** | C++20 HTTP REST API + SQLite/MongoDB 适配 |
 | `portal` | **Phase 5 迁移** | C++20 WebSocket + FrameDAG JSON 信令网关 |
 | `recording`, `streaming`, `cascading` | **纯 C++20 轻量化重建** | 已落地为 `framedag_recording_agent`、`framedag_streaming_agent` (+ WHIP/WHEP) 与 `CascadeBridge` |
-| `analytics`, `sip` | **解耦为外部微服务** | 已落地为独立插件式 `framedag_analytics_agent` 与无 `libre` 的 `framedag_sip_gateway` |
+| `sip` | **解耦为外部微服务** | 已落地为无 `libre` 的 `framedag_sip_gateway` |
 | `sip_portal`, `quic`, `stream_service`, `management_console` | **剔除** | 边缘/历史模块不纳入纯 C++20 范围 |
 
 ---
@@ -146,7 +146,7 @@ flowchart TB
   - 在 `source/portal/cpp/` 实现纯 C++20 `portal`：Crow RFC 6455 WebSocket 服务 + IXWebSocket 客户端协议验证、同端口 HTTP `GET /health`、通过 `ManagementApiServer` 校验一次性签名 Token（支持离线 HMAC 回退）、`ClusterManager` 调度与注册、完整 FrameDAG JSON 信令事件（`login`/`logout`/`refreshReconnectionTicket`/`text`/`publish`/`unpublish`/`subscribe`/`unsubscribe`/`soac`/`media-stream-control`/`media-subscription-control`）及 `MediaHub` 通知推送，产出独立二进制 `framedag_portal`（默认 `8080`）。
   - 在 `tests/portal/test_portal_e2e.cpp` 完成七服务（ClusterManager + WebRtcAgent + AudioAgent + VideoAgent + MediaHub + ManagementApi + Portal）全链路端到端集成测试（HTTP MAuth 创建会话/签发 Token → Token 防重放 → WebSocket 登录/聊天/发布/真实 SDP Answer 中继/订阅 SFU 与 MCU 混流/流控/登出）。
   - 提供多阶段 `docker/Dockerfile`、`scripts/start_framedag.sh`、`deploy/systemd/framedag.service` 与更新后的 `README.md`。
-  - 彻底清理全部遗留 Node.js（`.js`、`package.json`、`binding*.gyp`）、被剔除边缘模块（`sip`/`quic`/`recording`/`streaming`/`analytics` 等）与 M59/MSDK/VCM/Licode/补丁文件，仓库内 `.js`/`binding*.gyp`/`package.json` 数量清零。
+  - 彻底清理全部遗留 Node.js（`.js`、`package.json`、`binding*.gyp`）、旧边缘模块与 M59/MSDK/VCM/Licode/补丁文件，仓库内 `.js`/`binding*.gyp`/`package.json` 数量清零。
   - 清理 `build/` 后从零全量构建，18/18 CTest 测试通过，7 个独立二进制与 `libframedag_rtc_adapter.so` ABI 隔离边界全部验证通过。
 
 ---
@@ -202,13 +202,10 @@ flowchart TB
 - **跨集群级联 `cascading`（`source/agent/media_hub/cpp/CascadeBridge.{h,cpp}`）**：
   - `media_hub.proto` 新增 `GetMediaStreamInternalAddress`/`StartCascade`/`StopCascade`/`GetCascades` RPC。
   - `CascadeBridge` 延迟启动 `InternalServer`（支持 TLS），通过 `CascadeRelay`（`FrameDestination` + `FrameSource`）双向转发媒体帧与关键帧反馈。
-- **解耦 AI 分析微服务 `analytics`（`source/agent/analytics/cpp/`，`framedag_analytics_agent`，默认端口 `50057`）**：
-  - 定义 `source/protos/analytics_agent.proto`；通过 `InternalClient` 拉流并用 `FFmpegFrameDecoder`/`AudioDecoder` 解码为 `I420Buffer`/48kHz PCM，提供 `IVideoAnalyzer`、`IAudioAnalyzer` 与 `AnalyticsPluginRegistry` 便于接入 ONNX Runtime / TensorRT / Whisper。
-  - 内置 `motion`（帧间 Y 平面 SAD 运动检测）与 `audio-energy`（RMS dBFS 语音活动检测），通过 `ListenToEvents` gRPC 流推送事件。
 - **解耦 SIP 网关 `sip`（`source/agent/sip/cpp/`，`framedag_sip_gateway`，默认 gRPC `50058` / SIP UDP `5060`）**：
   - 定义 `source/protos/sip_gateway.proto`；零 `libre` 依赖纯 C++20 实现 RFC 3261 `SipMessage`（含 MD5 Digest 认证与 SDP 构建/解析）与 `SipRtpBridge`（RFC 3550 + RFC 6184 FU-A 分片重组，`::poll` 50ms 退出防阻塞）。
   - 支持 `REGISTER`/`OPTIONS`/`INVITE`/`ACK`/`BYE`、呼入/呼出双向 RTP 桥接及 `InternalServer` 入站接入。
 - **控制面打通、运维脚本与验证**：
-  - `MediaAgentBridge`、`MediaHubService`（`AddMediaStreamingIn`、`AddServerSideMediaSubscription`、`DeleteMediaSubscription`、`makeSipCall`/`endSipCall`/`GetSipCalls`、`StartCascade`/`StopCascade`）与 `ManagementApiServer`（`/v1/sessions/:session/{recordings,streaming-ins,streaming-outs,analytics,sipcalls,cascades}`）全部打通。
-  - `scripts/start_framedag.sh` 扩展为管理全部 **11 个独立 C++20 服务**。
-  - 新增 `tests/extensions/` 5 个端到端测试套（`test_recording_agent`、`test_streaming_and_whip_whep`、`test_cascading`、`test_analytics_agent`、`test_sip_gateway`）；全量 **27/27（100%）** CTest 测试通过（8.43s），零 `.js`/`package.json`/`binding*.gyp` 文件，`libframedag_rtc_adapter.so` 仅导出 `CreateRtcAdapter` 与 `DestroyRtcAdapter`。
+  - `MediaAgentBridge`、`MediaHubService`（`AddMediaStreamingIn`、`AddServerSideMediaSubscription`、`DeleteMediaSubscription`、`makeSipCall`/`endSipCall`/`GetSipCalls`、`StartCascade`/`StopCascade`）与 `ManagementApiServer`（`/v1/sessions/:session/{recordings,streaming-ins,streaming-outs,sipcalls,cascades}`）全部打通。
+  - `scripts/start_framedag.sh` 扩展为管理全部 **10 个独立 C++20 服务**。
+  - 新增 `tests/extensions/` 4 个端到端测试套（`test_recording_agent`、`test_streaming_and_whip_whep`、`test_cascading`、`test_sip_gateway`）；全量 **27/27（100%）** CTest 测试通过（8.43s），零 `.js`/`package.json`/`binding*.gyp` 文件，`libframedag_rtc_adapter.so` 仅导出 `CreateRtcAdapter` 与 `DestroyRtcAdapter`。

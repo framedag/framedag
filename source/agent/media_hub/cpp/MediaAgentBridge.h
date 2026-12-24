@@ -19,7 +19,6 @@
 #include <logger.h>
 
 #include "MediaHubConfig.h"
-#include "analytics_agent.grpc.pb.h"
 #include "audio_agent.grpc.pb.h"
 #include "cluster_manager.grpc.pb.h"
 #include "media_hub.grpc.pb.h"
@@ -191,7 +190,7 @@ public:
                             const std::string& listenerId,
                             ProgressCallback cb);
 
-    // Extension agents (Recording / Streaming / Analytics / SIP / Cascading)
+    // Extension agents (Recording / Streaming / Platform / SIP / Cascading)
     bool resolveRecordingAgent(const std::string& task, std::string& endpointOut, std::string& err);
     bool startRecording(const std::string& endpoint,
                         const framedag::recording_agent::StartRecordingRequest& req,
@@ -211,7 +210,6 @@ public:
                           std::string& err);
     bool stopStreamingIn(const std::string& endpoint, const std::string& id, std::string& err);
 
-    bool resolveAnalyticsAgent(const std::string& task, std::string& endpointOut, std::string& err);
     bool resolvePlatformAgent(const std::string& targetAgentId,
                               const std::string& task,
                               std::string& endpointOut,
@@ -224,12 +222,6 @@ public:
     bool stopPlatformMediaSession(const std::string& endpoint,
                                   const std::string& id,
                                   std::string& err);
-    bool startAnalysis(const std::string& endpoint,
-                       const framedag::analytics_agent::StartAnalysisRequest& req,
-                       framedag::analytics_agent::AnalysisSessionInfo& repOut,
-                       std::string& err);
-    bool stopAnalysis(const std::string& endpoint, const std::string& id, std::string& err);
-
     bool resolveSipGateway(const std::string& task, std::string& endpointOut, std::string& err);
     bool sipMakeCall(const std::string& endpoint,
                      const framedag::sip_gateway::SipMakeCallRequest& req,

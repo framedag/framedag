@@ -6,11 +6,11 @@
 
 **C++20 WebRTC & Media Server** · [framedag.com](https://framedag.com)
 
-FrameDAG 是一个纯 **C++20** 重构的实时音视频与 WebRTC 媒体服务器，彻底移除 Node.js、`node-gyp`、`RabbitMQ` 与 legacy WebRTC M59/M88，统一升级至 **Shiguredo WebRTC M161** 并通过 ABI 隔离动态库 `libframedag_rtc_adapter.so` 集成。平台覆盖 SFU/MCU、服务端录制、推流/拉流、跨集群级联、SIP 网关与独立 AI 分析服务，并可与 [`framedag-platform`](https://github.com/framedag/framedag-platform) 视觉算法平台通过标准 WHIP/WHEP/REST 对接。品牌标识与技术命名规范见 [`BRAND.md`](BRAND.md)。
+FrameDAG 是一个纯 **C++20** 重构的实时音视频与 WebRTC 媒体服务器，彻底移除 Node.js、`node-gyp`、`RabbitMQ` 与 legacy WebRTC M59/M88，统一升级至 **Shiguredo WebRTC M161** 并通过 ABI 隔离动态库 `libframedag_rtc_adapter.so` 集成。平台覆盖 SFU/MCU、服务端录制、推流/拉流、跨集群级联与 SIP 网关，并可与 [`framedag-platform`](https://github.com/framedag/framedag-platform) 视觉算法平台通过标准 WHIP/WHEP/REST 对接。品牌标识与技术命名规范见 [`BRAND.md`](BRAND.md)。
 
 详细架构设计与五阶段重构记录请参阅 [`doc/cpp20_architecture_refactor.md`](doc/cpp20_architecture_refactor.md)。
 
-## 核心与扩展服务（11 个独立 C++20 二进制）
+## 核心与扩展服务（10 个独立 C++20 二进制）
 
 | 服务 | 默认端口 | 协议 | 目录 |
 | --- | --- | --- | --- |
@@ -21,7 +21,6 @@ FrameDAG 是一个纯 **C++20** 重构的实时音视频与 WebRTC 媒体服务�
 | `framedag_media_hub` | `50054` | gRPC + Cascade Internal TCP(S) | `source/agent/media_hub/cpp/` |
 | `framedag_recording_agent` | `50055` | gRPC + Internal TCP(S) → MKV/MP4/WebM | `source/agent/recording/cpp/` |
 | `framedag_streaming_agent` | `50056` | gRPC + FFmpeg 6 RTMP/HLS/FLV/RTSP | `source/agent/streaming/cpp/` |
-| `framedag_analytics_agent` | `50057` | gRPC + 解耦插件接口（Internal TCP(S)） | `source/agent/analytics/cpp/` |
 | `framedag_sip_gateway` | `50058` / UDP `5060` | gRPC + RFC 3261 SIP/RTP | `source/agent/sip/cpp/` |
 | `framedag_management_api` | `3000` | HTTP(S)/1.1 REST (JWT/OIDC + SQLite 3 + CORS + Demo) | `source/management_api/cpp/` |
 | `framedag_portal` | `8080` | RFC 6455 WS/WSS + HTTP(S) WHIP/WHEP | `source/portal/cpp/` |
@@ -48,7 +47,6 @@ FrameDAG 是一个纯 **C++20** 重构的实时音视频与 WebRTC 媒体服务�
 - **`recording`（[`framedag_recording_agent`](source/agent/recording/cpp/)）**：基于 `InternalClient` + `MediaRecorder` 的服务端无转码录制服务，支持单流或 MCU 合流封装为 MKV/MP4/WebM，支持 `MediaHub::AddServerSideMediaSubscription("recording")` 与 REST `/v1/sessions/:session/recordings`。
 - **`streaming` + WHIP/WHEP（[`framedag_streaming_agent`](source/agent/streaming/cpp/) + [`WhipWhepHandler`](source/portal/cpp/WhipWhepHandler.h)）**：基于 FFmpeg 6 `libavformat` 支持 RTMP/FLV、HLS、MPEG-TS、MKV、fMP4 推流以及 RTSP/RTMP/本地文件拉流（自动 `h264_mp4toannexb` / `hevc_mp4toannexb`）；Portal 原生提供 HTTP(S) `POST/PATCH/DELETE/OPTIONS /whip` 与 `/whep` 端点。
 - **`cascading`（[`CascadeBridge`](source/agent/media_hub/cpp/CascadeBridge.h)）**：在 `media_hub` 中提供跨集群 `InternalServer`/`InternalClient`（支持 TLS）流级联中继与 `GetMediaStreamInternalAddress`/`StartCascade`/`StopCascade`/`GetCascades` RPC 及 REST `/v1/sessions/:session/cascades`。
-- **`analytics`（解耦外部微服务 [`framedag_analytics_agent`](source/agent/analytics/cpp/)）**：通过 `InternalClient` 拉流并解码为 `I420Buffer`/PCM，提供 `IVideoAnalyzer` / `IAudioAnalyzer` 与 `AnalyticsPluginRegistry` 便于接入外部 ONNX Runtime / TensorRT / Whisper，内置 `motion` 与 `audio-energy` 分析器并通过 `ListenToEvents` 推送事件。
 - **`sip`（解耦外部网关 [`framedag_sip_gateway`](source/agent/sip/cpp/)）**：纯 C++20 轻量化 RFC 3261 UDP SIP + RFC 3550/6184 RTP 网关（零 `libre` 依赖），支持 `REGISTER`/`OPTIONS`/`INVITE`/`ACK`/`BYE`、呼入/呼出双向媒体桥接与 `InternalServer` 接入。
 
 ## 构建与测试（Ubuntu 24.04）

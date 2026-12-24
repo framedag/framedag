@@ -58,22 +58,6 @@ set_tests_properties(test_cascading PROPERTIES
   TIMEOUT 30
 )
 
-add_executable(test_analytics_agent test_analytics_agent.cpp)
-target_link_libraries(test_analytics_agent PRIVATE
-  framedag_analytics_agent_lib
-  framedag_audio_agent_lib
-  framedag_base
-  nlohmann_json::nlohmann_json
-  GTest::gtest_main
-  GTest::gtest
-  Threads::Threads
-)
-add_test(NAME test_analytics_agent COMMAND test_analytics_agent)
-set_tests_properties(test_analytics_agent PROPERTIES
-  ENVIRONMENT "LD_LIBRARY_PATH=${CMAKE_BINARY_DIR}/source/core/rtc_adapter"
-  TIMEOUT 30
-)
-
 add_executable(test_sip_gateway test_sip_gateway.cpp)
 target_link_libraries(test_sip_gateway PRIVATE
   framedag_sip_gateway_lib

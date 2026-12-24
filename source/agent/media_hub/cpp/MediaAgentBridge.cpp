@@ -1023,56 +1023,6 @@ bool MediaAgentBridge::stopStreamingIn(const std::string& endpoint,
     return true;
 }
 
-bool MediaAgentBridge::resolveAnalyticsAgent(const std::string& task,
-                                               std::string& endpointOut,
-                                               std::string& err)
-{
-    if (!m_config.clusterManagerAddress.empty() &&
-        scheduleAgent("analytics", task, endpointOut, err)) {
-        return true;
-    }
-    if (!m_config.analyticsAgentAddress.empty()) {
-        endpointOut = m_config.analyticsAgentAddress;
-        err.clear();
-        return true;
-    }
-    if (err.empty()) err = "no analytics agent configured or available";
-    return false;
-}
-
-bool MediaAgentBridge::startAnalysis(const std::string& endpoint,
-                                     const framedag::analytics_agent::StartAnalysisRequest& req,
-                                     framedag::analytics_agent::AnalysisSessionInfo& repOut,
-                                     std::string& err)
-{
-    auto stub = framedag::analytics_agent::AnalyticsAgent::NewStub(getOrCreateChannel(endpoint));
-    grpc::ClientContext ctx;
-    auto st = stub->StartAnalysis(&ctx, req, &repOut);
-    if (!st.ok()) {
-        err = st.error_message();
-        return false;
-    }
-    return true;
-}
-
-bool MediaAgentBridge::stopAnalysis(const std::string& endpoint,
-                                    const std::string& id,
-                                    std::string& err)
-{
-    auto stub = framedag::analytics_agent::AnalyticsAgent::NewStub(getOrCreateChannel(endpoint));
-    grpc::ClientContext ctx;
-    framedag::IdRequest req;
-    req.set_id(id);
-    framedag::SimpleReply rep;
-    auto st = stub->StopAnalysis(&ctx, req, &rep);
-    if (!st.ok()) {
-        err = st.error_message();
-        return false;
-    }
-    return true;
-}
-
-
 bool MediaAgentBridge::resolvePlatformAgent(const std::string& targetAgentId,
                                             const std::string& task,
                                             std::string& endpointOut,

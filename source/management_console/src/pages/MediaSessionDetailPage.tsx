@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   ArrowLeft,
-  Brain,
   Disc3,
   Globe2,
   Info,
@@ -89,7 +88,6 @@ export function MediaSessionDetailPage({ sessionId, onBack }: MediaSessionDetail
   const [mediaStreams, setMediaStreams] = useState<MediaStream[]>([])
   const [recordings, setRecordings] = useState<ServerMediaSubscription[]>([])
   const [streamingOuts, setStreamingOuts] = useState<ServerMediaSubscription[]>([])
-  const [analytics, setAnalytics] = useState<ServerMediaSubscription[]>([])
   const [sipCalls, setSipCalls] = useState<SipCall[]>([])
   const [cascades, setCascades] = useState<CascadeInfo[]>([])
   const [loadingLive, setLoadingLive] = useState(false)
@@ -130,12 +128,6 @@ export function MediaSessionDetailPage({ sessionId, onBack }: MediaSessionDetail
   const [outStreamId, setOutStreamId] = useState('')
   const [outUrl, setOutUrl] = useState('')
   const [startingOut, setStartingOut] = useState(false)
-
-  // Analytics Dialog
-  const [anaOpen, setAnaOpen] = useState(false)
-  const [anaStreamId, setAnaStreamId] = useState('')
-  const [anaAlgo, setAnaAlgo] = useState('face-detection')
-  const [startingAna, setStartingAna] = useState(false)
 
   // SIP Call Dialog
   const [sipOpen, setSipOpen] = useState(false)
@@ -180,12 +172,11 @@ export function MediaSessionDetailPage({ sessionId, onBack }: MediaSessionDetail
     }
 
     try {
-      const [p, s, r, o, a, sip, cas] = await Promise.all([
+      const [p, s, r, o, sip, cas] = await Promise.all([
         safeList(() => client.listEndpoints(sessionId)),
         safeList(() => client.listMediaStreams(sessionId)),
         safeList(() => client.listRecordings(sessionId)),
         safeList(() => client.listStreamingOuts(sessionId)),
-        safeList(() => client.listAnalytics(sessionId)),
         safeList(() => client.listSipCalls(sessionId)),
         safeList(() => client.listCascades(sessionId)),
       ])
@@ -194,13 +185,11 @@ export function MediaSessionDetailPage({ sessionId, onBack }: MediaSessionDetail
       setMediaStreams(s)
       setRecordings(r)
       setStreamingOuts(o)
-      setAnalytics(a)
       setSipCalls(sip)
       setCascades(cas)
       if (s.length > 0) {
         setRecStreamId((prev) => prev || s[0].id)
         setOutStreamId((prev) => prev || s[0].id)
-        setAnaStreamId((prev) => prev || s[0].id)
       }
     } finally {
       setLoadingLive(false)
@@ -372,28 +361,6 @@ export function MediaSessionDetailPage({ sessionId, onBack }: MediaSessionDetail
     }
   }
 
-  const handleStartAnalytics = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!anaStreamId.trim() || !anaAlgo.trim()) {
-      toast.error(t('Enter a source stream ID and analytics algorithm'))
-      return
-    }
-    setStartingAna(true)
-    try {
-      await client.startAnalytics(sessionId, {
-        algorithm: anaAlgo.trim(),
-        media: { video: { from: anaStreamId.trim() } },
-      })
-      toast.success(t('AI video analytics task started'))
-      setAnaOpen(false)
-      await loadLiveState()
-    } catch (err) {
-      toast.error(err instanceof Error ? t('Failed to start analytics: {error}', { error: err.message }) : t('Failed to start analytics'))
-    } finally {
-      setStartingAna(false)
-    }
-  }
-
   const handleMakeSipCall = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!sipPeer.trim()) {
@@ -500,7 +467,7 @@ export function MediaSessionDetailPage({ sessionId, onBack }: MediaSessionDetail
           <div className="space-y-0.5">
             <div className="font-medium">{t('MediaHub Agent is not connected (HTTP 503)')}</div>
             <div className="opacity-90">
-              {t('Management features (session config, token issuance, service credentials, metrics) remain available. Endpoints, live media streams, recording, streaming, AI analytics, SIP and cascading become available after starting framedag_media_hub.')}
+              {t('Management features (session config, token issuance, service credentials, metrics) remain available. Endpoints, live media streams, recording, streaming, SIP and cascading become available after starting framedag_media_hub.')}
             </div>
           </div>
         </div>
@@ -519,7 +486,7 @@ export function MediaSessionDetailPage({ sessionId, onBack }: MediaSessionDetail
             <Disc3 className="size-3.5" /> {t('Recording & Streaming')} ({recordings.length + streamingOuts.length})
           </TabsTrigger>
           <TabsTrigger value="extensions" id="tab-extensions">
-            <Brain className="size-3.5" /> {t('Extensions')} ({analytics.length + sipCalls.length + cascades.length})
+            {t('Extensions')} ({sipCalls.length + cascades.length})
           </TabsTrigger>
           <TabsTrigger value="tokens" id="tab-tokens">
             <KeyRound className="size-3.5" /> {t('Tokens & WHIP/WHEP')}
@@ -828,67 +795,8 @@ export function MediaSessionDetailPage({ sessionId, onBack }: MediaSessionDetail
           </Card>
         </TabsContent>
 
-        {/* Tab 4: Extensions (Analytics, SIP, Cascades) */}
+        {/* Tab 4: Extensions (SIP, Cascades) */}
         <TabsContent value="extensions" className="space-y-4">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
-              <div>
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Brain className="size-4 text-muted-foreground" /> {t('AI Video Analytics')}
-                </CardTitle>
-                <CardDescription>{t('Runs analytics pipelines in the standalone framedag_analytics_agent process')}</CardDescription>
-              </div>
-              <Button size="sm" onClick={() => setAnaOpen(true)} disabled={agentOffline}>
-                <Plus className="size-3.5" /> {t('Start Analytics')}
-              </Button>
-            </CardHeader>
-            <CardContent className="p-0">
-              {analytics.length === 0 ? (
-                <div className="py-8 text-center text-sm text-muted-foreground">{t('No running analytics tasks')}</div>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t('Task ID')}</TableHead>
-                      <TableHead>{t('Algorithm')}</TableHead>
-                      <TableHead className="text-right">{t('Actions')}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {analytics.map((a) => (
-                      <TableRow key={a.id}>
-                        <TableCell className="font-mono text-xs">{a.id}</TableCell>
-                        <TableCell>
-                          <Badge variant="secondary" className="font-mono text-xs">
-                            {a.analytics ?? 'default'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-destructive"
-                            onClick={async () => {
-                              try {
-                                await client.stopAnalytics(sessionId, a.id)
-                                toast.success(t('Analytics task stopped'))
-                                await loadLiveState()
-                              } catch (err) {
-                                toast.error(err instanceof Error ? err.message : t('Stop failed'))
-                              }
-                            }}
-                          >
-                            {t('Stop')}
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
-
           <Card>
             <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
               <div>
@@ -1333,46 +1241,6 @@ export function MediaSessionDetailPage({ sessionId, onBack }: MediaSessionDetail
               </Button>
               <Button type="submit" disabled={startingOut}>
                 {startingOut ? t('Starting...') : t('Start Streaming')}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Dialog: Start Analytics */}
-      <Dialog open={anaOpen} onOpenChange={setAnaOpen}>
-        <DialogContent className="sm:max-w-[440px]">
-          <form onSubmit={handleStartAnalytics}>
-            <DialogHeader>
-              <DialogTitle>{t('Start AI Analytics Task')}</DialogTitle>
-            </DialogHeader>
-            <div className="grid gap-4 py-4">
-              <div className="grid gap-1.5">
-                <Label htmlFor="ana-stream">{t('Source Video Media Stream ID')}</Label>
-                <Input
-                  id="ana-stream"
-                  value={anaStreamId}
-                  onChange={(e) => setAnaStreamId(e.target.value)}
-                  className="font-mono text-xs"
-                />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="ana-algo">{t('Analytics Plugin Name')}</Label>
-                <Input
-                  id="ana-algo"
-                  value={anaAlgo}
-                  onChange={(e) => setAnaAlgo(e.target.value)}
-                  placeholder="face-detection"
-                  className="font-mono text-xs"
-                />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => setAnaOpen(false)}>
-                {t('Cancel')}
-              </Button>
-              <Button type="submit" disabled={startingAna}>
-                {startingAna ? t('Starting...') : t('Start')}
               </Button>
             </DialogFooter>
           </form>

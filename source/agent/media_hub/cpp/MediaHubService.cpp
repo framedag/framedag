@@ -1432,8 +1432,6 @@ grpc::Status MediaHubService::DeleteMediaSubscription(
                 m_bridge->stopRecording(serverEp, request->id(), err);
             } else if (serverType == "streaming") {
                 m_bridge->stopStreamingOut(serverEp, request->id(), err);
-            } else if (serverType == "analytics") {
-                m_bridge->stopAnalysis(serverEp, request->id(), err);
             } else if (serverType == "platform") {
                 m_bridge->stopPlatformMediaSession(serverEp, request->id(), err);
             }
@@ -1760,32 +1758,6 @@ grpc::Status MediaHubService::AddServerSideMediaSubscription(
             return grpc::Status(grpc::StatusCode::INTERNAL, err);
         }
         entry.proto.set_url(srep.url());
-    } else if (subType == "analytics") {
-        if (!m_bridge->resolveAnalyticsAgent(subId, endpoint, err)) {
-            return grpc::Status(grpc::StatusCode::UNAVAILABLE, err);
-        }
-        framedag::analytics_agent::StartAnalysisRequest areq;
-        areq.set_id(subId);
-        if (info.has_connection() && !info.connection().protocol().empty()) {
-            areq.set_algorithm(info.connection().protocol());
-        }
-        if (wantAudio) {
-            auto* s = areq.mutable_audiosource();
-            s->set_id(aId);
-            s->set_ip(aIp);
-            s->set_port(aPort);
-        }
-        if (wantVideo) {
-            auto* s = areq.mutable_videosource();
-            s->set_id(vId);
-            s->set_ip(vIp);
-            s->set_port(vPort);
-        }
-        framedag::analytics_agent::AnalysisSessionInfo arep;
-        if (!m_bridge->startAnalysis(endpoint, areq, arep, err)) {
-            return grpc::Status(grpc::StatusCode::INTERNAL, err);
-        }
-        entry.proto.set_analytics(arep.algorithm());
     } else if (subType == "platform") {
         std::string agentId;
         const std::string targetAgent =

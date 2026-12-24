@@ -130,7 +130,6 @@ export class MockFrameDAGManagementClient implements IFrameDAGManagementClient {
 
   private recordings = new Map<string, ServerMediaSubscription[]>()
   private streamingOuts = new Map<string, ServerMediaSubscription[]>()
-  private analytics = new Map<string, ServerMediaSubscription[]>()
   private sipCalls = new Map<string, SipCall[]>()
   private cascades = new Map<string, CascadeInfo[]>()
   private issuedCount = 3
@@ -355,20 +354,6 @@ export class MockFrameDAGManagementClient implements IFrameDAGManagementClient {
   }
   async stopStreamingOut(sessionId: string, id: string) {
     this.streamingOuts.set(sessionId, (this.streamingOuts.get(sessionId) ?? []).filter((x) => x.id !== id))
-  }
-
-  async listAnalytics(sessionId: string) {
-    return [...(this.analytics.get(sessionId) ?? [])]
-  }
-  async startAnalytics(sessionId: string, payload: { algorithm: string }) {
-    const a: ServerMediaSubscription = { id: `ana_${Math.random().toString(16).slice(2, 8)}`, analytics: payload.algorithm }
-    const list = this.analytics.get(sessionId) ?? []
-    list.push(a)
-    this.analytics.set(sessionId, list)
-    return a
-  }
-  async stopAnalytics(sessionId: string, id: string) {
-    this.analytics.set(sessionId, (this.analytics.get(sessionId) ?? []).filter((x) => x.id !== id))
   }
 
   async listSipCalls(sessionId: string) {

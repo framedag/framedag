@@ -18,7 +18,6 @@ set(FRAMEDAG_CORE_PROTOS
   video_agent.proto
   recording_agent.proto
   streaming_agent.proto
-  analytics_agent.proto
   sip_gateway.proto
   platform_agent.proto
 )

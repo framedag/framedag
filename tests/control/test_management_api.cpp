@@ -415,9 +415,6 @@ TEST(ManagementApiTest, HttpRestAndOamProxyToMediaHub)
                   port, "GET", "/v1/sessions/" + sessionId + "/streaming-outs", "", auth).status,
               200);
     EXPECT_EQ(doHttpRequest(
-                  port, "GET", "/v1/sessions/" + sessionId + "/analytics", "", auth).status,
-              200);
-    EXPECT_EQ(doHttpRequest(
                   port, "POST", "/v1/sessions/" + sessionId + "/recordings", "{", auth).status,
               400);
     EXPECT_EQ(doHttpRequest(

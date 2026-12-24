@@ -14,13 +14,13 @@
 ## 功能特性
 
 - **登录页 (`LoginPage`)**：支持管理员账号密码登录、API Key 内存直连、OIDC / SSO（PKCE 跳转与 ID Token 粘贴）及演示模式。
-- **集群总览 (`OverviewPage`)**：KPI 指标卡（活跃会话数、API Keys 数、API 请求总数、已签发令牌数）、会话快速入口与 11 个原生 C++20 服务组件拓扑清单。
+- **集群总览 (`OverviewPage`)**：KPI 指标卡（活跃会话数、API Keys 数、API 请求总数、已签发令牌数）、会话快速入口与 10 个原生 C++20 服务组件拓扑清单。
 - **会话管理 (`MediaSessionsPage`)**：支持检索、创建会话（可选默认混流视图）、可视化角色权限矩阵编辑与原始 JSON 编辑（`PUT /v1/sessions/:session`）、删除确认。
 - **单会话工作台 (`MediaSessionDetailPage`)**：5 个工作台标签页：
   - **参会者**：在线参会者列表、角色/权限徽章、权限调整与踢出。
   - **媒体流**：`forward` / `mixed` 轨道管理、静音/暂停视频、删除流、外部拉流接入 (`POST /streaming-ins`)。
   - **录制与推流**：服务端 MP4/MKV 录制与 RTMP/RTSP/HLS 转推输出。
-  - **扩展能力**：独立 AI 视频分析 (`framedag_analytics_agent`)、SIP 呼叫桥接 (`framedag_sip_gateway`)、跨集群级联 (`cascades`)。
+  - **扩展能力**：SIP 呼叫桥接 (`framedag_sip_gateway`)、跨集群级联 (`cascades`)。
   - **令牌与 WHIP/WHEP**：签发标准 Ed25519 MediaSession JWT、实时解码展示 Header / Payload / 过期时间，并生成 WHIP/WHEP `curl` 接入命令。
 - **API Keys 与审计 (`ApiKeysPage`)**：创建带精细 Scope 与有效期的 `framedag_sk_...` 密钥、一次性展示与 `curl` 示例、吊销/删除密钥，以及操作审计日志列表。
 - **监控指标 (`MetricsPage`)**：抓取并解析 `framedag_management_api`（默认 `:3000/metrics`）与 `framedag_portal`（默认 `:8080/metrics`）暴露的 Prometheus 指标。

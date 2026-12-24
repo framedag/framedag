@@ -5,7 +5,7 @@ import "access_agent.proto";
 package framedag.platform_agent;
 
 // Internal media endpoint used by MediaHub to hand off a media stream
-// to the platform agent (same shape as analytics_agent.InternalSource).
+// to the platform agent (same shape as the internal source structs used by other agents).
 message InternalSource {
   string id = 1;
   string ip = 2;

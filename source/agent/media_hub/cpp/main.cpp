@@ -45,7 +45,6 @@ void printUsage(const char* prog)
               << "  --video <addr>        Direct VideoAgent gRPC address (ip:port)\n"
               << "  --recording <addr>    Direct RecordingAgent gRPC address (ip:port)\n"
               << "  --streaming <addr>    Direct StreamingAgent gRPC address (ip:port)\n"
-              << "  --analytics <addr>    Direct AnalyticsAgent gRPC address (ip:port)\n"
               << "  --sip <addr>          Direct SipGateway gRPC address (ip:port)\n"
               << "  --platform <addr>     Direct PlatformAgent gRPC address (ip:port)\n"
               << "  --internal-ip <ip>    Cascade InternalServer advertise IP\n"
@@ -89,8 +88,6 @@ int main(int argc, char** argv)
             cfg.recordingAgentAddress = argv[++i];
         } else if (arg == "--streaming" && i + 1 < argc) {
             cfg.streamingAgentAddress = argv[++i];
-        } else if (arg == "--analytics" && i + 1 < argc) {
-            cfg.analyticsAgentAddress = argv[++i];
         } else if (arg == "--sip" && i + 1 < argc) {
             cfg.sipGatewayAddress = argv[++i];
         } else if (arg == "--platform" && i + 1 < argc) {

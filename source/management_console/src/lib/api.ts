@@ -347,28 +347,6 @@ export class FrameDAGManagementClient implements IFrameDAGManagementClient {
     )
   }
 
-  // Analytics
-  listAnalytics(sessionId: string): Promise<ServerMediaSubscription[]> {
-    return this.request<ServerMediaSubscription[]>(`/v1/sessions/${encodeURIComponent(sessionId)}/analytics`)
-  }
-
-  startAnalytics(
-    sessionId: string,
-    payload: { media: { audio?: { from: string }; video?: { from: string } }; algorithm: string },
-  ): Promise<ServerMediaSubscription> {
-    return this.request<ServerMediaSubscription>(`/v1/sessions/${encodeURIComponent(sessionId)}/analytics`, {
-      method: 'POST',
-      body: payload,
-    })
-  }
-
-  async stopAnalytics(sessionId: string, id: string): Promise<void> {
-    await this.request<string>(
-      `/v1/sessions/${encodeURIComponent(sessionId)}/analytics/${encodeURIComponent(id)}`,
-      { method: 'DELETE', expectText: true },
-    )
-  }
-
   // SIP Calls
   listSipCalls(sessionId: string): Promise<SipCall[]> {
     return this.request<SipCall[]>(`/v1/sessions/${encodeURIComponent(sessionId)}/sipcalls`)

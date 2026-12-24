@@ -148,10 +148,9 @@ export interface MediaStream {
 
 export interface ServerMediaSubscription {
   id: string
-  type?: 'recording' | 'streaming' | 'analytics' | string
+  type?: 'recording' | 'streaming' | 'platform' | string
   storage?: string
   url?: string
-  analytics?: string
 }
 
 export interface SipCall {
@@ -240,10 +239,6 @@ export interface IFrameDAGManagementClient {
   listStreamingOuts(sessionId: string): Promise<ServerMediaSubscription[]>
   startStreamingOut(sessionId: string, payload: { media: { audio?: { from: string }; video?: { from: string } }; protocol: string; url: string }): Promise<ServerMediaSubscription>
   stopStreamingOut(sessionId: string, id: string): Promise<void>
-
-  listAnalytics(sessionId: string): Promise<ServerMediaSubscription[]>
-  startAnalytics(sessionId: string, payload: { media: { audio?: { from: string }; video?: { from: string } }; algorithm: string }): Promise<ServerMediaSubscription>
-  stopAnalytics(sessionId: string, id: string): Promise<void>
 
   listSipCalls(sessionId: string): Promise<SipCall[]>
   makeSipCall(sessionId: string, peer: string): Promise<SipCall>

@@ -16,7 +16,6 @@ VIDEO_PORT="${FRAMEDAG_VIDEO_PORT:-50053}"
 MEDIA_HUB_PORT="${FRAMEDAG_MEDIA_HUB_PORT:-50054}"
 RECORDING_PORT="${FRAMEDAG_RECORDING_PORT:-50055}"
 STREAMING_PORT="${FRAMEDAG_STREAMING_PORT:-50056}"
-ANALYTICS_PORT="${FRAMEDAG_ANALYTICS_PORT:-50057}"
 SIP_PORT="${FRAMEDAG_SIP_GRPC_PORT:-50058}"
 SIP_UDP_PORT="${FRAMEDAG_SIP_UDP_PORT:-5060}"
 MGMT_PORT="${FRAMEDAG_MGMT_PORT:-3000}"
@@ -46,7 +45,6 @@ if [[ -n "${FRAMEDAG_BIN_DIR:-}" ]]; then
   BIN_VIDEO="${FRAMEDAG_BIN_DIR}/framedag_video_agent"
   BIN_REC="${FRAMEDAG_BIN_DIR}/framedag_recording_agent"
   BIN_STREAM="${FRAMEDAG_BIN_DIR}/framedag_streaming_agent"
-  BIN_ANALYTICS="${FRAMEDAG_BIN_DIR}/framedag_analytics_agent"
   BIN_SIP="${FRAMEDAG_BIN_DIR}/framedag_sip_gateway"
   BIN_MEDIA_HUB="${FRAMEDAG_BIN_DIR}/framedag_media_hub"
   BIN_MGMT="${FRAMEDAG_BIN_DIR}/framedag_management_api"
@@ -59,7 +57,6 @@ else
   BIN_VIDEO="${BUILD_DIR}/source/agent/video/cpp/framedag_video_agent"
   BIN_REC="${BUILD_DIR}/source/agent/recording/cpp/framedag_recording_agent"
   BIN_STREAM="${BUILD_DIR}/source/agent/streaming/cpp/framedag_streaming_agent"
-  BIN_ANALYTICS="${BUILD_DIR}/source/agent/analytics/cpp/framedag_analytics_agent"
   BIN_SIP="${BUILD_DIR}/source/agent/sip/cpp/framedag_sip_gateway"
   BIN_MEDIA_HUB="${BUILD_DIR}/source/agent/media_hub/cpp/framedag_media_hub"
   BIN_MGMT="${BUILD_DIR}/source/management_api/cpp/framedag_management_api"
@@ -67,7 +64,7 @@ else
   export LD_LIBRARY_PATH="${BUILD_DIR}/source/core/rtc_adapter${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 fi
 
-SERVICES=(cluster_manager webrtc_agent audio_agent video_agent recording_agent streaming_agent analytics_agent sip_gateway media_hub management_api portal)
+SERVICES=(cluster_manager webrtc_agent audio_agent video_agent recording_agent streaming_agent sip_gateway media_hub management_api portal)
 if [[ -n "${FRAMEDAG_PLATFORM_AGENT_BIN:-}" ]]; then
   SERVICES+=(platform_agent)
 fi
@@ -155,8 +152,6 @@ cmd_start() {
     --output-dir "${REC_DIR}" --cluster "${IP}:${CM_PORT}" --worker-id "recording-1"
   start_one streaming_agent "${BIN_STREAM}" --ip "${IP}" --port "${STREAMING_PORT}" \
     --cluster "${IP}:${CM_PORT}" --worker-id "streaming-1"
-  start_one analytics_agent "${BIN_ANALYTICS}" --ip "${IP}" --port "${ANALYTICS_PORT}" \
-    --cluster "${IP}:${CM_PORT}" --worker-id "analytics-1"
   start_one sip_gateway "${BIN_SIP}" --ip "${IP}" --port "${SIP_PORT}" \
     --sip-ip "${IP}" --sip-port "${SIP_UDP_PORT}" \
     --cluster "${IP}:${CM_PORT}" --worker-id "sip-1"
@@ -167,7 +162,6 @@ cmd_start() {
     --video "${IP}:${VIDEO_PORT}" \
     --recording "${IP}:${RECORDING_PORT}" \
     --streaming "${IP}:${STREAMING_PORT}" \
-    --analytics "${IP}:${ANALYTICS_PORT}" \
     --sip "${IP}:${SIP_PORT}"
   start_one management_api "${BIN_MGMT}" "${mgmt_args[@]}"
   start_one portal "${BIN_PORTAL}" "${portal_args[@]}"
@@ -186,7 +180,7 @@ cmd_start() {
     scheme="https"
     ws_scheme="wss"
   fi
-  echo "All 11 FrameDAG C++20 services started. Logs: ${LOG_DIR}"
+  echo "All 10 FrameDAG C++20 services started. Logs: ${LOG_DIR}"
   echo "  Management API: ${scheme}://${IP}:${MGMT_PORT}"
   echo "  Portal WS:      ${ws_scheme}://${IP}:${PORTAL_PORT}"
   echo "  WHIP / WHEP:    ${scheme}://${IP}:${PORTAL_PORT}/whip | /whep"

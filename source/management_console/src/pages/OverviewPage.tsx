@@ -54,7 +54,6 @@ const CLUSTER_MODULES = [
   { name: 'framedag_media_hub', port: '50054', role: 'MediaSession state machine, signaling and cascading' },
   { name: 'framedag_recording_agent', port: '50055', role: 'Server-side MP4/MKV recording' },
   { name: 'framedag_streaming_agent', port: '50056', role: 'RTMP/HLS/RTSP ingest and egress' },
-  { name: 'framedag_analytics_agent', port: '50057', role: 'Standalone AI video analytics process' },
   { name: 'framedag_sip_gateway', port: '50058 / 5060', role: 'SIP signaling and RTP bridging' },
   { name: 'framedag_management_api', port: '3000', role: 'Control plane REST, Ed25519 JWKS and OIDC' },
   { name: 'framedag_portal', port: '8080', role: 'WS/WSS signaling and WHIP/WHEP gateway' },
@@ -373,7 +372,7 @@ export function OverviewPage({
               <Server className="size-4 text-muted-foreground" />
               {t('C++20 Service Topology')}
             </CardTitle>
-            <CardDescription>{t('11 independent native binary service components')}</CardDescription>
+            <CardDescription>{t('10 independent native binary service components')}</CardDescription>
           </CardHeader>
           <CardContent className="p-0">
             <div className="divide-y">

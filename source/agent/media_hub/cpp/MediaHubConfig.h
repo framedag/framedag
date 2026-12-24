@@ -21,7 +21,6 @@ struct MediaHubConfig {
     std::string videoAgentAddress;
     std::string recordingAgentAddress;
     std::string streamingAgentAddress;
-    std::string analyticsAgentAddress;
     std::string platformAgentAddress;
     std::string sipGatewayAddress;
     std::string internalIp = "127.0.0.1";
