@@ -35,8 +35,8 @@ message MediaSessionInfo {
   string status = 5; // connecting | online | stopped | error
   bool hasAudio = 6;
   bool hasVideo = 7;
-  uint64 framesVideo = 8;
-  uint64 framesAudio = 9;
+  uint64 videoFrames = 8;
+  uint64 audioFrames = 9;
   string lastError = 10;
   string workerId = 11;
   int64 timestampMs = 12;
