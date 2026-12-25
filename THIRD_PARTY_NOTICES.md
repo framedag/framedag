@@ -69,6 +69,12 @@ with `--enable-gpl` and include GPL components.
   **LGPL-only** FFmpeg (`--disable-gpl --disable-nonfree`, without
   libx264/libx265) or keep GPL components in a separate process/optional
   package that is not distributed as part of FrameDAG binaries.
+  `scripts/build_ffmpeg_lgpl.sh` builds pinned FFmpeg 6.1.2 with those flags
+  and verifies that `--enable-gpl`, libx264 and libx265 are absent; the Docker
+  build uses it and bundles the resulting shared libraries and license texts.
+  `FFmpegFrameEncoder` disables GPL encoders by default; opt in only with
+  `-DFRAMEDAG_ENABLE_GPL_ENCODERS=ON` or `FRAMEDAG_ALLOW_GPL_ENCODERS=1`
+  (intended for local tests against GPL-enabled system FFmpeg).
 - If GPL-enabled FFmpeg is used in a distribution, evaluate and satisfy the
   applicable GPL obligations (including source availability and license
   notices) before shipping.

@@ -1,0 +1,9 @@
+Third-party notices and license texts for components whose licenses are
+compatible with Apache-2.0 redistribution.
+
+This custom license reference is used only to annotate files that aggregate or
+reproduce third-party notices (for example third_party/NOTICE,
+third_party/ThirdpartyLicenses.txt and third_party/notices/*). The actual
+license terms of each component are those of the respective upstream project;
+see THIRD_PARTY_NOTICES.md and the files under third_party/notices/ for the
+complete notices and license texts.

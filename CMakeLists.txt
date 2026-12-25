@@ -12,7 +12,12 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 
 option(FRAMEDAG_BUILD_TESTS "Build FrameDAG C++20 unit and integration tests" ON)
 option(FRAMEDAG_ENABLE_SANITIZERS "Enable ASan + UBSan on host C++20 targets" OFF)
+option(FRAMEDAG_ENABLE_GPL_ENCODERS "Allow GPL FFmpeg encoders (libx264/libx265) by default; runtime opt-in is FRAMEDAG_ALLOW_GPL_ENCODERS=1" OFF)
 set(FRAMEDAG_WEBRTC_DIR "${CMAKE_SOURCE_DIR}/third_party/webrtc-m161" CACHE PATH "Path to unpacked Shiguredo WebRTC M161 directory")
+
+if(FRAMEDAG_ENABLE_GPL_ENCODERS)
+  add_compile_definitions(FRAMEDAG_ALLOW_GPL_ENCODERS_DEFAULT=1)
+endif()
 
 if(FRAMEDAG_ENABLE_SANITIZERS)
   # Third-party gRPC/Crow and the libc++-built WebRTC adapter trigger known

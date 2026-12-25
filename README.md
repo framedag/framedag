@@ -36,7 +36,7 @@ FrameDAG 是一个纯 **C++20** 重构的实时音视频与 WebRTC 媒体服务�
 - **集群心跳、负载上报与断线自动重连**：`framedag_cluster_client`（`ClusterWorkerClient`）实现可中断 `KeepAlive` 心跳循环、基于 `loadProvider` 的负载上报、`KeepAlive` 失败自动 `Join` 重注册及优雅 `Quit` 退出，接入 `webrtc`/`audio`/`video`/`media_hub`（支持 `--cluster` 与 `--worker-id`）。
 - **Portal WebSocket `relogin` 断线重连**：支持基于 HMAC-SHA256 签名 `reconnectionTicket` 的校验、过期检查与 `event="relogin"` 会话恢复（保留原 `endpointId` 并签发新票据）。
 - **零转码 `MediaRecorder`（`libavformat`）**：原生支持 **MKV / WebM / fragmented MP4** 容器直接复用封装（VP8/VP9/H.264/H.265/AV1 + Opus/PCMU/PCMA），自动从 Annex-B 关键帧提取 SPS/PPS/VPS 写入 MP4 `extradata` 并保持 PTS 单调递增。
-- **硬件编码器自动探测与软编回退**：`FFmpegFrameEncoder` 支持通过 `FRAMEDAG_HW_ACCEL=auto|vaapi|nvenc`（或 `setHwAccelMode`）探测 NVENC/VAAPI 编码器，不可用时无缝回退至 `libvpx`/`libvpx-vp9`/`libx264`/`libx265`/`libaom-av1`/`libsvtav1`。
+- **硬件编码器自动探测与软编回退**：`FFmpegFrameEncoder` 支持通过 `FRAMEDAG_HW_ACCEL=auto|vaapi|nvenc`（或 `setHwAccelMode`）探测 NVENC/VAAPI 编码器，不可用时回退至 LGPL/宽松许可编码器 `libvpx`/`libvpx-vp9`/`libopenh264`/`libkvazaar`/`libaom-av1`/`libsvtav1`。GPL 编码器 `libx264`/`libx265` 默认禁用，仅在显式 `-DFRAMEDAG_ENABLE_GPL_ENCODERS=ON` 或运行时 `FRAMEDAG_ALLOW_GPL_ENCODERS=1` 时启用（见 `THIRD_PARTY_NOTICES.md`）。
 - **Sanitizers 与 CI 流水线**：根 `CMakeLists.txt` 提供 `-DFRAMEDAG_ENABLE_SANITIZERS=ON`（宿主 C++20 目标启用 ASan + UBSan，`libframedag_rtc_adapter.so` 保持隔离）；新增 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 执行 Release 构建、CTest、零 JS 与 ABI 符号检查及 Sanitizers 任务。
 
 ## 扩展模块（轻量化重建与解耦微服务）
@@ -57,7 +57,9 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j"$(nproc)"
 
 # 3. 运行全部单元测试与端到端集成测试
-ctest --test-dir build --output-on-failure --verbose --timeout 45
+# 若本机 FFmpeg 为 GPL 构建（如 Ubuntu libavcodec，仅提供 libx264），本地测试需显式允许；
+# 生产/二进制分发请改用 scripts/build_ffmpeg_lgpl.sh 构建的 LGPL-only FFmpeg。
+FRAMEDAG_ALLOW_GPL_ENCODERS=1 ctest --test-dir build --output-on-failure --verbose --timeout 45
 ```
 
 ## 运行
@@ -103,4 +105,4 @@ FrameDAG 媒体核心基于 [Open WebRTC Toolkit (OWT Server)](https://github.co
 Apache-2.0（见 [`LICENSE`](LICENSE)、[`NOTICE`](NOTICE)）。
 
 - 第三方组件及其许可证汇总：见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；WebRTC M161 完整 NOTICE 见 [`third_party/notices/webrtc-m161-NOTICE.txt`](third_party/notices/webrtc-m161-NOTICE.txt)。
-- **FFmpeg 构建要求**：本仓库动态链接系统 FFmpeg。二进制/Docker 分发请使用 **LGPL-only** 构建的 FFmpeg（`--disable-gpl --disable-nonfree`，不启用 libx264/libx265 等 GPL 组件），否则可能触发 GPL 分发义务；详见 `THIRD_PARTY_NOTICES.md`。
+- **FFmpeg 构建要求**：本仓库动态链接系统 FFmpeg。二进制/Docker 分发请使用 **LGPL-only** 构建的 FFmpeg（`--disable-gpl --disable-nonfree`，不启用 libx264/libx265 等 GPL 组件），否则可能触发 GPL 分发义务；可使用 `scripts/build_ffmpeg_lgpl.sh` 构建并校验 LGPL-only 版本，详见 `THIRD_PARTY_NOTICES.md`。

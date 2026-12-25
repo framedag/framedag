@@ -5,8 +5,10 @@
 #pragma once
 
 #include <array>
+#include <cstdlib>
 #include <memory>
 #include <string>
+#include <string_view>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -80,6 +82,35 @@ using SwsContextPtr = std::unique_ptr<SwsContext, SwsContextDeleter>;
     std::array<char, AV_ERROR_MAX_STRING_SIZE> errBuf{};
     av_strerror(errNum, errBuf.data(), errBuf.size());
     return std::string(errBuf.data());
+}
+
+// True when the linked FFmpeg was configured with --enable-gpl. GPL builds are
+// acceptable for local development, but distributed binaries should link an
+// LGPL-only build (see THIRD_PARTY_NOTICES.md).
+[[nodiscard]] inline bool ffmpegBuildHasGpl()
+{
+    const char* cfg = avcodec_configuration();
+    return cfg && std::string_view(cfg).find("--enable-gpl") != std::string_view::npos;
+}
+
+// GPL-licensed FFmpeg encoders (libx264/libx265) are disabled by default so
+// that an accidental system FFmpeg link does not silently create GPL
+// obligations for redistributed binaries. Opt in per build with
+// -DFRAMEDAG_ENABLE_GPL_ENCODERS=ON or at runtime with
+// FRAMEDAG_ALLOW_GPL_ENCODERS=1 when GPL obligations are understood/accepted.
+[[nodiscard]] inline bool gplEncodersAllowed()
+{
+#if defined(FRAMEDAG_ALLOW_GPL_ENCODERS_DEFAULT) && FRAMEDAG_ALLOW_GPL_ENCODERS_DEFAULT
+    return true;
+#else
+    const char* env = std::getenv("FRAMEDAG_ALLOW_GPL_ENCODERS");
+    if (!env || !*env) {
+        return false;
+    }
+    const std::string_view v(env);
+    return v == "1" || v == "true" || v == "TRUE" || v == "yes" || v == "YES" ||
+           v == "on" || v == "ON";
+#endif
 }
 
 } // namespace framedag_base

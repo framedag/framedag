@@ -1,0 +1,34 @@
+version = 1
+SPDX-PackageName = "framedag"
+SPDX-PackageSupplier = "FrameDAG"
+SPDX-PackageDownloadLocation = "https://github.com/framedag/framedag"
+
+[[annotations]]
+path = ["**"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 FrameDAG"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["third_party/asio/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "Boost Software Foundation"
+SPDX-License-Identifier = "BSL-1.0"
+
+[[annotations]]
+path = ["third_party/crow/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2014-2017 ipkn, 2020-2026 CrowCpp"
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = ["third_party/ixwebsocket/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2018 Machine Zone, Inc."
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = ["third_party/NOTICE", "third_party/ThirdpartyLicenses.txt", "third_party/notices/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "Third-party authors (see files)"
+SPDX-License-Identifier = "LicenseRef-ThirdParty-Notices"

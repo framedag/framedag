@@ -52,6 +52,12 @@ std::vector<const AVCodec*> FFmpegFrameEncoder::findEncoderCandidates(FrameForma
 {
     std::vector<const char*> names;
     AVCodecID fallbackId = AV_CODEC_ID_NONE;
+    const bool allowGpl = gplEncodersAllowed();
+    auto isGplEncoder = [](const char* name) {
+        const std::string_view n(name ? name : "");
+        return n == "libx264" || n == "libx264rgb" || n == "libx265" ||
+               n == "libx265rgb";
+    };
 
     auto appendHw = [&](std::initializer_list<const char*> nvencNames,
                         std::initializer_list<const char*> vaapiNames) {
@@ -76,13 +82,14 @@ std::vector<const AVCodec*> FFmpegFrameEncoder::findEncoderCandidates(FrameForma
             break;
         case FRAME_FORMAT_H264:
             appendHw({"h264_nvenc"}, {"h264_vaapi"});
-            names.push_back("libx264");
             names.push_back("libopenh264");
+            if (allowGpl) names.push_back("libx264");
             fallbackId = AV_CODEC_ID_H264;
             break;
         case FRAME_FORMAT_H265:
             appendHw({"hevc_nvenc"}, {"hevc_vaapi"});
-            names.push_back("libx265");
+            names.push_back("libkvazaar");
+            if (allowGpl) names.push_back("libx265");
             fallbackId = AV_CODEC_ID_HEVC;
             break;
         case FRAME_FORMAT_AV1:
@@ -97,7 +104,13 @@ std::vector<const AVCodec*> FFmpegFrameEncoder::findEncoderCandidates(FrameForma
 
     std::vector<const AVCodec*> result;
     for (const char* name : names) {
+        if (!allowGpl && isGplEncoder(name)) {
+            continue;
+        }
         if (const AVCodec* codec = avcodec_find_encoder_by_name(name)) {
+            if (!allowGpl && isGplEncoder(codec->name)) {
+                continue;
+            }
             if (std::ranges::find(result, codec) == result.end()) {
                 result.push_back(codec);
             }
@@ -105,7 +118,8 @@ std::vector<const AVCodec*> FFmpegFrameEncoder::findEncoderCandidates(FrameForma
     }
     if (fallbackId != AV_CODEC_ID_NONE) {
         if (const AVCodec* codec = avcodec_find_encoder(fallbackId)) {
-            if (std::ranges::find(result, codec) == result.end()) {
+            if ((allowGpl || !isGplEncoder(codec->name)) &&
+                std::ranges::find(result, codec) == result.end()) {
                 result.push_back(codec);
             }
         }
@@ -128,6 +142,12 @@ FFmpegFrameEncoder::FFmpegFrameEncoder(FrameFormat format)
     : m_format(format)
     , m_hwMode(detectHwAccelModeFromEnv())
 {
+    if (ffmpegBuildHasGpl() && !gplEncodersAllowed()) {
+        ELOG_WARN("Linked FFmpeg was built with --enable-gpl; GPL software encoders "
+                  "(libx264/libx265) are disabled by default. Set "
+                  "FRAMEDAG_ALLOW_GPL_ENCODERS=1 only if GPL distribution obligations "
+                  "are accepted, or link an LGPL-only FFmpeg (see THIRD_PARTY_NOTICES.md).");
+    }
 }
 
 FFmpegFrameEncoder::~FFmpegFrameEncoder()

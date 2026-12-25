@@ -16,7 +16,7 @@ for details.
 
 Some source files retain their original Intel Corporation copyright notice
 alongside the FrameDAG copyright notice; files derived from upstream and
-modified by FrameDAG carry an SPDX-License-Identifier: Apache-2.0 header.
+modified by FrameDAG carry an SPDX Apache-2.0 license identifier header.
 
 Third-party components bundled with, linked by, or required by this project are
 listed in THIRD_PARTY_NOTICES.md. The full WebRTC M161 NOTICE (including its
