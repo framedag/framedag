@@ -46,6 +46,10 @@ RUN ./scripts/fetch_webrtc.sh \
 
 FROM ubuntu:24.04 AS runtime
 
+# NOTE: Ubuntu's libav* packages are built with GPL components (libx264/libx265).
+# For Apache-2.0-compliant binary redistribution, use an LGPL-only FFmpeg build
+# instead; see THIRD_PARTY_NOTICES.md ("FFmpeg license boundary").
+
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
@@ -74,6 +78,11 @@ COPY --from=builder /src/build/source/agent/audio/framedag_audio_agent /opt/fram
 COPY --from=builder /src/build/source/agent/video/framedag_video_agent /opt/framedag/bin/
 COPY --from=builder /src/build/source/agent/media_hub/framedag_media_hub /opt/framedag/bin/
 COPY --from=builder /src/scripts/start_framedag.sh /opt/framedag/bin/start_framedag.sh
+
+# License texts and third-party notices required for binary redistribution.
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /opt/framedag/share/
+COPY third_party/notices /opt/framedag/share/third_party-notices/
+COPY third_party/asio/LICENSE_1_0.txt third_party/crow/LICENSE third_party/ixwebsocket/LICENSE.txt /opt/framedag/share/third_party-notices/
 
 ENV LD_LIBRARY_PATH=/opt/framedag/lib
 ENV FRAMEDAG_BIN_DIR=/opt/framedag/bin

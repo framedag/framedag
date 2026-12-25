@@ -1,3 +1,11 @@
+// Copyright (C) <2012> Pedro Rodriguez (erizo / original OWT-Server contributor)
+// Copyright (C) <2019> Intel Corporation
+// Copyright (C) <2026> FrameDAG
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Derived from Open WebRTC Toolkit (owt-server) legacy RTP helpers; see NOTICE.
+
 /*
  * RtpHeader.h
  */

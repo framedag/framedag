@@ -1,6 +1,10 @@
+// Copyright (C) <2019> Intel Corporation
 // Copyright (C) <2026> FrameDAG
 //
 // SPDX-License-Identifier: Apache-2.0
+//
+// Derived from Open WebRTC Toolkit (owt-server) SoftVideoCompositor.h;
+// modified by FrameDAG for C++20 modernization.
 
 #ifndef FRAMEDAG_SOFT_VIDEO_COMPOSITOR_H_
 #define FRAMEDAG_SOFT_VIDEO_COMPOSITOR_H_

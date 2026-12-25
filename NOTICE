@@ -1,0 +1,25 @@
+FrameDAG
+Copyright (C) 2026 FrameDAG
+
+This product is based on Open WebRTC Toolkit (OWT Server):
+  https://github.com/open-webrtc-toolkit/owt-server
+  Copyright (C) Intel Corporation and OWT-Server contributors
+  Licensed under the Apache License, Version 2.0
+
+The FrameDAG repository retains the upstream git history. Modifications by
+FrameDAG include, but are not limited to: C++20 modernization and module
+consolidation, removal of legacy Node.js components, migration to WebRTC M161
+and FFmpeg 6, removal of legacy WebRTC M59/M88 and Licode/erizo Node bindings,
+brand and API renaming (OWT-Server -> FrameDAG), and new recording, streaming,
+SIP, MediaHub and edge-split features. See doc/cpp20_architecture_refactor.md
+for details.
+
+Some source files retain their original Intel Corporation copyright notice
+alongside the FrameDAG copyright notice; files derived from upstream and
+modified by FrameDAG carry an SPDX-License-Identifier: Apache-2.0 header.
+
+Third-party components bundled with, linked by, or required by this project are
+listed in THIRD_PARTY_NOTICES.md. The full WebRTC M161 NOTICE (including its
+bundled third-party components) is tracked at
+third_party/notices/webrtc-m161-NOTICE.txt; vendored Asio, Crow and IXWebSocket
+license texts are kept in their respective third_party/ directories.

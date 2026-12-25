@@ -1,9 +1,27 @@
-The Intel(R) Collaboration Suite for WebRTC MCU Server redistributes the following third-party software under GNU Lesser General Public License (LGPL) 2.1 or Mozilla Public License(MPL) 1.1.
+FrameDAG third-party notices
+===========================
 
-All are compiled from source code without change and used through dynamic link.
+This file replaces the stale upstream OWT-Server notice (which referenced
+FFmpeg 2.7.2 and PNotify for the legacy Intel MCU Server). The current list of
+third-party components, license obligations and redistribution checklist is
+maintained at the repository root in:
 
-1. FFmpeg, LGPL2.1, download source code from http://ffmpeg.org/releases/ffmpeg-2.7.2.tar.bz2
+  THIRD_PARTY_NOTICES.md
 
-2. PNotify, MPL1.1, download source code from http://sciactive.github.io/pnotify/#download
+Notable runtime dependencies that may be dynamically linked:
 
-Portions of this software are copyright (c) <2014> The FreeType Project (www.freetype.org).  All rights reserved.
+1. FFmpeg (libavcodec / libavformat / libavutil / libswscale)
+   - License depends on build configuration: LGPL-2.1-or-later when built
+     without --enable-gpl; GPL when GPL components (e.g. libx264/libx265) are
+     enabled. Production distributions should use an LGPL-only FFmpeg build
+     unless GPL obligations are evaluated and satisfied.
+
+2. libnice (LGPL-2.1-or-later / MPL-1.1, dual)
+   - Used through dynamic linking; include the license text and relinking
+     notice in binary distributions.
+
+3. GLib / GObject (LGPL-2.1-or-later)
+   - Used by libnice through dynamic linking; include the license text.
+
+Additional vendored third-party code and prebuilt WebRTC notices are documented
+in THIRD_PARTY_NOTICES.md and third_party/notices/.

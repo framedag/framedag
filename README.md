@@ -94,6 +94,13 @@ FRAMEDAG_TURN_USER="user" FRAMEDAG_TURN_PASS="pass" FRAMEDAG_TURN_TRANSPORT="udp
 
 Docker 多阶段构建与 systemd 单元分别位于 `docker/Dockerfile` 与 `deploy/systemd/framedag.service`。
 
+## 来源与致谢
+
+FrameDAG 媒体核心基于 [Open WebRTC Toolkit (OWT Server)](https://github.com/open-webrtc-toolkit/owt-server)（Copyright (C) Intel Corporation 及 OWT-Server 贡献者，Apache-2.0）进行开发，并保留了上游 git 历史。主要修改包括：C++20 重构与模块合并、移除 Node.js/legacy WebRTC、升级至 WebRTC M161 与 FFmpeg 6、品牌与接口重命名（OWT-Server → FrameDAG），以及新增 recording/streaming/SIP/MediaHub 等能力。上游归属、文件级版权声明与修改说明见 [`NOTICE`](NOTICE) 与 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+
 ## 许可证
 
-Apache-2.0（见 [`LICENSE`](LICENSE)）。
+Apache-2.0（见 [`LICENSE`](LICENSE)、[`NOTICE`](NOTICE)）。
+
+- 第三方组件及其许可证汇总：见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；WebRTC M161 完整 NOTICE 见 [`third_party/notices/webrtc-m161-NOTICE.txt`](third_party/notices/webrtc-m161-NOTICE.txt)。
+- **FFmpeg 构建要求**：本仓库动态链接系统 FFmpeg。二进制/Docker 分发请使用 **LGPL-only** 构建的 FFmpeg（`--disable-gpl --disable-nonfree`，不启用 libx264/libx265 等 GPL 组件），否则可能触发 GPL 分发义务；详见 `THIRD_PARTY_NOTICES.md`。

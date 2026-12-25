@@ -1,3 +1,12 @@
+ LEGACY FILE NOTICE (FrameDAG, 2026)
+ ------------------------------------
+ This file is retained from the upstream Open WebRTC Toolkit (owt-server)
+ repository and aggregates license texts for the legacy Node.js-based server
+ (Node.js, V8, express, socket.io, jQuery, PNotify, OpenH264, etc.). The Node.js
+ components have been removed from FrameDAG and this file no longer describes
+ the current dependency set. See the current THIRD_PARTY_NOTICES.md and NOTICE
+ at the repository root for the actual third-party components and licenses.
+
  Node.js License
  -----------------------
 
@@ -861,7 +870,7 @@ The externally maintained libraries used by libuv are:
 
   - android-ifaddrs.h, android-ifaddrs.c, copyright Berkeley Software Design
     Inc, Kenneth MacKay and Emergya (Cloud4all, FP7/2007-2013, grant agreement
-    n° 289016). Three clause BSD license.
+    nï¿½ 289016). Three clause BSD license.
 
 
  Licode License
@@ -1112,22 +1121,22 @@ of Intel's proprietary rights therein. Contractor or Manufacturer is Intel
 INTEL SOFTWARE LICENSE AGREEMENT FOR 
 INTEL (R) MEDIA SDK
 IMPORTANT - READ BEFORE COPYING, INSTALLING OR USING.
-Do not use or load this software and any associated materials (collectively, the ¡°Software¡±) until you have carefully read the following terms and conditions. By loading or using the Software, you agree to the terms of this Agreement. If you do not wish to so agree, do not install or use the Software.
+Do not use or load this software and any associated materials (collectively, the ï¿½ï¿½Softwareï¿½ï¿½) until you have carefully read the following terms and conditions. By loading or using the Software, you agree to the terms of this Agreement. If you do not wish to so agree, do not install or use the Software.
 
-LICENSE:  Subject to the restrictions below, Intel Corporation ("Intel") grants to you the following non-exclusive, non-assignable, royalty-free copyright licenses in the Software.  The Software may contain the software and other property of third party suppliers, some of which may be identified in, and licensed in accordance with, the ¡°license.txt¡± file or other text or file in the Software:
+LICENSE:  Subject to the restrictions below, Intel Corporation ("Intel") grants to you the following non-exclusive, non-assignable, royalty-free copyright licenses in the Software.  The Software may contain the software and other property of third party suppliers, some of which may be identified in, and licensed in accordance with, the ï¿½ï¿½license.txtï¿½ï¿½ file or other text or file in the Software:
 
 Developer Tools include developer documentation, installation or development utilities, and other materials.  You may use them internally for the purposes of using the Software as licensed hereunder, but you may not redistribute them.
 Sample Source may include example interface or application source code.  You may copy, modify and compile the Sample Source and distribute it in your own products in binary and source code form.
 End-User Documentation includes textual materials intended for end users.  You may copy, modify and distribute them.
 Licensed Binaries are redistributable code provided in binary form.  You may copy and distribute Licensed Binaries with your product.
 Open Source includes source which is licensed according the terms and conditions embedded in its files.
-RESTRICTIONS.  You will make reasonable efforts to discontinue distribution of the portions of the Software that you are licensed hereunder to distribute, upon Intel¡¯s release of an update, upgrade or new version of the Software and to make reasonable efforts to distribute such updates, upgrades or new versions to your customers who have received the Software herein.  You may not reverse-assemble, reverse-compile, or otherwise reverse-engineer any software provided solely in binary form.  Distribution of the Software is also subject to the following limitations:  you (i) are solely responsible to your customers for any update or support obligation or other liability which may arise from the distribution, (ii) do not make any statement that your product is "certified," or that its performance is guaranteed, by Intel, (iii) do not use Intel's name or trademarks to market your product without written permission, (iv) shall prohibit disassembly and reverse engineering, and (v) shall indemnify, hold harmless, and defend Intel and its suppliers from and against any claims or lawsuits, including attorney's fees, that arise or result from your distribution of any product.
+RESTRICTIONS.  You will make reasonable efforts to discontinue distribution of the portions of the Software that you are licensed hereunder to distribute, upon Intelï¿½ï¿½s release of an update, upgrade or new version of the Software and to make reasonable efforts to distribute such updates, upgrades or new versions to your customers who have received the Software herein.  You may not reverse-assemble, reverse-compile, or otherwise reverse-engineer any software provided solely in binary form.  Distribution of the Software is also subject to the following limitations:  you (i) are solely responsible to your customers for any update or support obligation or other liability which may arise from the distribution, (ii) do not make any statement that your product is "certified," or that its performance is guaranteed, by Intel, (iii) do not use Intel's name or trademarks to market your product without written permission, (iv) shall prohibit disassembly and reverse engineering, and (v) shall indemnify, hold harmless, and defend Intel and its suppliers from and against any claims or lawsuits, including attorney's fees, that arise or result from your distribution of any product.
 
 MEDIA FORMAT CODECS AND DIGITAL RIGHTS MANAGEMENT.  You acknowledge and agree that your use of the Software or distribution thereof with your products as permitted by this license may require you to procure license(s) from one or more third parties that may hold intellectual property rights applicable to the media format transcoding and/or digital rights management capabilities of the Software, if any.
 
 OWNERSHIP OF SOFTWARE AND COPYRIGHTS. Title to all copies of the Software remains with Intel or its suppliers. The Software is copyrighted and protected by the laws of the United States and other countries, and international treaty provisions. You may not remove any copyright notices from the Software.  Intel may make changes to the Software, or to items referenced therein, at any time without notice, but is not obligated to support or update the Software. Except as otherwise expressly provided, Intel grants no express or implied right under Intel patents, copyrights, trademarks, or other intellectual property rights. You may transfer the Software only if the recipient agrees to be fully bound by these terms and if you retain no copies of the Software.
 
-LICENSE TO USE COMMENTS OR SUGGESTIONS.  This Agreement does NOT obligate you to provide Intel with comments or suggestions regarding the Software.  However, should you provide Intel with comments or suggestions for the modification, correction, improvement or enhancement of (a) the Software or (b) Intel products or processes which work with the Software, you grants to Intel a non-exclusive, irrevocable, worldwide, royalty-free license, with the right to sublicense Intel¡¯s licensees and customers, under your intellectual property rights, the rights to use and disclose such comments and suggestions in any manner Intel chooses and to display, perform, copy, make, have made, use, sell, and otherwise dispose of Intel¡¯s and its sublicensee¡¯s products embodying such comments and suggestions in any manner and via any media Intel chooses, without reference to the source.
+LICENSE TO USE COMMENTS OR SUGGESTIONS.  This Agreement does NOT obligate you to provide Intel with comments or suggestions regarding the Software.  However, should you provide Intel with comments or suggestions for the modification, correction, improvement or enhancement of (a) the Software or (b) Intel products or processes which work with the Software, you grants to Intel a non-exclusive, irrevocable, worldwide, royalty-free license, with the right to sublicense Intelï¿½ï¿½s licensees and customers, under your intellectual property rights, the rights to use and disclose such comments and suggestions in any manner Intel chooses and to display, perform, copy, make, have made, use, sell, and otherwise dispose of Intelï¿½ï¿½s and its sublicenseeï¿½ï¿½s products embodying such comments and suggestions in any manner and via any media Intel chooses, without reference to the source.
 
 LIMITED MEDIA WARRANTY.  If the Software has been delivered by Intel on physical media, Intel warrants the media to be free from material physical defects for a period of ninety days after delivery by Intel. If such a defect is found, return the media to Intel for replacement or alternate delivery of the Software as Intel may select.
 
@@ -1159,7 +1168,7 @@ and/or other materials provided with the distribution.
 Neither the name of Google nor the names of its contributors may be used to endorse or promote products derived from this software without specific 
 prior written permission.
 
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS ¡°AS IS¡± AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT 
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS ï¿½ï¿½AS ISï¿½ï¿½ AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT 
 LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE 
 COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, 
 BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER 
@@ -1948,7 +1957,7 @@ Redistributions in binary form must reproduce the above copyright notice, this l
 and/or other materials provided with the distribution.
 Neither the name of the Xiph.org Foundation nor the names of its contributors may be used to endorse or promote products derived from this 
 software without specific prior written permission.
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS ¡°AS IS¡± AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, 
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS ï¿½ï¿½AS ISï¿½ï¿½ AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, 
 BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT 
 SHALL THE FOUNDATION OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES 
 (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) 
@@ -2635,7 +2644,7 @@ About The Cisco-Provided Binary of OpenH264 Video Codec
 
 Cisco provides this program under the terms of the BSD license.
 
-Additionally, this binary is licensed under Cisco¿s AVC/H.264 Patent Portfolio License from MPEG LA, at no cost to you, provided that the requirements and conditions shown below in the AVC/H.264 Patent Portfolio sections are met.  
+Additionally, this binary is licensed under Ciscoï¿½s AVC/H.264 Patent Portfolio License from MPEG LA, at no cost to you, provided that the requirements and conditions shown below in the AVC/H.264 Patent Portfolio sections are met.  
 
 As with all AVC/H.264 codecs, you may also obtain your own patent license from MPEG LA or from the individual patent owners, or proceed at your own risk.  Your rights from Cisco under the BSD license are not affected by this choice.  
 
@@ -2647,7 +2656,7 @@ A corresponding source code to this binary program is available under the same B
 BSD License
 -----------
 
-Copyright © 2014 Cisco Systems, Inc.
+Copyright ï¿½ 2014 Cisco Systems, Inc.
 
 All rights reserved.
 
@@ -2657,7 +2666,7 @@ Redistribution and use in source and binary forms, with or without modification,
 
 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
 
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS ¿AS IS¿ AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS ï¿½AS ISï¿½ AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 -----------------------------------------
 AVC/H.264 Patent Portfolio License Notice
@@ -2665,7 +2674,7 @@ AVC/H.264 Patent Portfolio License Notice
 
 The binary form of this Software is distributed by Cisco under the AVC/H.264 Patent Portfolio License from MPEG LA, and is subject to the following requirements, which may or may not be applicable to your use of this software: 
 
-THIS PRODUCT IS LICENSED UNDER THE AVC PATENT PORTFOLIO LICENSE FOR THE PERSONAL USE OF A CONSUMER OR OTHER USES IN WHICH IT DOES NOT RECEIVE REMUNERATION TO (i) ENCODE VIDEO IN COMPLIANCE WITH THE AVC STANDARD (¿AVC VIDEO¿) AND/OR (ii) DECODE AVC VIDEO THAT WAS ENCODED BY A CONSUMER ENGAGED IN A PERSONAL ACTIVITY AND/OR WAS OBTAINED FROM A VIDEO PROVIDER LICENSED TO PROVIDE AVC VIDEO.  NO LICENSE IS GRANTED OR SHALL BE IMPLIED FOR ANY OTHER USE.  ADDITIONAL INFORMATION MAY BE OBTAINED FROM MPEG LA, L.L.C. SEE HTTP://WWW.MPEGLA.COM
+THIS PRODUCT IS LICENSED UNDER THE AVC PATENT PORTFOLIO LICENSE FOR THE PERSONAL USE OF A CONSUMER OR OTHER USES IN WHICH IT DOES NOT RECEIVE REMUNERATION TO (i) ENCODE VIDEO IN COMPLIANCE WITH THE AVC STANDARD (ï¿½AVC VIDEOï¿½) AND/OR (ii) DECODE AVC VIDEO THAT WAS ENCODED BY A CONSUMER ENGAGED IN A PERSONAL ACTIVITY AND/OR WAS OBTAINED FROM A VIDEO PROVIDER LICENSED TO PROVIDE AVC VIDEO.  NO LICENSE IS GRANTED OR SHALL BE IMPLIED FOR ANY OTHER USE.  ADDITIONAL INFORMATION MAY BE OBTAINED FROM MPEG LA, L.L.C. SEE HTTP://WWW.MPEGLA.COM
 
 Accordingly, please be advised that content providers and broadcasters using AVC/H.264 in their service may be required to obtain a separate use license from MPEG LA, referred to as "(b) sublicenses" in the SUMMARY OF AVC/H.264 LICENSE TERMS from MPEG LA found at http://www.openh264.org/mpegla
 
@@ -2675,7 +2684,7 @@ AVC/H.264 Patent Portfolio License Conditions
 
 In addition, the Cisco-provided binary of this Software is licensed under Cisco's license from MPEG LA only if the following conditions are met:
 
-1. The Cisco-provided binary is separately downloaded to an end user¿s device, and not integrated into or combined with third party software prior to being downloaded to the end user¿s device;
+1. The Cisco-provided binary is separately downloaded to an end userï¿½s device, and not integrated into or combined with third party software prior to being downloaded to the end userï¿½s device;
 
 2. The end user must have the ability to control (e.g., to enable, disable, or re-enable) the use of the Cisco-provided binary;
 
