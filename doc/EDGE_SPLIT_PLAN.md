@@ -1,4 +1,4 @@
-# FrameDAG Edge 拆分方案（Portal / Management API / Console）
+# FrameDAG Edge 拆分方案（Portal / Edge API / Console）
 
 > 状态：已完成拆分（2026-12-25）
 >
@@ -22,8 +22,8 @@
 移除并迁移：
 
 - `source/portal/`
-- `source/management_api/`
-- `source/management_console/`
+- `source/api/`
+- `source/console/`
 - `demo/`（浏览器测试台）
 - 管理面/Portal 相关测试
 - `source/core/auth/`、`source/core/net/`（仅管理面与 Portal 使用的 auth/net 能力）
@@ -35,8 +35,8 @@
 ```text
 framedag-edge/
 ├── portal/                 # WebSocket / WHIP / WHEP 信令网关
-├── management_api/         # HTTP REST + SQLite + JWT/OIDC + Token
-├── management_console/     # React/Vite 管理控制台
+├── api/         # HTTP REST + SQLite + JWT/OIDC + Token
+├── console/     # React/Vite 管理控制台
 ├── demo/                   # 浏览器测试 Demo
 ├── contracts/              # 与 framedag 的 proto 契约快照（版本化）
 │   └── proto/
@@ -46,7 +46,7 @@ framedag-edge/
 │   ├── net/                # NetHttp, CrowBridge
 │   └── cluster/            # ClusterWorkerClient
 ├── third_party/            # asio / crow / ixwebsocket
-├── tests/                  # Management API / Portal / Console 集成测试
+├── tests/                  # Edge API / Portal / Console 集成测试
 ├── scripts/                # start_edge.sh、测试脚本
 ├── docs/
 └── CMakeLists.txt
@@ -57,9 +57,9 @@ framedag-edge/
 - `framedag-edge` 只通过以下契约访问媒体核心：
   - gRPC proto：`cluster_manager.proto`、`media_hub.proto`、`access_agent.proto`、`format.proto`
   - Portal 注册为 Cluster Worker（`purpose="portal"`）
-  - Management API 通过 Cluster Manager/MediaHub gRPC 管理会话与媒体流
+  - Edge API 通过 Cluster Manager/MediaHub gRPC 管理会话与媒体流
 - 认证契约：
-  - Management API 负责签发 MediaSession JWT（Ed25519）、JWKS、API Key、OIDC；
+  - Edge API 负责签发 MediaSession JWT（Ed25519）、JWKS、API Key、OIDC；
   - Portal 通过 `/internal/tokens/consume` 与 `/.well-known/jwks.json` 校验会话 Token；
   - 内部接口使用共享 `FRAMEDAG_INTERNAL_TOKEN`。
 - `framedag-edge` 不直接依赖媒体 Agent 的实现头文件；集成测试可选链接 framedag 构建目录中的媒体库。
@@ -75,8 +75,8 @@ framedag-edge/
 
 - 在 framedag 仓库内建立 `edge/` 子项目目录：
   - `edge/portal/`
-  - `edge/management_api/`
-  - `edge/management_console/`
+  - `edge/api/`
+  - `edge/console/`
   - `edge/demo/`
   - `edge/contracts/proto/`
   - `edge/sdk/`（auth / net / cluster / common 子集）

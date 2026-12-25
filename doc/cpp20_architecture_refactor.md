@@ -111,7 +111,7 @@ flowchart TB
 | `video_agent` | **Phase 3 迁移** | `SoftVideoCompositor` + `FFmpegFrameEncoder/Decoder` + gRPC 服务 |
 | `cluster_manager` | **Phase 4 迁移** | C++20 gRPC 集群注册、心跳与负载调度 |
 | `media_hub` | **Phase 4 迁移** | C++20 gRPC 会话、媒体流、媒体订阅、布局状态机 |
-| `management_api` | **Phase 4 迁移** | C++20 HTTP REST API + SQLite/MongoDB 适配 |
+| `api` | **Phase 4 迁移** | C++20 HTTP REST API + SQLite/MongoDB 适配 |
 | `portal` | **Phase 5 迁移** | C++20 WebSocket + FrameDAG JSON 信令网关 |
 | `recording`, `streaming`, `cascading` | **纯 C++20 轻量化重建** | 已落地为 `framedag_recording_agent`、`framedag_streaming_agent` (+ WHIP/WHEP) 与 `CascadeBridge` |
 | `sip` | **解耦为外部微服务** | 已落地为无 `libre` 的 `framedag_sip_gateway` |
@@ -140,7 +140,7 @@ flowchart TB
 - **Phase 4（控制面服务 — 当前已落地）**：
   - 在 `source/cluster_manager/cpp/` 实现纯 C++20 `cluster_manager`：全部 13 个 `framedag.cluster_manager.ClusterManager` gRPC 接口、6 种调度策略（`least-used`/`most-used`/`last-used`/`round-robin`/`randomly-pick`/`weight-robin`）、区域/ISP/视频编解码能力匹配、任务预留与可中断心跳超时驱逐，以及独立可执行文件 `framedag_cluster_manager`。
   - 在 `source/agent/media_hub/` 实现纯 C++20 `media_hub`：会话/端点/媒体流/媒体订阅/混流视图状态机、OAM gRPC 接口、基于 `MediaAgentBridge` 的 `ClusterManager`/`WebRtcAgent`/`AudioAgent`/`VideoAgent` 实时编排与 `onTransportProgress`/SDP/布局/VAD 通知中继，以及独立可执行文件 `framedag_media_hub`。
-  - 在 `framedag-edge/management_api/` 实现纯 C++20 `management_api`：Crow HTTP/1.1 REST（支持 keep-alive 与 chunked request）服务、OpenSSL 3 HMAC-SHA256 `MAuth` 认证、SQLite 3 持久化（services/sessions/一次性签名 token）、通过 gRPC 代理至 `MediaHub` 的会话实时 OAM 接口，以及独立可执行文件 `framedag_management_api`。
+  - 在 `framedag-edge/api/` 实现纯 C++20 `api`：Crow HTTP/1.1 REST（支持 keep-alive 与 chunked request）服务、OpenSSL 3 HMAC-SHA256 `MAuth` 认证、SQLite 3 持久化（services/sessions/一次性签名 token）、通过 gRPC 代理至 `MediaHub` 的会话实时 OAM 接口，以及独立可执行文件 `framedag_edge_api`。
   - 通过 `tests/control/` 3 个测试套验证集群调度与心跳驱逐、五服务（ClusterManager + WebRTC + Audio + Video + MediaHub）全链路编排、MAuth/SQLite 与 HTTP REST → gRPC OAM 代理（全部 17/17 测试通过）。
 - **Phase 5（信令网关、打包与清理 — 当前已落地）**：
   - 在 `framedag-edge/portal/` 实现纯 C++20 `portal`：Crow RFC 6455 WebSocket 服务 + IXWebSocket 客户端协议验证、同端口 HTTP `GET /health`、通过 `ManagementApiServer` 校验一次性签名 Token（支持离线 HMAC 回退）、`ClusterManager` 调度与注册、完整 FrameDAG JSON 信令事件（`login`/`logout`/`refreshReconnectionTicket`/`text`/`publish`/`unpublish`/`subscribe`/`unsubscribe`/`soac`/`media-stream-control`/`media-subscription-control`）及 `MediaHub` 通知推送，产出独立二进制 `framedag_portal`（默认 `8080`）。
