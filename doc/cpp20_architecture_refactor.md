@@ -75,7 +75,7 @@ flowchart TB
 - **语言与构建**：C++20（`CMAKE_CXX_STANDARD 20`）+ CMake 3.25+ + Ninja，彻底移除 Node.js / `node-gyp` / `nvm`。
 - **WebRTC 引擎**：统一升级到 **Shiguredo `webrtc-build` M161**（`m161.8219.0.0`，`ubuntu-24.04_x86_64`，原生支持 H.265 与 C++20）。
 - **编解码与图像处理**：全面移除遗留 WebRTC M59 依赖，使用系统 **FFmpeg 6.1**（`libavcodec` / `libavutil` / `libswscale`）+ **libyuv** + **libopus** + 原生 C++20 `I420Buffer`。
-- **内部 RPC**：复用现有 `source/protos/*.proto`，使用 **gRPC C++20**（完全移除 RabbitMQ/AMQP）。
+- **内部 RPC**：复用独立 `framedag-contracts` 仓库中的 `proto/*.proto`，使用 **gRPC C++20**（完全移除 RabbitMQ/AMQP）。
 - **外部协议**：标准 **WebSocket + HTTP REST**，兼容 FrameDAG JSON 消息负载结构（不强求 Socket.IO 握手协议）。
 - **日志与并发**：`spdlog` 替代 `log4cxx`；`std::shared_mutex`、`std::mutex`、`std::thread`、standalone `asio::io_context`、`asio::steady_timer` 替代旧式 Boost 接口。
 
@@ -102,7 +102,7 @@ flowchart TB
 
 | 模块 | 决策 | 说明 |
 | --- | --- | --- |
-| `source/protos` (核心 10 个 `.proto`) | **保留并升级** | `format`, `access_agent`, `process_agent` 保留在 `package framedag;` 并通过 `import public` 传递导出；7 个服务 proto（`cluster_manager`, `media_hub`, `webrtc_agent`, `audio_agent`, `video_agent`, `node_manager`, `internal`）按服务划分子包（如 `framedag.webrtc_agent`），消除原 Node.js 分root加载时的同名消息冲突 |
+| `framedag-contracts/proto` (核心 `.proto`) | **独立契约仓库** | `format`, `access_agent`, `process_agent` 保留在 `package framedag;` 并通过 `import public` 传递导出；7 个服务 proto（`cluster_manager`, `media_hub`, `webrtc_agent`, `audio_agent`, `video_agent`, `node_manager`, `internal`）按服务划分子包（如 `framedag.webrtc_agent`），消除原 Node.js 分root加载时的同名消息冲突 |
 | `source/core/common` | **保留并重构** | `spdlog` 日志、`io_context`、`steady_timer`、RTP/RTCP 工具 |
 | `source/core/rtc_adapter` | **保留并升级** | 升级至 WebRTC M161，封装为 ABI 隔离动态库 `libframedag_rtc_adapter.so` |
 | `source/core/framedag_base` | **保留并重构** | 剥离 M59，引入原生 `I420Buffer`、FFmpeg 6 编解码器、`libyuv` 转换器、现代 C++20 流水线与选择器 |
@@ -194,16 +194,16 @@ flowchart TB
 ## 8. 扩展模块轻量化重建与解耦微服务（当前已落地）
 
 - **服务端录制 `recording`（`source/agent/recording/`，`framedag_recording_agent`，默认端口 `50055`）**：
-  - 定义 `source/protos/recording_agent.proto`，基于 `InternalClient`（支持 TLS 与音视频同源去重）+ `MediaRecorder`（MKV/MP4/WebM 无转码封装）。
+  - 定义 `framedag-contracts/proto/recording_agent.proto`，基于 `InternalClient`（支持 TLS 与音视频同源去重）+ `MediaRecorder`（MKV/MP4/WebM 无转码封装）。
   - 支持 `StartRecording`/`StopRecording`/`GetRecording`/`ListRecordings` RPC 及 Prometheus 指标 `framedag_recording_sessions_total`/`framedag_recording_sessions_active`。
 - **推拉流 `streaming` + WHIP/WHEP（`source/agent/streaming/`，`framedag_streaming_agent`，默认端口 `50056`）**：
-  - 定义 `source/protos/streaming_agent.proto`；`StreamingMuxer` 支持 RTMP/FLV、HLS、MPEG-TS、MKV、fMP4 推流；`StreamingDemuxer` 支持 RTSP/RTMP/本地文件拉流（自动 `h264_mp4toannexb`/`hevc_mp4toannexb` 与本地文件 20ms 发包节流）。
+  - 定义 `framedag-contracts/proto/streaming_agent.proto`；`StreamingMuxer` 支持 RTMP/FLV、HLS、MPEG-TS、MKV、fMP4 推流；`StreamingDemuxer` 支持 RTSP/RTMP/本地文件拉流（自动 `h264_mp4toannexb`/`hevc_mp4toannexb` 与本地文件 20ms 发包节流）。
   - `PortalServer` 新增 [`WhipWhepHandler`](framedag-edge/portal/WhipWhepHandler.h)，在 HTTP/HTTPS 同端口提供 `POST/PATCH/DELETE/OPTIONS /whip` 与 `/whep` 端点（异步线程执行 gRPC 与 Answer SDP 等待，不阻塞 `io_context`）。
 - **跨集群级联 `cascading`（`source/agent/media_hub/CascadeBridge.{h,cpp}`）**：
   - `media_hub.proto` 新增 `GetMediaStreamInternalAddress`/`StartCascade`/`StopCascade`/`GetCascades` RPC。
   - `CascadeBridge` 延迟启动 `InternalServer`（支持 TLS），通过 `CascadeRelay`（`FrameDestination` + `FrameSource`）双向转发媒体帧与关键帧反馈。
 - **解耦 SIP 网关 `sip`（`source/agent/sip/`，`framedag_sip_gateway`，默认 gRPC `50058` / SIP UDP `5060`）**：
-  - 定义 `source/protos/sip_gateway.proto`；零 `libre` 依赖纯 C++20 实现 RFC 3261 `SipMessage`（含 MD5 Digest 认证与 SDP 构建/解析）与 `SipRtpBridge`（RFC 3550 + RFC 6184 FU-A 分片重组，`::poll` 50ms 退出防阻塞）。
+  - 定义 `framedag-contracts/proto/sip_gateway.proto`；零 `libre` 依赖纯 C++20 实现 RFC 3261 `SipMessage`（含 MD5 Digest 认证与 SDP 构建/解析）与 `SipRtpBridge`（RFC 3550 + RFC 6184 FU-A 分片重组，`::poll` 50ms 退出防阻塞）。
   - 支持 `REGISTER`/`OPTIONS`/`INVITE`/`ACK`/`BYE`、呼入/呼出双向 RTP 桥接及 `InternalServer` 入站接入。
 - **控制面打通、运维脚本与验证**：
   - `MediaAgentBridge`、`MediaHubService`（`AddMediaStreamingIn`、`AddServerSideMediaSubscription`、`DeleteMediaSubscription`、`makeSipCall`/`endSipCall`/`GetSipCalls`、`StartCascade`/`StopCascade`）与 `ManagementApiServer`（`/v1/sessions/:session/{recordings,streaming-ins,streaming-outs,sipcalls,cascades}`）全部打通。

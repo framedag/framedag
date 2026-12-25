@@ -13,7 +13,7 @@
 保留：
 
 - `source/core/`：媒体管线、Internal transport、RTC adapter、公共基础库
-- `source/protos/`：媒体服务 proto 契约（供媒体服务使用）
+- 媒体服务 proto 契约统一维护在独立 `framedag-contracts` 仓库，`framedag` 通过 `FRAMEDAG_CONTRACTS_ROOT` 消费
 - `source/cluster_manager/`：内部 Cluster Manager
 - `source/agent/`：WebRTC / Audio / Video / MediaHub / Recording / Streaming / SIP
 - `tests/`：媒体核心、Agent、MediaHub、集群与级联测试
@@ -38,8 +38,7 @@ framedag-edge/
 ├── api/         # HTTP REST + SQLite + JWT/OIDC + Token
 ├── console/     # React/Vite 管理控制台
 ├── demo/                   # 浏览器测试 Demo
-├── contracts/              # 与 framedag 的 proto 契约快照（版本化）
-│   └── proto/
+├── contracts/              # 指向独立 framedag-contracts 仓库的说明
 ├── sdk/                    # edge 使用的 framedag SDK/公共能力
 │   ├── common/             # CliParse, logger, Metrics
 │   ├── auth/               # Crypto, JWT, JWKS
@@ -63,7 +62,7 @@ framedag-edge/
   - Portal 通过 `/internal/tokens/consume` 与 `/.well-known/jwks.json` 校验会话 Token；
   - 内部接口使用共享 `FRAMEDAG_INTERNAL_TOKEN`。
 - `framedag-edge` 不直接依赖媒体 Agent 的实现头文件；集成测试可选链接 framedag 构建目录中的媒体库。
-- proto 契约在 edge 仓库 `contracts/proto/` 中版本化保存；后续可进一步演进为独立 `framedag-contracts` 包。
+- proto 契约统一维护在独立 `framedag-contracts` 仓库中，`framedag`、`framedag-edge`、`framedag-platform` 均通过 `FRAMEDAG_CONTRACTS_ROOT` 直接引用。
 
 ## 3. 分阶段执行计划
 
@@ -78,7 +77,7 @@ framedag-edge/
   - `edge/api/`
   - `edge/console/`
   - `edge/demo/`
-  - `edge/contracts/proto/`
+  - `edge/contracts/`（proto 说明，实际契约来自 `framedag-contracts`）
   - `edge/sdk/`（auth / net / cluster / common 子集）
   - `edge/tests/`
 - 将管理面/Portal 及其测试、SDK 依赖收敛到 `edge/` 子项目；

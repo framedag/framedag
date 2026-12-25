@@ -27,7 +27,7 @@ set(FRAMEDAG_PROTO_HDRS "")
 
 foreach(PROTO_FILE IN LISTS FRAMEDAG_CORE_PROTOS)
   get_filename_component(PROTO_NAME "${PROTO_FILE}" NAME_WE)
-  set(PROTO_PATH "${CMAKE_CURRENT_SOURCE_DIR}/${PROTO_FILE}")
+  set(PROTO_PATH "${FRAMEDAG_CONTRACTS_ROOT}/proto/${PROTO_FILE}")
   set(PB_CC "${CMAKE_CURRENT_BINARY_DIR}/${PROTO_NAME}.pb.cc")
   set(PB_H "${CMAKE_CURRENT_BINARY_DIR}/${PROTO_NAME}.pb.h")
   set(GRPC_CC "${CMAKE_CURRENT_BINARY_DIR}/${PROTO_NAME}.grpc.pb.cc")
@@ -36,7 +36,7 @@ foreach(PROTO_FILE IN LISTS FRAMEDAG_CORE_PROTOS)
   add_custom_command(
     OUTPUT "${PB_CC}" "${PB_H}" "${GRPC_CC}" "${GRPC_H}"
     COMMAND "${PROTOC_EXECUTABLE}"
-      "--proto_path=${CMAKE_CURRENT_SOURCE_DIR}"
+      "--proto_path=${FRAMEDAG_CONTRACTS_ROOT}/proto"
       "--cpp_out=${CMAKE_CURRENT_BINARY_DIR}"
       "--grpc_out=${CMAKE_CURRENT_BINARY_DIR}"
       "--experimental_allow_proto3_optional"
