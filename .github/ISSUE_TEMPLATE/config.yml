@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions & Architecture Discussions
+    url: https://github.com/framedag/framedag/discussions
+    about: Ask questions, share demos, or discuss design ideas before opening an issue.
+  - name: Propose or Contribute an Operator Pack
+    url: https://github.com/framedag/framedag-packs/issues
+    about: Submit new Python or native C ABI inference/training packs to framedag-packs.
