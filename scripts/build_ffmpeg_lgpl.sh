@@ -114,6 +114,7 @@ EOF
 PKG_CONFIG_PATH="${PREFIX}/lib/pkgconfig" cc \
   "${BUILD_DIR}/verify_lgpl.c" \
   -o "${BUILD_DIR}/verify_lgpl" \
+  -Wl,-rpath-link,"${PREFIX}/lib" \
   $(PKG_CONFIG_PATH="${PREFIX}/lib/pkgconfig" pkg-config --cflags --libs libavcodec libavutil)
 LD_LIBRARY_PATH="${PREFIX}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
   "${BUILD_DIR}/verify_lgpl"
