@@ -1,7 +1,7 @@
 # FrameDAG Platform Third-Party Notices
 
 This document summarizes third-party software and assets used by
-`framedag-platform`, together with the license obligations that apply when
+`framedag`, together with the license obligations that apply when
 distributing source or binary artifacts. It supplements (and does not replace)
 each upstream project's license text.
 
@@ -57,13 +57,13 @@ built frontend, include this file and the applicable MPL-2.0 license text.
 Package versions are not pinned in this repository; verify the license of the
 exact installed versions and generate an SBOM before commercial distribution.
 Model-specific dependencies and their licenses are declared per pack in the
-separate `framedag-example-packs` repository.
+separate `framedag-packs` repository.
 
 ## External example packs
 
 SAM / VGGT / 4DGS example operators, model manifests, demo data and their
 third-party notices are maintained in the separate
-[`framedag-example-packs`](https://github.com/framedag/framedag-example-packs) repository (not included in this
+[`framedag-packs`](https://github.com/framedag/framedag-packs) repository (not included in this
 repository). Those models and datasets have separate licenses, including the
 non-commercial VGGT-1B checkpoint (CC-BY-NC-4.0); see that repository's
 `NOTICE.md` and `THIRD_PARTY_NOTICES.md`. Nothing in this repository grants

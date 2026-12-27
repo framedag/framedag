@@ -8,11 +8,11 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FRAMEDAG_ROOT="${FRAMEDAG_ROOT:-/home/laplaceliu/Source/laplaceliu/framedag}"
-FRAMEDAG_EDGE_ROOT="${FRAMEDAG_EDGE_ROOT:-/home/laplaceliu/Source/laplaceliu/framedag-edge}"
+FRAMEDAG_ROOT="${FRAMEDAG_ROOT:-${ROOT_DIR}/../framedag-media}"
+FRAMEDAG_EDGE_ROOT="${FRAMEDAG_EDGE_ROOT:-${FRAMEDAG_ROOT}/edge}"
 PLATFORM_BUILD="${PLATFORM_BUILD:-${ROOT_DIR}/build}"
 FRAMEDAG_BUILD="${FRAMEDAG_BUILD_DIR:-${FRAMEDAG_ROOT}/build}"
-FRAMEDAG_EDGE_BUILD="${FRAMEDAG_EDGE_BUILD_DIR:-${FRAMEDAG_EDGE_ROOT}/build}"
+FRAMEDAG_EDGE_BUILD="${FRAMEDAG_EDGE_BUILD_DIR:-${FRAMEDAG_BUILD}}"
 
 AGENT_BIN="${PLATFORM_BUILD}/services/platform_agent/framedag_platform_agent"
 CP_BIN="${PLATFORM_BUILD}/services/control_plane/framedag_control_plane"

@@ -6,7 +6,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile
-    image: framedag-platform:local
+    image: framedag:local
     restart: unless-stopped
     shm_size: "512m"
     environment:

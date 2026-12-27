@@ -70,10 +70,8 @@ ENV LD_LIBRARY_PATH=/opt/ffmpeg/lib
 WORKDIR /src
 COPY . .
 
-ARG FRAMEDAG_CONTRACTS_GIT_TAG=main
 RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DFRAMEDAG_BUILD_TESTS=OFF \
-      -DFRAMEDAG_CONTRACTS_GIT_TAG="${FRAMEDAG_CONTRACTS_GIT_TAG}" \
     && cmake --build build -j"$(nproc)"
 
 # --- Stage 3: Runtime ---

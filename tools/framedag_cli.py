@@ -26,12 +26,17 @@ def _resolve_pack_dir(pack_arg: str) -> Path:
     p = Path(pack_arg)
     if (p / "framedag-pack.json").is_file():
         return p.resolve()
-    candidate = REPO_ROOT.parent / "framedag-example-packs" / "packs" / pack_arg.lstrip("./")
-    if (candidate / "framedag-pack.json").is_file():
-        return candidate.resolve()
+    packs_roots = [
+        REPO_ROOT.parent / "framedag-packs" / "packs",
+        REPO_ROOT.parent / "framedag-example-packs" / "packs",
+    ]
+    for packs_root in packs_roots:
+        candidate = packs_root / pack_arg.lstrip("./")
+        if (candidate / "framedag-pack.json").is_file():
+            return candidate.resolve()
     if pack_arg.startswith("./"):
         trimmed = pack_arg[2:]
-        for base in (Path.cwd(), REPO_ROOT.parent / "framedag-example-packs" / "packs"):
+        for base in (Path.cwd(), *packs_roots):
             c = base / trimmed
             if (c / "framedag-pack.json").is_file():
                 return c.resolve()

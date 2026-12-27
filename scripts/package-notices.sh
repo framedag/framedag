@@ -48,7 +48,7 @@ for f in "${REQUIRED[@]}"; do
 done
 (
   cd "${ROOT_DIR}"
-  tar -czf "${OUT_DIR}/framedag-platform-licenses.tar.gz" \
+  tar -czf "${OUT_DIR}/framedag-licenses.tar.gz" \
     LICENSE NOTICE THIRD_PARTY_NOTICES.md LICENSES
 )
 echo "[package-notices] license bundle written to ${OUT_DIR}"

@@ -13,7 +13,7 @@
 | Studio product name | **FrameDAG Studio** |
 | Tagline | **Frame-level Visual DAG Platform** |
 | 中文定位 | 帧级视觉 DAG 编排与推理平台 |
-| Repositories | [`framedag-platform`](https://github.com/framedag/framedag-platform) (this platform), [`framedag`](https://github.com/framedag/framedag) (WebRTC & media server) |
+| Repositories | [`framedag`](https://github.com/framedag/framedag) (flagship platform), [`framedag-packs`](https://github.com/framedag/framedag-packs) (operator packs), [`framedag-media`](https://github.com/framedag/framedag-media) (FrameDAG Media WebRTC & media server) |
 
 FrameDAG is written as one word with a capital `F` and `DAG`: `FrameDAG`.
 Do not write `Framedag`, `Frame-DAG`, or `Frame Dag` in user-facing copy.

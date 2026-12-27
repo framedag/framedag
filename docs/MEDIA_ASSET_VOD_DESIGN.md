@@ -2,7 +2,7 @@
 
 > 状态：设计基线（v1）
 >
-> 目标仓库：`framedag-platform`（业务控制面 / 资产 / 事件）与 `framedag`（媒体采集 / 封装 / 切片 / 分发）
+> 目标仓库：`framedag`（业务控制面 / 资产 / 事件）与 `framedag`（媒体采集 / 封装 / 切片 / 分发）
 
 ## 1. 目标与边界
 
@@ -32,7 +32,7 @@
 | 录制采集、封装、切片 | **framedag 媒体面**（`RecordingAgent` / `MediaRecorder`） | 离媒体帧最近；支持 passthrough、fMP4/HLS 分段、本地缓存 |
 | 实时流拉取/推流封装 | **framedag 媒体面**（`StreamingAgent`，按需） | RTMP/RTSP/HLS 等外部协议 |
 | 录制任务生命周期与源编排 | **framedag MediaHub** | 创建/停止录制订阅、解析内部源、状态查询；不承载业务目录与策略 |
-| 资产目录、回放、点播、剪辑、事件联动、权限、检索、UI | **framedag-platform 控制面** | 复用现有认证、审计、Event v1、PolicyEngine、Studio |
+| 资产目录、回放、点播、剪辑、事件联动、权限、检索、UI | **framedag 控制面** | 复用现有认证、审计、Event v1、PolicyEngine、Studio |
 | 大文件存储 | **MinIO / S3 兼容对象存储 + 本地 SSD 缓存** | 视频文件不经过控制面 HTTP/gRPC 转发 |
 | 元数据 | SQLite（单机/开发）→ PostgreSQL（生产） | 资产、分段、事件标记、任务、保留策略 |
 | 播放分发 | Nginx / CDN / 对象存储签名 URL | 浏览器直接拉取 HLS/fMP4 |
@@ -332,7 +332,7 @@ updated_at_ms     INTEGER NOT NULL
 | 模块 | 技术选型 |
 | --- | --- |
 | 录制/切片核心 | C++20 + FFmpeg `libavformat`（fMP4/HLS、异步封装） |
-| 控制面 API | 现有 framedag-platform C++20 control_plane（Boost.Beast HTTP/WS + SQLite） |
+| 控制面 API | 现有 framedag C++20 control_plane（Boost.Beast HTTP/WS + SQLite） |
 | 资产服务 | 先作为 control_plane 内模块（`MediaAssetService`），规模增长后独立进程 |
 | 元数据 DB | SQLite（开发/单机）；PostgreSQL（生产） |
 | 对象存储 | MinIO / S3 兼容存储 |
@@ -351,7 +351,7 @@ updated_at_ms     INTEGER NOT NULL
 - 扩展 `test_recording_agent` 覆盖 HLS 分段、playlist 与 metadata 校验；
 - 验收：可录制 HLS 分段并在录制停止后输出完整 playlist/init/segment/metadata。
 
-### Batch 2：平台媒体资产目录与存储（framedag-platform）
+### Batch 2：平台媒体资产目录与存储（framedag）
 
 - 新增 `media_recordings / media_assets / media_segments / media_event_markers / media_clip_jobs` 表；
 - MetadataStore CRUD 与查询接口；
