@@ -1,0 +1,50 @@
+name: Bug report
+description: Report a reproducible bug in FrameDAG (engine, control plane, Studio, or Docker)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Engine Worker / DAG Executor
+        - Python SHM Sandbox
+        - Control Plane / Auth / API
+        - Device Discovery (ONVIF / SADP / DHIP / GB28181)
+        - MediaStreamHub / WHEP / FFmpeg
+        - FrameDAG Studio (Web UI / 3D Viewer)
+        - Docker / Build / CI
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: Clear summary of what happened vs what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `...`
+        2. Open `...`
+        3. See error
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: |
+        - OS: Ubuntu 24.04
+        - Install method: Docker Compose / Source build
+        - Compiler / Node version:
+        - Commit SHA:
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      render: shell
