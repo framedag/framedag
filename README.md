@@ -6,9 +6,13 @@
 
 **Frame-level Visual DAG Platform** · [framedag.com](https://framedag.com)
 
+[![CI](https://github.com/framedag/framedag-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/framedag/framedag-platform/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-Apache--2.0-emerald.svg)](LICENSE)
+[![C++20](https://img.shields.io/badge/C%2B%2B-20-blue.svg)](CMakeLists.txt)
+
 FrameDAG 是一个独立部署的帧级机器视觉 / 计算机视觉算法编排与推理平台，采用 **纯 C++20 核心执行引擎（OpenCV + 插件化 C ABI 算子）**、**独立 Python 共享内存算子沙箱（POSIX `/dev/shm` + UDS 零拷贝）**、**现代认证控制面（Ed25519 JWT / `HttpOnly` Refresh 轮换 / 前缀化 Scoped API Key / OIDC JWKS）** 与 **React Flow Web Studio（FrameDAG Studio）**。
 
-> 可选集成：FrameDAG 支持独立运行（内置 `source.test_pattern`、`source.video_or_rtsp` 与 WebSocket 叠加预览），也可通过标准 WHIP/WHEP/REST 与 `framedag`（FrameDAG WebRTC 媒体服务器）对接。品牌标识与技术命名规范见 [`BRAND.md`](BRAND.md)。
+> 可选集成：FrameDAG 支持独立运行（内置 `source.test_pattern`、`source.video_or_rtsp` 与 WebSocket 叠加预览），也可通过标准 WHIP/WHEP/REST 与 [FrameDAG Media (`framedag`)](https://github.com/framedag/framedag) WebRTC 媒体服务器对接。品牌标识与技术命名规范见 [`BRAND.md`](BRAND.md)。
 
 ## 架构总览
 
@@ -35,6 +39,23 @@ framedag-platform/
 ├── tests/                      # GTest/CTest 单元、Python 沙箱、MediaStreamHub、WHEP、策略引擎、设备发现/ONVIF/ISAPI/GB28181 与集成测试
 └── scripts/                    # setup_deps.sh, start_framedag.sh
 ```
+
+## Docker Compose 快速体验（60 秒启动）
+
+无需本地安装 C++ 工具链或 Node.js，直接启动完整平台与 Studio（内置 LGPL-only FFmpeg 与 512MB `/dev/shm` 零拷贝沙箱）：
+
+```bash
+git clone https://github.com/framedag/framedag-platform.git
+cd framedag-platform
+docker compose up -d
+```
+
+启动完成后打开浏览器访问 <http://localhost:3000>：
+
+- 默认演示账号：`admin` / `framedag-demo-admin`（可通过环境变量 `FRAMEDAG_ADMIN_USER`、`FRAMEDAG_ADMIN_PASSWORD` 覆盖）
+- 停止并清理：`docker compose down`（加 `-v` 同时删除数据卷）
+
+> 提示：从源码单独构建时，如果同级目录未克隆 `framedag-contracts`，CMake 会通过 `FetchContent` 自动拉取（可使用 `-DFRAMEDAG_CONTRACTS_ROOT=...` 指定本地路径，或 `-DFRAMEDAG_FETCH_CONTRACTS=OFF` 关闭自动拉取）。
 
 ## 快速构建与测试
 
