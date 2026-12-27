@@ -2,18 +2,20 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ReactFlowProvider,
   addEdge,
   useEdgesState,
   useNodesState,
+  useReactFlow,
   type Connection,
   type Edge,
   type Node,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { toast } from 'sonner'
-import { PageHeader } from '@/components/PageHeader'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { NodeInspectorPanel } from '@/components/studio/NodeInspectorPanel'
 import { OperatorPalettePanel } from '@/components/studio/OperatorPalettePanel'
 import { PipelineEvalAndVersionsDialogs } from '@/components/studio/PipelineEvalAndVersionsDialogs'
@@ -41,13 +43,27 @@ import {
   computeCreateNodeGroup,
   computeUngroupNode,
 } from '@/components/studio/studioGroupOps'
+import { autoLayoutFlow } from '@/components/studio/studioLayout'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { dagSpecToYaml, yamlToDagSpec } from '@/lib/pipelineYaml'
 import {
   createDatasetVersion,
   createDeployment,
   createEvaluation,
+  createPipeline,
   debugPipelineFrame,
   deleteCustomOperator,
+  deletePipeline,
   fetchCustomOperators,
   fetchDatasetVersions,
   fetchDatasets,
@@ -84,16 +100,34 @@ export { groupToDescriptor }
 
 interface Props {
   onDeployed: (deploymentId: string) => void
+  initialPipelineId?: string
+  onSelectPipelineUrl?: (pipelineId: string) => void
   initialModelId?: string
   onConsumedInitialModel?: () => void
 }
 
-export function PipelineStudioPage({
+interface GraphSnapshot {
+  nodes: Node<FlowNodeData>[]
+  edges: Edge[]
+}
+
+export function PipelineStudioPage(props: Props) {
+  return (
+    <ReactFlowProvider>
+      <PipelineStudioInner {...props} />
+    </ReactFlowProvider>
+  )
+}
+
+function PipelineStudioInner({
   onDeployed,
+  initialPipelineId,
+  onSelectPipelineUrl,
   initialModelId,
   onConsumedInitialModel,
 }: Props) {
   const { t } = useI18n()
+  const rf = useReactFlow()
   const [operators, setOperators] = useState<OperatorDescriptor[]>([])
   const [models, setModels] = useState<ModelInfo[]>([])
   const [pipelines, setPipelines] = useState<PipelineInfo[]>([])
@@ -159,6 +193,24 @@ export function PipelineStudioPage({
   const [yamlDraft, setYamlDraft] = useState<string>('')
   const [yamlError, setYamlError] = useState<string>('')
 
+  // Workspace layout, docked debug drawer, Quick-Add, Undo/Redo & dirty state
+  const [paletteOpen, setPaletteOpen] = useState(true)
+  const [inspectorOpen, setInspectorOpen] = useState(true)
+  const [zenMode, setZenMode] = useState(false)
+  const [debugOpen, setDebugOpen] = useState(false)
+  const [quickAddSignal, setQuickAddSignal] = useState(0)
+  const [past, setPast] = useState<GraphSnapshot[]>([])
+  const [future, setFuture] = useState<GraphSnapshot[]>([])
+  const [savedSnapshot, setSavedSnapshot] = useState<string>('')
+  const clipboardNodeRef = useRef<Node<FlowNodeData> | null>(null)
+
+  // New / Clone / Delete pipeline & unsaved guard dialogs
+  const [newPipeOpen, setNewPipeOpen] = useState(false)
+  const [newPipeName, setNewPipeName] = useState('')
+  const [newPipeMode, setNewPipeMode] = useState<'new' | 'clone'>('new')
+  const [deletePipeConfirmOpen, setDeletePipeConfirmOpen] = useState(false)
+  const [pendingSwitchPipeId, setPendingSwitchPipeId] = useState<string | null>(null)
+
   const modelsMap = useMemo(() => new Map(models.map((m) => [m.id, m])), [models])
 
   const groupOperators = useMemo(
@@ -168,11 +220,34 @@ export function PipelineStudioPage({
   const allOperators = useMemo(() => [...operators, ...groupOperators], [operators, groupOperators])
   const opsMap = useMemo(() => dagOpsMap(operators, groups), [operators, groups])
 
+  const serializeGraph = useCallback(
+    (ns: Node<FlowNodeData>[], es: Edge[], profile: string) =>
+      JSON.stringify({
+        profile,
+        nodes: ns.map((n) => ({
+          id: n.id,
+          typeId: n.data.typeId,
+          x: Math.round(n.position.x),
+          y: Math.round(n.position.y),
+          inputs: n.data.inputs ?? {},
+          exposedPorts: n.data.exposedPorts ?? [],
+        })),
+        edges: es.map((e) => ({
+          s: e.source,
+          sh: e.sourceHandle ?? '',
+          t: e.target,
+          th: e.targetHandle ?? '',
+        })),
+      }),
+    [],
+  )
+
   const loadPipelineIntoCanvas = useCallback(
     (pipe: PipelineInfo, baseOps: OperatorDescriptor[]) => {
       const pipeGroups = pipe.dag.groups ?? {}
+      const profile = pipe.dag.executionProfile || 'auto_best'
       setGroups(pipeGroups)
-      setExecutionProfile(pipe.dag.executionProfile || 'auto_best')
+      setExecutionProfile(profile)
       setYamlError('')
       const map = dagOpsMap(baseOps, pipeGroups)
       const f = dagToFlow(pipe.dag, map)
@@ -183,6 +258,9 @@ export function PipelineStudioPage({
           : f.nodes,
       )
       setEdges(f.edges)
+      setPast([])
+      setFuture([])
+      setSavedSnapshot(serializeGraph(f.nodes, f.edges, profile))
       setSelectedNodeId(initialNodeId)
       setSelectedNodeIds((prev) => {
         const next = initialNodeId ? [initialNodeId] : []
@@ -190,11 +268,15 @@ export function PipelineStudioPage({
       })
       setSelectedEdgeIds((prev) => (prev.length === 0 ? prev : []))
       setDebugRes(null)
+      setDebugOpen(false)
       setActiveDebugNode(null)
       setActiveDebugPort(null)
     },
-    [setEdges, setNodes],
+    [serializeGraph, setEdges, setNodes],
   )
+
+  const initialPipelineIdRef = useRef(initialPipelineId)
+  const initialModelIdRef = useRef(initialModelId)
 
   useEffect(() => {
     void (async () => {
@@ -215,9 +297,11 @@ export function PipelineStudioPage({
         setModels(mdls)
         if (strms.length > 0) setDeployStreamId(strms[0].id)
         if (pols.length > 0) setDeployPolicyId(pols[0].id)
-        if (pipes.length > 0 && !initialModelId) {
-          setSelectedPipeId(pipes[0].id)
-          loadPipelineIntoCanvas(pipes[0], ops)
+        if (pipes.length > 0 && !initialModelIdRef.current) {
+          const wanted = initialPipelineIdRef.current
+          const target = (wanted && pipes.find((p) => p.id === wanted)) || pipes[0]
+          setSelectedPipeId(target.id)
+          loadPipelineIntoCanvas(target, ops)
         } else if (pipes.length > 0) {
           setSelectedPipeId(pipes[0].id)
         }
@@ -226,7 +310,16 @@ export function PipelineStudioPage({
         toast.error(err instanceof Error ? err.message : t('Failed to load operators / pipelines'))
       }
     })()
-  }, [initialModelId, loadPipelineIntoCanvas, t])
+  }, [loadPipelineIntoCanvas, t])
+
+  // Sync external URL navigation (e.g. Command Palette / browser Back/Forward)
+  useEffect(() => {
+    if (!dataLoaded || !initialPipelineId || initialPipelineId === selectedPipeId) return
+    const match = pipelines.find((p) => p.id === initialPipelineId)
+    if (!match) return
+    setSelectedPipeId(match.id)
+    loadPipelineIntoCanvas(match, operators)
+  }, [dataLoaded, initialPipelineId, loadPipelineIntoCanvas, operators, pipelines, selectedPipeId])
 
   // 1-Click Train / Model Library -> Inference Orchestration handoff.
   useEffect(() => {
@@ -397,11 +490,95 @@ export function PipelineStudioPage({
     [],
   )
 
+  const isDirty = useMemo(() => {
+    if (!savedSnapshot) return false
+    return serializeGraph(nodes, edges, executionProfile) !== savedSnapshot
+  }, [edges, executionProfile, nodes, savedSnapshot, serializeGraph])
+
+  const pushHistory = useCallback(() => {
+    setPast((prev) => [...prev.slice(-39), { nodes, edges }])
+    setFuture([])
+  }, [edges, nodes])
+
+  const handleUndo = useCallback(() => {
+    if (past.length === 0) return
+    const previous = past[past.length - 1]
+    setPast((prev) => prev.slice(0, -1))
+    setFuture((prev) => [{ nodes, edges }, ...prev.slice(0, 39)])
+    setNodes(previous.nodes)
+    setEdges(previous.edges)
+    toast.message(t('Undone'))
+  }, [edges, nodes, past, setEdges, setNodes, t])
+
+  const handleRedo = useCallback(() => {
+    if (future.length === 0) return
+    const next = future[0]
+    setFuture((prev) => prev.slice(1))
+    setPast((prev) => [...prev.slice(-39), { nodes, edges }])
+    setNodes(next.nodes)
+    setEdges(next.edges)
+    toast.message(t('Redone'))
+  }, [edges, future, nodes, setEdges, setNodes, t])
+
+  const duplicateNodeById = useCallback(
+    (nodeId: string) => {
+      const source = nodes.find((n) => n.id === nodeId)
+      if (!source) return
+      pushHistory()
+      const base = source.data.typeId.split('.').pop() ?? 'node'
+      let n = 100 + nodes.length
+      while (nodes.some((x) => x.id === `${base}_${n}`)) n += 1
+      const id = `${base}_${n}`
+      const copy: Node<FlowNodeData> = {
+        ...source,
+        id,
+        position: { x: source.position.x + 44, y: source.position.y + 44 },
+        selected: true,
+        data: {
+          ...source.data,
+          inputs: { ...source.data.inputs },
+          exposedPorts: source.data.exposedPorts ? [...source.data.exposedPorts] : [],
+          debugUs: undefined,
+          debugError: undefined,
+        },
+      }
+      setNodes((ns) => [...ns.map((x) => ({ ...x, selected: false })), copy])
+      setSelectedNodeId(id)
+      setSelectedNodeIds([id])
+      setSelectedEdgeIds([])
+      setJsonDraft(JSON.stringify(copy.data.inputs ?? {}, null, 2))
+      toast.success(t('Duplicated node {id}', { id }))
+    },
+    [nodes, pushHistory, setNodes, t],
+  )
+
+  const deleteNodeById = useCallback(
+    (nodeId: string) => {
+      pushHistory()
+      setNodes((ns) => ns.filter((n) => n.id !== nodeId))
+      setEdges((es) => es.filter((e) => e.source !== nodeId && e.target !== nodeId))
+      if (selectedNodeId === nodeId) setSelectedNodeId(null)
+      setSelectedNodeIds((ids) => ids.filter((x) => x !== nodeId))
+      toast.success(t('Deleted {count} item(s)', { count: 1 }))
+    },
+    [pushHistory, selectedNodeId, setEdges, setNodes, t],
+  )
+
+  const handleAutoLayout = useCallback(() => {
+    if (nodes.length === 0) return
+    pushHistory()
+    const arranged = autoLayoutFlow(nodes, edges)
+    setNodes(arranged)
+    window.setTimeout(() => void rf.fitView({ padding: 0.16, duration: 240 }), 20)
+    toast.success(t('DAG auto-arranged'))
+  }, [edges, nodes, pushHistory, rf, setNodes, t])
+
   const deleteSelection = useCallback(() => {
     const nodeIds = new Set(effectiveSelectedNodeIds)
     if (selectedNodeId) nodeIds.add(selectedNodeId)
     const edgeIds = new Set(selectedEdgeIds)
     if (nodeIds.size === 0 && edgeIds.size === 0) return
+    pushHistory()
     setNodes((ns) => ns.filter((n) => !nodeIds.has(n.id)))
     setEdges((es) =>
       es.filter(
@@ -415,6 +592,7 @@ export function PipelineStudioPage({
     toast.success(t('Deleted {count} item(s)', { count }))
   }, [
     effectiveSelectedNodeIds,
+    pushHistory,
     selectedEdgeIds,
     selectedNodeId,
     setEdges,
@@ -422,23 +600,111 @@ export function PipelineStudioPage({
     t,
   ])
 
-  // Delete/Backspace removes the current selection while typing in inputs is
-  // still safe. React Flow's built-in key handler is disabled below so both
-  // nodes and connections follow the same deletion path.
+  const saveHandlerRef = useRef<() => void>(() => {})
+  const debugHandlerRef = useRef<() => void>(() => {})
+
+  // Studio keyboard shortcuts: Delete, Undo/Redo, Save, Debug, Copy/Paste/Duplicate, Space quick-add
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Delete' && event.key !== 'Backspace') return
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      if (customOpen || groupOpen || deployOpen) return
+      if (customOpen || groupOpen || deployOpen || newPipeOpen || versionsOpen || evalOpen) return
       const target = event.target as HTMLElement | null
-      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+      const inEditable = Boolean(
+        target?.closest('input, textarea, select, [contenteditable="true"]'),
+      )
+      const mod = event.metaKey || event.ctrlKey
+      const key = event.key.toLowerCase()
+
+      if (mod && key === 's') {
+        event.preventDefault()
+        saveHandlerRef.current()
+        return
+      }
+      if (mod && event.key === 'Enter') {
+        event.preventDefault()
+        debugHandlerRef.current()
+        return
+      }
+      if (inEditable) return
+
+      if (mod && key === 'z') {
+        event.preventDefault()
+        if (event.shiftKey) handleRedo()
+        else handleUndo()
+        return
+      }
+      if (mod && key === 'd' && selectedNodeId) {
+        event.preventDefault()
+        duplicateNodeById(selectedNodeId)
+        return
+      }
+      if (mod && key === 'c' && selectedNodeId) {
+        const node = nodes.find((n) => n.id === selectedNodeId)
+        if (node) {
+          clipboardNodeRef.current = node
+          toast.message(t('Copied node'))
+        }
+        return
+      }
+      if (mod && key === 'v' && clipboardNodeRef.current) {
+        event.preventDefault()
+        const src = clipboardNodeRef.current
+        pushHistory()
+        const base = src.data.typeId.split('.').pop() ?? 'node'
+        let n = 100 + nodes.length
+        while (nodes.some((x) => x.id === `${base}_${n}`)) n += 1
+        const id = `${base}_${n}`
+        const copy: Node<FlowNodeData> = {
+          ...src,
+          id,
+          position: { x: src.position.x + 52, y: src.position.y + 52 },
+          selected: true,
+          data: {
+            ...src.data,
+            inputs: { ...src.data.inputs },
+            exposedPorts: src.data.exposedPorts ? [...src.data.exposedPorts] : [],
+            debugUs: undefined,
+            debugError: undefined,
+          },
+        }
+        setNodes((ns) => [...ns.map((x) => ({ ...x, selected: false })), copy])
+        setSelectedNodeId(id)
+        setSelectedNodeIds([id])
+        setSelectedEdgeIds([])
+        clipboardNodeRef.current = copy
+        return
+      }
+      if (event.code === 'Space' && !mod && !event.altKey && viewMode === 'canvas') {
+        event.preventDefault()
+        setQuickAddSignal((s) => s + 1)
+        return
+      }
+      if (event.key !== 'Delete' && event.key !== 'Backspace') return
+      if (mod || event.altKey) return
       if (selectedCount === 0) return
       event.preventDefault()
       deleteSelection()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [customOpen, deleteSelection, deployOpen, groupOpen, selectedCount])
+  }, [
+    customOpen,
+    deleteSelection,
+    deployOpen,
+    duplicateNodeById,
+    evalOpen,
+    groupOpen,
+    handleRedo,
+    handleUndo,
+    newPipeOpen,
+    nodes,
+    pushHistory,
+    selectedCount,
+    selectedNodeId,
+    setNodes,
+    t,
+    versionsOpen,
+    viewMode,
+  ])
 
   useEffect(() => {
     if (selectedNode) {
@@ -535,6 +801,7 @@ export function PipelineStudioPage({
         toast.error(t('Target input port already has a connection'))
         return
       }
+      pushHistory()
       setEdges((eds) =>
         addEdge(
           {
@@ -547,10 +814,15 @@ export function PipelineStudioPage({
         ),
       )
     },
-    [edges, findPort, setEdges, t],
+    [edges, findPort, pushHistory, setEdges, t],
   )
 
-  const addOperatorNode = (op: OperatorDescriptor) => {
+  const addOperatorNodeAt = (
+    op: OperatorDescriptor,
+    position?: { x: number; y: number },
+    autoConnectFrom?: { nodeId: string; handleId: string | null; portType: string },
+  ) => {
+    pushHistory()
     const { inputPorts, outputPorts } = portsForDescriptor(op)
     const defaultInputs: Record<string, unknown> = {}
     for (const p of inputPorts) {
@@ -563,7 +835,7 @@ export function PipelineStudioPage({
     const newNode: Node<FlowNodeData> = {
       id,
       type: 'operator',
-      position: { x: 160 + (nodes.length % 5) * 40, y: 100 + (nodes.length % 6) * 36 },
+      position: position ?? { x: 160 + (nodes.length % 5) * 40, y: 100 + (nodes.length % 6) * 36 },
       data: {
         label: op.displayName,
         typeId: op.typeId,
@@ -585,11 +857,32 @@ export function PipelineStudioPage({
       ...ns.map((node) => (node.selected ? { ...node, selected: false } : node)),
       { ...newNode, selected: true },
     ])
+    if (autoConnectFrom) {
+      const targetPort = inputPorts.find((p) => typeCompatible(autoConnectFrom.portType, p.type))
+      if (targetPort) {
+        setEdges((eds) =>
+          addEdge(
+            {
+              source: autoConnectFrom.nodeId,
+              sourceHandle: autoConnectFrom.handleId ?? 'frame',
+              target: id,
+              targetHandle: targetPort.name,
+              type: 'deletable',
+              animated: true,
+              style: { stroke: portStyle(autoConnectFrom.portType).color },
+            },
+            eds,
+          ),
+        )
+      }
+    }
     setSelectedNodeId(id)
     setSelectedNodeIds([id])
     setSelectedEdgeIds([])
     setJsonDraft(JSON.stringify(defaultInputs, null, 2))
   }
+
+  const addOperatorNode = (op: OperatorDescriptor) => addOperatorNodeAt(op)
 
   const toggleExposedPort = (portName: string) => {
     if (!selectedNodeId) return
@@ -835,12 +1128,105 @@ export function PipelineStudioPage({
         note,
       })
       setPipelines((ps) => ps.map((p) => (p.id === updated.id ? updated : p)))
+      setSavedSnapshot(serializeGraph(nodes, edges, executionProfile))
       toast.success(t('Saved v{version}', { version: updated.version }))
       if (versionsOpen) {
         setVersions(await fetchPipelineVersions(updated.id))
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('Save failed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const doSwitchPipeline = (id: string) => {
+    setSelectedPipeId(id)
+    onSelectPipelineUrl?.(id)
+    const p = pipelines.find((x) => x.id === id)
+    if (p) loadPipelineIntoCanvas(p, operators)
+  }
+
+  const requestSwitchPipeline = (id: string) => {
+    if (id === selectedPipeId) return
+    if (isDirty) {
+      setPendingSwitchPipeId(id)
+      return
+    }
+    doSwitchPipeline(id)
+  }
+
+  const openNewPipelineDialog = (mode: 'new' | 'clone') => {
+    setNewPipeMode(mode)
+    setNewPipeName(
+      mode === 'clone' && currentPipe
+        ? `${currentPipe.name} (${t('Copy')})`
+        : t('New Pipeline'),
+    )
+    setNewPipeOpen(true)
+  }
+
+  const handleCreateOrClonePipeline = async () => {
+    const trimmed = newPipeName.trim()
+    if (!trimmed) {
+      toast.error(t('Enter a pipeline name'))
+      return
+    }
+    setBusy(true)
+    try {
+      const slug = `pipe_${Date.now().toString(36)}`
+      const baseDag: DagSpec =
+        newPipeMode === 'clone' && currentPipe
+          ? { ...buildDag(), id: slug, name: trimmed }
+          : {
+              id: slug,
+              name: trimmed,
+              execution_mode: 'realtime_stream',
+              executionProfile,
+              queue_capacity: 4,
+              nodes: [],
+              edges: [],
+              ui: { positions: {} },
+            }
+      const created = await createPipeline({
+        id: slug,
+        name: trimmed,
+        description: newPipeMode === 'clone' ? currentPipe?.description ?? '' : '',
+        dag: baseDag,
+      })
+      setPipelines((prev) => [created, ...prev])
+      setSelectedPipeId(created.id)
+      loadPipelineIntoCanvas(created, operators)
+      onSelectPipelineUrl?.(created.id)
+      setNewPipeOpen(false)
+      toast.success(
+        newPipeMode === 'clone'
+          ? t('Cloned pipeline {name}', { name: created.name })
+          : t('Created pipeline {name}', { name: created.name }),
+      )
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('Failed to create pipeline'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleDeleteCurrentPipeline = async () => {
+    if (!currentPipe || pipelines.length <= 1) return
+    setBusy(true)
+    try {
+      await deletePipeline(currentPipe.id)
+      const rest = pipelines.filter((p) => p.id !== currentPipe.id)
+      setPipelines(rest)
+      setDeletePipeConfirmOpen(false)
+      if (rest[0]) {
+        setSelectedPipeId(rest[0].id)
+        loadPipelineIntoCanvas(rest[0], operators)
+        onSelectPipelineUrl?.(rest[0].id)
+      }
+      toast.success(t('Deleted pipeline {name}', { name: currentPipe.name }))
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('Failed to delete pipeline'))
     } finally {
       setBusy(false)
     }
@@ -1024,6 +1410,7 @@ export function PipelineStudioPage({
         executionProfile,
       )
       setDebugRes(res)
+      setDebugOpen(true)
       setActiveDebugNode(res.nodes[res.nodes.length - 1] ?? null)
       setActiveDebugPort(null)
       const timingMap = new Map(res.nodes.map((n) => [n.nodeId, n]))
@@ -1148,55 +1535,95 @@ export function PipelineStudioPage({
     return activeDebugNode.ports?.find((p) => p.port === activeDebugPort) ?? null
   }, [activeDebugNode, activeDebugPort])
 
+  saveHandlerRef.current = () => {
+    if (!busy && selectedPipeId) void handleSave()
+  }
+  debugHandlerRef.current = () => {
+    if (!busy && selectedPipeId) void handleDebugFrame()
+  }
+
+  const debugContextValue = useMemo(
+    () => ({
+      totalDebugUs: debugRes?.totalDurationUs ?? 0,
+      onDuplicateNode: duplicateNodeById,
+      onDeleteNode: deleteNodeById,
+    }),
+    [debugRes?.totalDurationUs, deleteNodeById, duplicateNodeById],
+  )
+
+  const handleToggleZenMode = () => {
+    setZenMode((prev) => {
+      const next = !prev
+      setPaletteOpen(!next)
+      setInspectorOpen(!next)
+      return next
+    })
+  }
+
+  const handleFocusCanvasNode = (nodeId: string) => {
+    const target = nodes.find((n) => n.id === nodeId)
+    if (!target) return
+    setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === nodeId })))
+    setSelectedNodeId(nodeId)
+    setSelectedNodeIds([nodeId])
+    setSelectedEdgeIds([])
+    void rf.setCenter(target.position.x + 120, target.position.y + 80, {
+      zoom: Math.max(rf.getZoom(), 0.85),
+      duration: 240,
+    })
+  }
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title={t('Inference Orchestration')}
-        description={t('Compose inference pipelines with typed operators, debug single frames and deploy to streams')}
-        actions={
-          <StudioToolbarActions
-            pipelines={pipelines}
-            selectedPipeId={selectedPipeId}
-            onSelectPipeline={(id) => {
-              setSelectedPipeId(id)
-              const p = pipelines.find((x) => x.id === id)
-              if (p) loadPipelineIntoCanvas(p, operators)
-            }}
-            executionProfile={executionProfile}
-            onExecutionProfileChange={setExecutionProfile}
-            customImageB64={customImageB64}
-            onUploadImage={handleUploadImage}
-            onOpenCustomDialog={openCustomDialog}
-            selectedNodeCount={selectedNodeIds.length}
-            onOpenGroupDialog={openGroupDialog}
-            onOpenVersionsDialog={() => void openVersionsDialog()}
-            onOpenEvalDialog={() => void openEvalDialog()}
-            busy={busy}
-            onDebugFrame={() => void handleDebugFrame()}
-            onSave={() => void handleSave()}
-            onOpenDeployDialog={openDeployDialog}
-          />
-        }
+    <div className="flex h-[calc(100vh-28px)] min-h-[620px] flex-col gap-2.5">
+      <StudioToolbarActions
+        pipelines={pipelines}
+        selectedPipeId={selectedPipeId}
+        onSelectPipeline={requestSwitchPipeline}
+        onNewPipeline={() => openNewPipelineDialog('new')}
+        onClonePipeline={() => openNewPipelineDialog('clone')}
+        onDeletePipeline={() => setDeletePipeConfirmOpen(true)}
+        isDirty={isDirty}
+        executionProfile={executionProfile}
+        onExecutionProfileChange={setExecutionProfile}
+        customImageB64={customImageB64}
+        onUploadImage={handleUploadImage}
+        onOpenCustomDialog={openCustomDialog}
+        selectedNodeCount={selectedNodeIds.length}
+        onOpenGroupDialog={openGroupDialog}
+        onOpenVersionsDialog={() => void openVersionsDialog()}
+        onOpenEvalDialog={() => void openEvalDialog()}
+        paletteOpen={paletteOpen}
+        onTogglePalette={() => setPaletteOpen((v) => !v)}
+        inspectorOpen={inspectorOpen}
+        onToggleInspector={() => setInspectorOpen((v) => !v)}
+        busy={busy}
+        onDebugFrame={() => void handleDebugFrame()}
+        onSave={() => void handleSave()}
+        onOpenDeployDialog={openDeployDialog}
       />
 
-      <div className="grid h-[calc(100vh-137px)] min-h-[600px] max-h-[1180px] grid-cols-1 gap-4 lg:grid-cols-12">
-        <OperatorPalettePanel
-          allOperatorsCount={allOperators.length}
-          paletteSearch={paletteSearch}
-          onPaletteSearchChange={setPaletteSearch}
-          packOperatorGroups={packOperatorGroups}
-          coreOperatorGroups={coreOperatorGroups}
-          lowLevelOperatorGroups={lowLevelOperatorGroups}
-          showLowLevelPalette={showLowLevelPalette}
-          onToggleLowLevelPalette={() => setShowLowLevelPalette((v) => !v)}
-          onAddOperator={addOperatorNode}
-        />
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 lg:flex-row">
+        {paletteOpen && (
+          <OperatorPalettePanel
+            className="max-h-[260px] shrink-0 lg:max-h-none lg:w-[248px]"
+            allOperatorsCount={allOperators.length}
+            paletteSearch={paletteSearch}
+            onPaletteSearchChange={setPaletteSearch}
+            packOperatorGroups={packOperatorGroups}
+            coreOperatorGroups={coreOperatorGroups}
+            lowLevelOperatorGroups={lowLevelOperatorGroups}
+            showLowLevelPalette={showLowLevelPalette}
+            onToggleLowLevelPalette={() => setShowLowLevelPalette((v) => !v)}
+            onAddOperator={addOperatorNode}
+          />
+        )}
 
         <StudioCanvasCard
           viewMode={viewMode}
           onSwitchViewMode={handleSwitchViewMode}
           nodes={nodes}
           edges={edges}
+          allOperators={allOperators}
           selectedCount={selectedCount}
           deleteActionLabel={deleteActionLabel}
           onDeleteSelection={deleteSelection}
@@ -1207,6 +1634,7 @@ export function PipelineStudioPage({
           onDownloadYaml={handleDownloadYaml}
           onApplyYaml={handleApplyYaml}
           modelsMap={modelsMap}
+          debugContextValue={debugContextValue}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
@@ -1226,33 +1654,46 @@ export function PipelineStudioPage({
             setSelectedNodeIds([])
             setSelectedEdgeIds([])
           }}
+          onAddOperatorAt={addOperatorNodeAt}
+          canUndo={past.length > 0}
+          canRedo={future.length > 0}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onAutoLayout={handleAutoLayout}
+          zenMode={zenMode}
+          onToggleZenMode={handleToggleZenMode}
+          quickAddSignal={quickAddSignal}
         />
 
-        <NodeInspectorPanel
-          nodes={nodes}
-          selectedNode={selectedNode}
-          selectedEdge={selectedEdge}
-          selectedConnectedInputs={selectedConnectedInputs}
-          models={models}
-          jsonDraft={jsonDraft}
-          onJsonDraftChange={setJsonDraft}
-          onApplyJsonDraft={applyJsonDraft}
-          showAdvancedParams={showAdvancedParams}
-          onToggleAdvancedParams={() => setShowAdvancedParams((v) => !v)}
-          showRawJson={showRawJson}
-          onToggleRawJson={() => setShowRawJson((v) => !v)}
-          deleteActionLabel={deleteActionLabel}
-          onDeleteSelection={deleteSelection}
-          onUngroupSelected={ungroupSelected}
-          onUpdateInput={updateSelectedInput}
-          onToggleExposedPort={toggleExposedPort}
-        />
+        {inspectorOpen && (
+          <NodeInspectorPanel
+            className="max-h-[260px] shrink-0 lg:max-h-none lg:w-[280px]"
+            nodes={nodes}
+            selectedNode={selectedNode}
+            selectedEdge={selectedEdge}
+            selectedConnectedInputs={selectedConnectedInputs}
+            models={models}
+            jsonDraft={jsonDraft}
+            onJsonDraftChange={setJsonDraft}
+            onApplyJsonDraft={applyJsonDraft}
+            showAdvancedParams={showAdvancedParams}
+            onToggleAdvancedParams={() => setShowAdvancedParams((v) => !v)}
+            showRawJson={showRawJson}
+            onToggleRawJson={() => setShowRawJson((v) => !v)}
+            deleteActionLabel={deleteActionLabel}
+            onDeleteSelection={deleteSelection}
+            onUngroupSelected={ungroupSelected}
+            onUpdateInput={updateSelectedInput}
+            onToggleExposedPort={toggleExposedPort}
+          />
+        )}
       </div>
 
       <StepDebugPanel
         debugRes={debugRes}
         activeDebugNode={activeDebugNode}
         onSelectDebugNode={setActiveDebugNode}
+        onFocusCanvasNode={handleFocusCanvasNode}
         activeDebugPort={activeDebugPort}
         onSelectDebugPort={setActiveDebugPort}
         activeDebugPortData={activeDebugPortData ?? null}
@@ -1263,6 +1704,8 @@ export function PipelineStudioPage({
         onFeedbackDatasetChange={setFeedbackDatasetId}
         sendingFeedback={sendingFeedback}
         onSendingFeedbackChange={setSendingFeedback}
+        open={debugOpen}
+        onToggleOpen={() => setDebugOpen((v) => !v)}
       />
 
       <PipelineEvalAndVersionsDialogs
@@ -1332,6 +1775,71 @@ export function PipelineStudioPage({
         executionProfile={executionProfile}
         onExecutionProfileChange={setExecutionProfile}
         onDeploy={handleDeploy}
+      />
+
+      <Dialog open={newPipeOpen} onOpenChange={setNewPipeOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {newPipeMode === 'clone' ? t('Clone Pipeline') : t('New Pipeline')}
+            </DialogTitle>
+            <DialogDescription>
+              {newPipeMode === 'clone'
+                ? t('Create a copy of the current pipeline DAG under a new name.')
+                : t('Start a blank DAG pipeline ready for drag-and-drop editing.')}
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              void handleCreateOrClonePipeline()
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <Label>{t('Pipeline Name')}</Label>
+              <Input
+                autoFocus
+                value={newPipeName}
+                onChange={(e) => setNewPipeName(e.target.value)}
+                placeholder={t('e.g. Safety Helmet Detection')}
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" size="sm" onClick={() => setNewPipeOpen(false)}>
+                {t('Cancel')}
+              </Button>
+              <Button type="submit" size="sm" disabled={busy}>
+                {newPipeMode === 'clone' ? t('Clone Pipeline') : t('Create Pipeline')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={deletePipeConfirmOpen}
+        onOpenChange={setDeletePipeConfirmOpen}
+        title={t('Delete pipeline "{name}"?', { name: currentPipe?.name ?? '' })}
+        description={t('This removes the pipeline definition. Existing deployments should be stopped first.')}
+        confirmLabel={t('Delete')}
+        destructive
+        busy={busy}
+        onConfirm={handleDeleteCurrentPipeline}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingSwitchPipeId)}
+        onOpenChange={(open) => { if (!open) setPendingSwitchPipeId(null) }}
+        title={t('Discard unsaved changes?')}
+        description={t('The current pipeline has unsaved edits. Switching pipelines will discard them.')}
+        confirmLabel={t('Discard & Switch')}
+        destructive
+        onConfirm={() => {
+          const nextId = pendingSwitchPipeId
+          setPendingSwitchPipeId(null)
+          if (nextId) doSwitchPipeline(nextId)
+        }}
       />
     </div>
   )

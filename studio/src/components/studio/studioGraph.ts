@@ -55,20 +55,20 @@ export interface FlowNodeData extends Record<string, unknown> {
 }
 
 export const CATEGORY_COLORS: Record<string, string> = {
-  source: 'border-sky-500/60',
-  'image.color': 'border-amber-500/60',
-  'image.geometry': 'border-cyan-500/60',
-  'image.mask': 'border-violet-500/60',
-  'image.filter': 'border-indigo-500/60',
-  'image.custom': 'border-pink-500/60',
-  group: 'border-teal-500/60',
-  value: 'border-slate-400/70',
-  preprocess: 'border-zinc-400/70',
-  cv_classic: 'border-amber-500/60',
-  ai_infer: 'border-emerald-500/60',
-  postprocess: 'border-indigo-500/60',
-  logic: 'border-rose-500/60',
-  sink: 'border-zinc-500/70',
+  source: 'border-l-[3.5px] border-l-sky-500',
+  'image.color': 'border-l-[3.5px] border-l-amber-500',
+  'image.geometry': 'border-l-[3.5px] border-l-cyan-500',
+  'image.mask': 'border-l-[3.5px] border-l-violet-500',
+  'image.filter': 'border-l-[3.5px] border-l-indigo-500',
+  'image.custom': 'border-l-[3.5px] border-l-pink-500',
+  group: 'border-l-[3.5px] border-l-teal-500',
+  value: 'border-l-[3.5px] border-l-slate-400',
+  preprocess: 'border-l-[3.5px] border-l-zinc-400',
+  cv_classic: 'border-l-[3.5px] border-l-amber-500',
+  ai_infer: 'border-l-[3.5px] border-l-emerald-500',
+  postprocess: 'border-l-[3.5px] border-l-indigo-500',
+  logic: 'border-l-[3.5px] border-l-rose-500',
+  sink: 'border-l-[3.5px] border-l-zinc-500',
 }
 
 export const EXECUTION_PROFILES = [

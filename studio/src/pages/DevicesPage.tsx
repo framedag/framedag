@@ -30,6 +30,7 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import { StatCard } from '@/components/StatCard'
@@ -252,6 +253,13 @@ export function DevicesPage({ onOpenStreamsForDevice }: Props) {
   const [editingDevice, setEditingDevice] = useState<DeviceInfo | null>(null)
   const [form, setForm] = useState<DeviceFormState>(EMPTY_DEVICE_FORM)
   const [saving, setSaving] = useState(false)
+  const [confirmState, setConfirmState] = useState<{
+    title: string
+    description: string
+    confirmLabel: string
+    destructive?: boolean
+    action: () => Promise<void>
+  } | null>(null)
 
   // LAN Scan & GB28181 Dialog
   const [scanOpen, setScanOpen] = useState(false)
@@ -440,18 +448,23 @@ export function DevicesPage({ onOpenStreamsForDevice }: Props) {
     }
   }
 
-  const handleDelete = async (d: DeviceInfo) => {
-    if (!window.confirm(t('Delete device "{name}"? Related stream bindings will be removed, but stream records will not be deleted.', { name: d.name }))) {
-      return
-    }
-    try {
-      await deleteDevice(d.id, false)
-      toast.success(t('Deleted device {name}', { name: d.name }))
-      if (detailDevice?.id === d.id) setDetailDevice(null)
-      await load()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t('Failed to delete device'))
-    }
+  const handleDelete = (d: DeviceInfo) => {
+    setConfirmState({
+      title: t('Delete device "{name}"?', { name: d.name }),
+      description: t('Related stream bindings will be removed, but stream records will not be deleted.'),
+      confirmLabel: t('Delete'),
+      destructive: true,
+      action: async () => {
+        try {
+          await deleteDevice(d.id, false)
+          toast.success(t('Deleted device {name}', { name: d.name }))
+          if (detailDevice?.id === d.id) setDetailDevice(null)
+          await load()
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : t('Failed to delete device'))
+        }
+      },
+    })
   }
 
   const handleToggleScanProtocol = (protoId: string) => {
@@ -638,22 +651,21 @@ export function DevicesPage({ onOpenStreamsForDevice }: Props) {
     }
   }
 
-  const handleMaintenance = async (action: 'sync_time' | 'reboot' | 'test_connection') => {
-    if (!detailDevice) return
-    if (action === 'reboot' && !window.confirm(t('Reboot device "{name}"?', { name: detailDevice.name }))) {
-      return
-    }
+  const executeMaintenance = async (
+    deviceId: string,
+    action: 'sync_time' | 'reboot' | 'test_connection',
+  ) => {
     setMaintBusy(action)
     setMaintOutput(null)
     try {
-      const res = await deviceMaintenance(detailDevice.id, action)
+      const res = await deviceMaintenance(deviceId, action)
       setMaintOutput({ ok: res.ok, action, message: res.message })
       if (res.ok) {
         toast.success(res.message || t('Maintenance operation succeeded'))
       } else {
         toast.error(res.message || t('Maintenance operation failed'))
       }
-      await refreshDetail(detailDevice.id)
+      await refreshDetail(deviceId)
     } catch (err) {
       const msg = err instanceof Error ? err.message : t('Maintenance operation failed')
       setMaintOutput({ ok: false, action, message: msg })
@@ -661,6 +673,22 @@ export function DevicesPage({ onOpenStreamsForDevice }: Props) {
     } finally {
       setMaintBusy(null)
     }
+  }
+
+  const handleMaintenance = (action: 'sync_time' | 'reboot' | 'test_connection') => {
+    if (!detailDevice) return
+    const target = detailDevice
+    if (action === 'reboot') {
+      setConfirmState({
+        title: t('Reboot device "{name}"?', { name: target.name }),
+        description: t('The device will temporarily go offline while restarting.'),
+        confirmLabel: t('Reboot Device'),
+        destructive: true,
+        action: () => executeMaintenance(target.id, 'reboot'),
+      })
+      return
+    }
+    void executeMaintenance(target.id, action)
   }
 
   const copyText = (label: string, val: string) => {
@@ -1804,6 +1832,20 @@ export function DevicesPage({ onOpenStreamsForDevice }: Props) {
           )}
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        onOpenChange={(open) => { if (!open) setConfirmState(null) }}
+        title={confirmState?.title ?? ''}
+        description={confirmState?.description}
+        confirmLabel={confirmState?.confirmLabel}
+        destructive={confirmState?.destructive}
+        onConfirm={async () => {
+          const fn = confirmState?.action
+          setConfirmState(null)
+          if (fn) await fn()
+        }}
+      />
     </div>
   )
 }

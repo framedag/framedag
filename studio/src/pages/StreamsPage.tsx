@@ -21,6 +21,7 @@ import {
   WifiOff,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import { StatCard } from '@/components/StatCard'
@@ -252,6 +253,7 @@ export function StreamsPage({ initialDeviceId, onOpenMonitor }: Props) {
   const [protoFilter, setProtoFilter] = useState<string>('all')
   const [deviceFilter, setDeviceFilter] = useState<string>(initialDeviceId || 'all')
   const [search, setSearch] = useState('')
+  const [confirmDeleteStream, setConfirmDeleteStream] = useState<StreamInfo | null>(null)
 
   useEffect(() => {
     if (initialDeviceId) {
@@ -621,8 +623,11 @@ export function StreamsPage({ initialDeviceId, onOpenMonitor }: Props) {
     }
   }
 
-  const handleDelete = async (s: StreamInfo) => {
-    if (!window.confirm(t('Delete stream "{name}"?', { name: s.name }))) return
+  const handleDelete = (s: StreamInfo) => {
+    setConfirmDeleteStream(s)
+  }
+
+  const executeDeleteStream = async (s: StreamInfo) => {
     try {
       await deleteStream(s.id)
       toast.success(t('Deleted {name}', { name: s.name }))
@@ -630,6 +635,8 @@ export function StreamsPage({ initialDeviceId, onOpenMonitor }: Props) {
       await load()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('Delete failed'))
+    } finally {
+      setConfirmDeleteStream(null)
     }
   }
 
@@ -1549,6 +1556,18 @@ export function StreamsPage({ initialDeviceId, onOpenMonitor }: Props) {
           )}
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteStream)}
+        onOpenChange={(open) => { if (!open) setConfirmDeleteStream(null) }}
+        title={t('Delete stream "{name}"?', { name: confirmDeleteStream?.name ?? '' })}
+        description={t('Any deployments referencing this stream will lose their live input.')}
+        confirmLabel={t('Delete')}
+        destructive
+        onConfirm={() => {
+          if (confirmDeleteStream) void executeDeleteStream(confirmDeleteStream)
+        }}
+      />
     </div>
   )
 }

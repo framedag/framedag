@@ -16,6 +16,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { PageHeader } from '@/components/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -153,6 +154,7 @@ export function PoliciesPage() {
   const [selectedId, setSelectedId] = useState<string>('')
   const [isNew, setIsNew] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
 
   // Editable draft fields
   const [draftId, setDraftId] = useState('')
@@ -312,9 +314,13 @@ export function PoliciesPage() {
     }
   }
 
-  const handleDelete = async () => {
+  const handleDelete = () => {
     if (isNew || !selectedId) return
-    if (!window.confirm(t('Delete policy "{name}"?', { name }))) return
+    setConfirmDeleteOpen(true)
+  }
+
+  const executeDelete = async () => {
+    if (isNew || !selectedId) return
     try {
       await deletePolicy(selectedId)
       toast.success(t('Deleted policy {name}', { name }))
@@ -323,6 +329,8 @@ export function PoliciesPage() {
       await loadAll(false)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('Failed to delete policy'))
+    } finally {
+      setConfirmDeleteOpen(false)
     }
   }
 
@@ -1097,6 +1105,16 @@ export function PoliciesPage() {
           </Card>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title={t('Delete policy "{name}"?', { name })}
+        description={t('Deployments bound to this policy will fall back to always-on scheduling.')}
+        confirmLabel={t('Delete')}
+        destructive
+        onConfirm={executeDelete}
+      />
     </div>
   )
 }

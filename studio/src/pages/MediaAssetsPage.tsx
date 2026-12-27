@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Hls from 'hls.js'
 import { CheckCircle2, Film, Play, Plus, RefreshCw, Scissors, Square, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import { Badge } from '@/components/ui/badge'
@@ -52,6 +53,7 @@ export function MediaAssetsPage({ initialSearch, initialSeekMs }: { initialSearc
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
+  const [confirmTarget, setConfirmTarget] = useState<{ kind: 'recording' | 'asset'; id: string } | null>(null)
   const [recName, setRecName] = useState('')
   const [recStreamId, setRecStreamId] = useState('')
   const [recMode, setRecMode] = useState('on_demand')
@@ -180,25 +182,30 @@ export function MediaAssetsPage({ initialSearch, initialSeekMs }: { initialSearc
     }
   }
 
-  const handleDeleteRecording = async (id: string) => {
-    if (!window.confirm(t('Delete this recording?'))) return
-    try {
-      await deleteMediaRecording(id)
-      toast.success(t('Recording deleted'))
-      await load()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t('Delete failed'))
-    }
+  const handleDeleteRecording = (id: string) => {
+    setConfirmTarget({ kind: 'recording', id })
   }
 
-  const handleDeleteAsset = async (id: string) => {
-    if (!window.confirm(t('Delete this media asset?'))) return
+  const handleDeleteAsset = (id: string) => {
+    setConfirmTarget({ kind: 'asset', id })
+  }
+
+  const executeConfirmDelete = async () => {
+    if (!confirmTarget) return
+    const target = confirmTarget
     try {
-      await deleteMediaAsset(id)
-      toast.success(t('Asset deleted'))
+      if (target.kind === 'recording') {
+        await deleteMediaRecording(target.id)
+        toast.success(t('Recording deleted'))
+      } else {
+        await deleteMediaAsset(target.id)
+        toast.success(t('Asset deleted'))
+      }
       await load()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('Delete failed'))
+    } finally {
+      setConfirmTarget(null)
     }
   }
 
@@ -607,6 +614,16 @@ export function MediaAssetsPage({ initialSearch, initialSeekMs }: { initialSearc
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(confirmTarget)}
+        onOpenChange={(open) => { if (!open) setConfirmTarget(null) }}
+        title={confirmTarget?.kind === 'recording' ? t('Delete this recording?') : t('Delete this media asset?')}
+        description={t('This action cannot be undone.')}
+        confirmLabel={t('Delete')}
+        destructive
+        onConfirm={executeConfirmDelete}
+      />
     </div>
   )
 }
