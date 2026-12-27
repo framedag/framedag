@@ -55,7 +55,7 @@
                           └──────────────────────────────┼───────────────────────────────────┘
                                                          │ Worker gRPC (deploy/status/events)
                           ┌──────────────────────────────┴───────────────────────────────────┐
-                          │            framedag-platform control_plane（独立）                │
+                          │            framedag control_plane（独立）                │
                           │ Studio REST/WS · SQLite · PolicyEngine · 模型/训练 · 事件 · 审计 │
                           │ FramedagControlClient ──► framedag Edge API (平台源订阅)   │
                           └──────────────────────────────────────────────────────────────────┘
@@ -104,7 +104,7 @@
   1. `framedag_worker`：现有独立 Worker，不依赖 framedag 库，用于本地/兼容部署；
   2. `framedag_platform_agent`：链接 `framedag_engine_core` + framedag 的 `framedag_base`、`framedag_protos`、`framedag_cluster_client`（以及 `framedag_audio_agent_lib` 的音频解码器；如音频解码放平台侧则链接平台解码器），同时注册两个 gRPC 服务。未提供 `--cluster` 时也可作为独立 worker 运行。
 
-> 构建依赖建议：Agent 主体代码留在 `framedag-platform` 仓库，framedag 提供可被外部消费的 CMake 目标/头文件/proto 生成产物，或采用 framedag 可选 `FRAMEDAG_ENABLE_PLATFORM_AGENT` 把平台作为子项目引入。避免把平台大量依赖（OpenCV/Python 以及由外部 pack 提供的 ONNX Runtime/OpenVINO/TensorRT/LibTorch）塞进 framedag 默认构建；Agent 目标默认关闭/单独构建。
+> 构建依赖建议：Agent 主体代码留在 `framedag` 仓库，framedag 提供可被外部消费的 CMake 目标/头文件/proto 生成产物，或采用 framedag 可选 `FRAMEDAG_ENABLE_PLATFORM_AGENT` 把平台作为子项目引入。避免把平台大量依赖（OpenCV/Python 以及由外部 pack 提供的 ONNX Runtime/OpenVINO/TensorRT/LibTorch）塞进 framedag 默认构建；Agent 目标默认关闭/单独构建。
 
 ### 3.2 Agent 启动配置与注册
 
@@ -346,7 +346,7 @@ PlatformAgentService::StartMediaSession(req)
   - 周期（如 1–2s 或事件驱动）对比期望状态与外部实际：
     - DB 中 running 且 `source.type=framedag` 的流 → 通过 `GET /v1/sessions/:session/platform-sources` 与 Agent `GetMediaSession` 检查：缺失则重建；subId/fromMediaStreamId/generation 不符则替换；Agent 不在线则重新选 Agent 创建；
     - selector 解析（endpoint/owner/mixed）对应的 `fromMediaStreamId` 变化（发布者重连/重发布）→ 释放旧订阅（旧 generation），用新 `fromMediaStreamId` +新 generation 创建；保证 Agent `StartMediaSession` 以 generation 原子替换；
-    - 孤儿订阅（有 platform-source 但平台无对应 running 流/不是本次实例）→ 谨慎清理，仅清理标记 `managedBy=framedag-platform` 或平台元数据匹配的订阅；
+    - 孤儿订阅（有 platform-source 但平台无对应 running 流/不是本次实例）→ 谨慎清理，仅清理标记 `managedBy=framedag` 或平台元数据匹配的订阅；
     - 流进入 terminal error（会话删除/无权限/编解码不支持）时更新状态并通过策略决定是否继续等待/告警；
   - 重启恢复：控制面重启后根据 SQLite 重建/核对订阅；Agent 重启后为空，reconciler 重建媒体会话并按现有 worker 恢复逻辑重新下发部署（或标记需重新部署）。
 
@@ -484,8 +484,8 @@ PlatformAgentService::StartMediaSession(req)
   - `media_hub.proto` 扩展：`MediaSubscription.PlatformSubInfo`、`ServerMediaSubscriptionRequest.SubscribeInfo.platform_stream_id/agent_id/generation/options_json`。
   - `MediaHubService`：`AddServerSideMediaSubscription("platform")` 解析音视频 InternalSource、通过 Cluster Manager/直连地址定位 PlatformAgent 并下发媒体会话；`DeleteMediaSubscription` 回收；`MediaAgentBridge` 新增 `resolvePlatformAgent/startPlatformMediaSession/stopPlatformMediaSession`；支持 `--platform <addr>`/`[media].platform_address` 直连测试。
   - `ManagementApiServer`：新增 `/v1/sessions/:session/platform-sources`（POST/GET/GET :id/DELETE），透传 `platformMediaStreamId/targetAgentId/generation/options`。
-  - `scripts/start_framedag.sh`（framedag 媒体核心）+ `framedag-edge/scripts/start_edge.sh`（Portal + Edge API + Console）：支持 `FRAMEDAG_BOOTSTRAP_API_KEY` 和可选 `FRAMEDAG_PLATFORM_AGENT_BIN` 启动/停止 Agent。
-- **framedag-platform 侧**
+  - `scripts/start_framedag.sh`（framedag 媒体核心）+ `framedag-media/edge/scripts/start_edge.sh`（Portal + Edge API + Console）：支持 `FRAMEDAG_BOOTSTRAP_API_KEY` 和可选 `FRAMEDAG_PLATFORM_AGENT_BIN` 启动/停止 Agent。
+- **framedag 侧**
   - `services/platform_agent/framedag_platform_agent`：单进程同时注册 `FrameDAGWorkerService` + `PlatformAgent`，通过 `ClusterWorkerClient(purpose="platform")` 注册集群，复用平台插件/MediaStreamHub/DagExecutor。
   - `FramedagInternalMediaStreamIn`：使用 `framedag_base::InternalClient` 接收音视频压缩帧，复用 `FFmpegFrameDecoder`（I420→BGR8 ImageBuffer）与 `framedag_audio::AudioDecoder`（48k stereo S16 PCM），支持同源共享 InternalClient。
   - `MediaStreamHub`：新增外部 ingest 注册入口 `startMediaStreamWithIngest`、音频回调/计数、状态中的音频信息；原有本地 ingest 路径保持不变。
@@ -497,11 +497,11 @@ PlatformAgentService::StartMediaSession(req)
 构建 platform agent（在已有 framedag 构建产物基础上）：
 
 ```bash
-cmake -S /home/laplaceliu/Source/laplaceliu/framedag-platform \
-  -B /home/laplaceliu/Source/laplaceliu/framedag-platform/build -G Ninja \
+cmake -S /home/laplaceliu/Source/laplaceliu/framedag \
+  -B /home/laplaceliu/Source/laplaceliu/framedag/build -G Ninja \
   -DFRAMEDAG_AGENT_ROOT=/home/laplaceliu/Source/laplaceliu/framedag \
   -DFRAMEDAG_AGENT_BUILD=/home/laplaceliu/Source/laplaceliu/framedag/build
-cmake --build /home/laplaceliu/Source/laplaceliu/framedag-platform/build --target framedag_platform_agent
+cmake --build /home/laplaceliu/Source/laplaceliu/framedag/build --target framedag_platform_agent
 ```
 
 实测端到端脚本结果（实际运行 framedag 11 个服务 + platform agent + platform control plane，经 Edge API 创建会话/streaming-in 推送 VP8+Opus 文件，平台启动 framedag 源订阅并部署 `cv.preprocess → cv.threshold_contour`）：
@@ -519,7 +519,7 @@ PASS: framedag PlatformAgent -> MediaStreamHub video+audio -> DAG/events end-to-
 回归测试：
 
 - framedag `ctest`：28/28 通过。
-- framedag-platform 已运行回归：`framedag_core_and_auth`、`engine_and_worker`、`image_graph`、`media_stream_hub_and_ffmpeg`、`policy_engine_and_triggers`、`python_shm_sandbox`、`whep_native_client`、`device_discovery_and_vault`、`onvif_and_isapi_clients`、`gb28181_native_sip_and_ps`、`control_plane_integration` 全部通过。
+- framedag 已运行回归：`framedag_core_and_auth`、`engine_and_worker`、`image_graph`、`media_stream_hub_and_ffmpeg`、`policy_engine_and_triggers`、`python_shm_sandbox`、`whep_native_client`、`device_discovery_and_vault`、`onvif_and_isapi_clients`、`gb28181_native_sip_and_ps`、`control_plane_integration` 全部通过。
 
 ### 13.3 第二轮补齐（已完成）
 

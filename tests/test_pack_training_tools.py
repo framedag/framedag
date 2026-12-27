@@ -244,7 +244,13 @@ class PackTrainingToolsTest(unittest.TestCase):
             self.assertEqual(val_p.returncode, 0, val_p.stderr + val_p.stdout)
 
             # Run trainer directly against example vision-detection-demo pack (multi-file import + exporter)
-            demo_pack = PLATFORM_ROOT.parent / "framedag-example-packs" / "packs" / "vision-detection-demo"
+            demo_pack = next(
+                (p for p in (
+                    PLATFORM_ROOT.parent / "framedag-packs" / "packs" / "vision-detection-demo",
+                    PLATFORM_ROOT.parent / "framedag-example-packs" / "packs" / "vision-detection-demo",
+                ) if p.is_dir()),
+                PLATFORM_ROOT.parent / "framedag-packs" / "packs" / "vision-detection-demo",
+            )
             out_dir = root / "job_out"
             out_dir.mkdir()
             job = {
@@ -417,7 +423,13 @@ class PackTrainingToolsTest(unittest.TestCase):
 
     def test_framedag_cli_pack_pipeline_and_local_train(self) -> None:
         cli = PLATFORM_ROOT / "tools" / "framedag_cli.py"
-        demo_pack = PLATFORM_ROOT.parent / "framedag-example-packs" / "packs" / "vision-detection-demo"
+        demo_pack = next(
+                (p for p in (
+                    PLATFORM_ROOT.parent / "framedag-packs" / "packs" / "vision-detection-demo",
+                    PLATFORM_ROOT.parent / "framedag-example-packs" / "packs" / "vision-detection-demo",
+                ) if p.is_dir()),
+                PLATFORM_ROOT.parent / "framedag-packs" / "packs" / "vision-detection-demo",
+            )
         val_p = subprocess.run(
             [sys.executable, str(cli), "pack", "validate", str(demo_pack)],
             text=True,

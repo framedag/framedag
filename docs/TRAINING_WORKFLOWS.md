@@ -10,7 +10,7 @@
 - 训练工作流：离线长任务 DAG，完成数据集、模型、损失、优化器、训练、评估、导出、注册。
 - 两种工作流共享类型化节点模型、节点组、插件机制、模型注册表和 Studio。
 - 平台核心提供通用训练任务编排与模型注册；LibTorch 参考实现位于
-  `framedag-example-packs/packs/libtorch-training/native`，由 pack 构建并在 e2e 中加载验证。
+  `framedag-packs/packs/libtorch-training/native`，由 pack 构建并在 e2e 中加载验证。
 
 ## 2. 工作流模型
 
@@ -87,7 +87,7 @@ queued → running → succeeded
 ## 5. LibTorch 示例 Pack 构建与验证
 
 平台核心不再直接编译 LibTorch 库、训练器或推理插件；它们作为完整 native 示例位于独立仓库
-[`framedag-example-packs`](https://github.com/framedag/framedag-example-packs) 的
+[`framedag-packs`](https://github.com/framedag/framedag-packs) 的
 `packs/libtorch-training`：
 
 - `native/plugin/TorchModels.{h,cpp}`：LibTorch 原生分类模型训练、保存/加载、推理与
@@ -112,7 +112,7 @@ queued → running → succeeded
 - 通过 pack 工具构建并运行 e2e：
   ```bash
   python3 tools/framedag_pack.py e2e example.libtorch-training \
-    --platform-root ../framedag-platform --build-dir ../framedag-platform/build
+    --platform-root ../framedag --build-dir ../framedag/build
   ```
 
 ## 6. API 与 Studio
@@ -131,14 +131,14 @@ queued → running → succeeded
 - 训练任务编排与模型注册：控制面从 pack manifest 声明或 `FRAMEDAG_TRAINER_BIN` 解析外部训练器，
   汇总通用训练结果中的模型元数据（runtime/framework/labels/device）并注册。
 - LibTorch 参考实现（`small_cnn_classifier` 训练/加载/推理 + `torch.classifier` 插件 +
-  独立 `framedag_trainer`）位于 `framedag-example-packs/packs/libtorch-training/native`。
+  独立 `framedag_trainer`）位于 `framedag-packs/packs/libtorch-training/native`。
 - 数据集 API（分类图像 + 标签，上传 base64 图像落盘到数据目录）；
 - 训练任务 API：创建、查询、日志、取消，控制面按单任务进程调度并在成功后自动注册模型；
 - `torch.classifier` 推理节点在 libtorch-training pack 中实现（C++ 类型化插件，支持原生 LibTorch 分类模型和 TorchScript 加载入口）；
 - 控制面按 pack manifest `modelBinding` 声明自动注入模型元数据（模型路径、架构、输入尺寸、标签、类别数、设备等），不再按 `torch.` 前缀写死；
 - Studio「模型训练」页面：数据集创建与列表、训练任务提交/进度/指标查看、取消任务，支持训练设备 `auto/cuda/cpu` 选择；
 - 算法开发统一信息架构与核心研发闭环设计见 [`ALGORITHM_DEV_LOOP.md`](./ALGORITHM_DEV_LOOP.md)；
-- 端到端测试已移至 `framedag-example-packs` 的 `packs/libtorch-training`（`tests/test_libtorch_e2e.py` 等），在有 GPU 的环境下自动覆盖 CUDA 训练与 CUDA 推理路径；无 GPU 时自动回退 CPU。
+- 端到端测试已移至 `framedag-packs` 的 `packs/libtorch-training`（`tests/test_libtorch_e2e.py` 等），在有 GPU 的环境下自动覆盖 CUDA 训练与 CUDA 推理路径；无 GPU 时自动回退 CPU。
 
 后续增量（规划中）：完整训练节点编辑模式、检测/分割训练、事件/难例自动构建数据集、
 数据增强节点、检查点暂停/恢复、远程 Trainer Worker 调度、ONNX 导出与多 GPU 训练。

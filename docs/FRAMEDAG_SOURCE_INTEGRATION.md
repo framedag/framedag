@@ -2,7 +2,7 @@
 
 > 状态：设计稿（v1），**目标架构已被 [FRAMEDAG_AGENT_INTEGRATION.md](./FRAMEDAG_AGENT_INTEGRATION.md)（v2，Agent 化设计）替代**，保留作背景与 MediaStreamHub 音频/策略/测试细节参考
 >
-> 目标仓库：`framedag-platform`（本仓库）与 `framedag`（`/home/laplaceliu/Source/laplaceliu/framedag`）
+> 目标仓库：`framedag`（本仓库）与 `framedag`（`/home/laplaceliu/Source/laplaceliu/framedag`）
 >
 > 注意：文中 `local` / `framedag_only` / `hybrid` 输入策略模式已被运行时集成模型取代，最新设计见 [`FRAMEDAG_RUNTIME_INTEGRATION.md`](./FRAMEDAG_RUNTIME_INTEGRATION.md)。
 
@@ -11,7 +11,7 @@
 ### 1.1 背景
 
 - `framedag` 是 C++20 WebRTC / 音视频媒体服务器（Portal WHIP/WHEP、MediaHub、SIP Gateway、MediaStreaming Agent、Recording Agent 等），负责会话、端点、推拉流、混流、SIP、录制与媒体分发。
-- `framedag-platform` 是帧级视觉算法编排与推理平台：
+- `framedag` 是帧级视觉算法编排与推理平台：
   - 控制面：`services/control_plane`（HTTP/WS + SQLite + gRPC + 策略引擎 + GB28181 SIP）。
   - 引擎：`services/engine_worker`，内部通过 `MediaStreamHub` 做 1-to-N 零拷贝分发、背压/限频、pre-roll 环形缓冲和 `on_demand` 回收。
   - 算法只通过 DAG 源节点读取帧：`source.managed_stream`（订阅 MediaStreamHub）、`source.video_or_rtsp`（`MediaSource` 直连）、`source.test_pattern`。
@@ -71,7 +71,7 @@
 └───────────────────────────┬──────────────────────────────┘
                             │ 受控媒体订阅（gRPC，音视频分轨）
                             ▼
-┌──────────────── framedag-platform engine_worker ─────────┐
+┌──────────────── framedag engine_worker ─────────┐
 │ FramedagMediaStreamIn（适配器）                                 │
 │   ├─ SourceResolver / LeaseManager / TrackPipeline        │
 │   ├─ FFmpegVideoDecoder → ImageBuffer（现有）              │
@@ -146,7 +146,7 @@ framedag 中 `MediaSession -> MediaStream -> Track` 的 `streamId` 在发布者�
 
 > 说明：framedag 现有 `MediaStreamingAgentService` / Recording Agent 已展示如何通过 `AddServerSideMediaSubscription` 获得 `InternalSource{ip,port}` 再用 `InternalClient` 接收 `Frame`，gateway 应复用该模式，避免直接解析 MediaHub 私有状态。`Frame` 包含 `format`、`timeStamp`、`additionalInfo.audio` 与压缩/解码格式（H264/H265/VP8/VP9/AV1/Opus/PCMU/PCMA/PCM_48000_2 等），可作为透传基础。
 
-### 4.2 framedag-platform 侧新增/调整
+### 4.2 framedag 侧新增/调整
 
 | 模块 | 变更 |
 | --- | --- |
@@ -306,7 +306,7 @@ SourceEvent {
      - 可选在线校验（`validate=true`）：调用 gateway `ResolveSource` 确认会话/流/轨道存在、编解码受平台解码器支持；失败不阻止草稿保存但标记 `source.status=unresolved`。
      - `source` 与 `auth` 分列存储；`extra` 保留给通用配置/旧字段兼容。
    - `GET /v1/streams`/`:id` 返回 `source`、`hasAuth`、`sourceStatus`（最近解析结果、轨道摘要、上游状态、租约到期、lastError）。
-   - `DELETE /v1/streams/:id`：先 stop worker（现有流程），确认上游会话释放；对平台在 framedag 中自动创建的资源，仅清理带有平台归属标签（如 session/stream metadata `managedBy=framedag-platform`）的对象，绝不误删用户会话。
+   - `DELETE /v1/streams/:id`：先 stop worker（现有流程），确认上游会话释放；对平台在 framedag 中自动创建的资源，仅清理带有平台归属标签（如 session/stream metadata `managedBy=framedag`）的对象，绝不误删用户会话。
 
 3. **探测 `POST /v1/streams/:id/probe`**
    - 控制面构造 `ProbeMediaStreamRequest`（追加 `source_json`）发给 Worker。
@@ -561,7 +561,7 @@ IDLE
 
 ### 11.2 端到端集成测试
 
-搭建真实或容器内环回 `framedag` + `framedag-platform`：
+搭建真实或容器内环回 `framedag` + `framedag`：
 
 1. **基本流**：framedag 会话通过 WHIP/MediaStreaming-in 发布测试视频+音频 → 平台创建 `framedag` 流（video+audio）→ probe 返回首帧与轨道 → start → 部署 `source.managed_stream → torch/cv 算子` 收到视频帧与事件；音频进入 AudioSubscriber/pre-roll。
 2. **WHEP 过渡**：仅用现有 Portal `/whep/{session}?stream=...`，验证 session token 鉴权、流选择、音视频解码、DELETE 释放（无残留 endpoint/resource）。

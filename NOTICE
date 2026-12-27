@@ -11,7 +11,7 @@ or restrict those licenses.
 
 Example operator packs (SAM / VGGT / 4DGS) and their model checkpoints,
 reference code and demo datasets are maintained in a separate repository,
-framedag-example-packs, and are NOT bundled in this repository. See that
+framedag-packs, and are NOT bundled in this repository. See that
 repository's NOTICE.md and THIRD_PARTY_NOTICES.md for provenance, licenses and
 usage restrictions (including the non-commercial CC-BY-NC-4.0 VGGT-1B
 checkpoint).

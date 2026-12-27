@@ -162,7 +162,7 @@ Returns:
     "reachable": true,
     "lastCheckAtMs": 123456789,
     "lastError": "",
-    "version": "framedag-edge"
+    "version": "framedag-media/edge"
   }
 }
 ```

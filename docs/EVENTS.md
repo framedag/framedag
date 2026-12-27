@@ -273,14 +273,14 @@ CTest 中包含真实链路验证：
 - `engine_and_worker`：完整 DAG（OpenCV 轮廓/测量 → ByteTrack → ROI 规则 → 难例）验证派生
   `algorithm.detection` / `algorithm.measurement` / `quality.judgement` /
   `rule.zone_intrusion` 事件及 `event_policy` 开关。
-- 推理框架完整链路见独立仓库 `framedag-example-packs`：ONNX Runtime
+- 推理框架完整链路见独立仓库 `framedag-packs`：ONNX Runtime
   （`packs/onnx-inference`）、OpenVINO（`packs/openvino-inference`）、TensorRT
   （`packs/tensorrt-inference`）与 LibTorch（`packs/libtorch-training`）。Event runtime/backend
   来源由插件输出的 `inference_runs` 与 capabilities 驱动，平台不再按 `ort.`/`torch.` 前缀判断。
 - `control_plane_integration`：`EventEnvelopeQueryAnalyticsWebhookAndWs` 验证 gRPC 上报、
   SQLite 持久化、过滤分页查询、统计聚合、NDJSON 导出、快照/Artifact 下载、
   WebSocket 实时流、Webhook 签名投递与订阅 CRUD。
-- 外部扩展示例（非核心默认 CTest，见 [`framedag-example-packs`](https://github.com/framedag/framedag-example-packs)）：SAM 输出
+- 外部扩展示例（非核心默认 CTest，见 [`framedag-packs`](https://github.com/framedag/framedag-packs)）：SAM 输出
   `inference.segmentation`、VGGT / 4DGS 输出 `inference.reconstruction`（含 PLY / GLB /
   camera_poses / preview_video 等 artifacts）；Studio「三维重建」页面可直接查看这些结果，
   见 [`3D_VIEWER.md`](3D_VIEWER.md)。

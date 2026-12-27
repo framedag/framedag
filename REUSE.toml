@@ -1,10 +1,10 @@
 version = 1
-SPDX-PackageName = "framedag-platform"
-SPDX-PackageSupplier = "FrameDAG Platform"
-SPDX-PackageDownloadLocation = "https://github.com/framedag/framedag-platform"
+SPDX-PackageName = "framedag"
+SPDX-PackageSupplier = "FrameDAG"
+SPDX-PackageDownloadLocation = "https://github.com/framedag/framedag"
 
 [[annotations]]
 path = ["**"]
 precedence = "closest"
-SPDX-FileCopyrightText = "2026 FrameDAG Platform"
+SPDX-FileCopyrightText = "2026 FrameDAG"
 SPDX-License-Identifier = "Apache-2.0"

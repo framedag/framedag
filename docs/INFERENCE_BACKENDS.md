@@ -16,10 +16,10 @@ of duplicating helper code.
 | `plugins/builtin_cv` | Core `cv.*` operators (OpenCV) |
 | `plugins/builtin_tracking` | Core `track.*` / `rule.*` / `sink.hard_example` nodes |
 | `plugins/builtin_python_proxy` | Python sandbox bridge (`python.*`) |
-| `framedag-example-packs`: `packs/onnx-inference/native` | `ort.yolo_detect`, `ort.classifier`; ONNX Runtime EP selection/fallback, capabilities + benchmark ABI |
-| `framedag-example-packs`: `packs/openvino-inference/native` | `ov.yolo_detect`, `ov.classifier`; native Intel OpenVINO CPU/GPU/NPU, capabilities + benchmark ABI |
-| `framedag-example-packs`: `packs/tensorrt-inference/native` | `trt.yolo_detect`, `trt.classifier`; NVIDIA TensorRT + CUDA engine cache, capabilities + benchmark ABI |
-| `framedag-example-packs`: `packs/libtorch-training/native` | `torch.classifier` + `framedag_trainer`, capabilities + benchmark ABI |
+| `framedag-packs`: `packs/onnx-inference/native` | `ort.yolo_detect`, `ort.classifier`; ONNX Runtime EP selection/fallback, capabilities + benchmark ABI |
+| `framedag-packs`: `packs/openvino-inference/native` | `ov.yolo_detect`, `ov.classifier`; native Intel OpenVINO CPU/GPU/NPU, capabilities + benchmark ABI |
+| `framedag-packs`: `packs/tensorrt-inference/native` | `trt.yolo_detect`, `trt.classifier`; NVIDIA TensorRT + CUDA engine cache, capabilities + benchmark ABI |
+| `framedag-packs`: `packs/libtorch-training/native` | `torch.classifier` + `framedag_trainer`, capabilities + benchmark ABI |
 
 The platform worker loads plugins from one or more `--plugin-dir` directories
 (or `FRAMEDAG_PLUGIN_DIRS` colon-separated). The pack tool builds native pack
@@ -27,9 +27,9 @@ artifacts and exports `FRAMEDAG_PACK_MANIFESTS` before e2e:
 
 ```bash
 python3 tools/framedag_pack.py build example.onnx-inference \
-  --platform-root ../framedag-platform --build-dir ../framedag-platform/build
-python3 tools/framedag_pack.py e2e --platform-root ../framedag-platform \
-  --build-dir ../framedag-platform/build
+  --platform-root ../framedag --build-dir ../framedag/build
+python3 tools/framedag_pack.py e2e --platform-root ../framedag \
+  --build-dir ../framedag/build
 ```
 
 ## Model Metadata Binding (manifest-driven)

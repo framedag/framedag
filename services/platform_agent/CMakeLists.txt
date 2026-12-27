@@ -1,11 +1,11 @@
-# FrameDAG Platform Agent: platform engine hosted as a framedag agent.
+# FrameDAG Platform Agent: platform engine hosted as a FrameDAG Media agent.
 # Enabled when FRAMEDAG_AGENT_ROOT / FRAMEDAG_AGENT_BUILD point at a built
-# framedag source tree and build directory.
+# framedag-media source tree and build directory.
 
-set(FRAMEDAG_AGENT_ROOT "" CACHE PATH "Path to framedag source root")
-set(FRAMEDAG_AGENT_BUILD "" CACHE PATH "Path to framedag build dir")
+set(FRAMEDAG_AGENT_ROOT "" CACHE PATH "Path to framedag-media source root")
+set(FRAMEDAG_AGENT_BUILD "" CACHE PATH "Path to framedag-media build dir")
 
-if(NOT EXISTS "${FRAMEDAG_CONTRACTS_ROOT}/proto/platform_agent.proto" OR
+if(NOT EXISTS "${FRAMEDAG_AGENT_ROOT}/proto/platform_agent.proto" OR
    NOT EXISTS "${FRAMEDAG_AGENT_BUILD}/source/protos/platform_agent.grpc.pb.h")
   message(STATUS "framedag platform agent skipped (set FRAMEDAG_AGENT_ROOT and FRAMEDAG_AGENT_BUILD)")
   return()

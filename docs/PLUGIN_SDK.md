@@ -81,7 +81,7 @@ SDK 提供 `FrameView` / `InputView` / `AudioView`、`@operator` 注册、
 
 ## 示例 pack
 
-完整从零实现见 `framedag-example-packs`：
+完整从零实现见 `framedag-packs`：
 
 - `packs/onnx-inference/native`（ONNX Runtime）
 - `packs/openvino-inference/native`（OpenVINO）
