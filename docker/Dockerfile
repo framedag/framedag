@@ -56,6 +56,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libnice-dev \
     libsrtp2-dev \
     libglib2.0-dev \
+    libvpx-dev \
+    libopus-dev \
+    libaom-dev \
+    libsvtav1-dev \
+    libopenh264-dev \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=ffmpeg-builder /opt/ffmpeg /opt/ffmpeg
