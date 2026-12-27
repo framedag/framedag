@@ -14,7 +14,7 @@ import {
   type Node,
   type NodeProps,
 } from '@xyflow/react'
-import { Box, Package, X } from 'lucide-react'
+import { Box, Copy, Package, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   CATEGORY_COLORS,
@@ -29,6 +29,16 @@ import { useI18n } from '@/i18n/I18nContext'
 import type { ModelInfo, OperatorPort } from '@/lib/types'
 
 export const StudioModelsContext = createContext<Map<string, ModelInfo>>(new Map())
+
+export interface StudioDebugContextValue {
+  totalDebugUs: number
+  onDuplicateNode?: (nodeId: string) => void
+  onDeleteNode?: (nodeId: string) => void
+}
+
+export const StudioDebugContext = createContext<StudioDebugContextValue>({
+  totalDebugUs: 0,
+})
 
 function JsonLiteralControl({
   value,
@@ -214,6 +224,7 @@ function OutputPortRow({ port }: { port: OperatorPort }) {
 function OperatorNode({ id, data, selected }: NodeProps<Node<FlowNodeData>>) {
   const { t } = useI18n()
   const modelsMap = useContext(StudioModelsContext)
+  const debugCtx = useContext(StudioDebugContext)
   const targetConns = useNodeConnections({ id, handleType: 'target' })
   const connectedSet = useMemo(
     () => new Set(targetConns.map((c) => c.targetHandle ?? 'frame')),
@@ -221,7 +232,7 @@ function OperatorNode({ id, data, selected }: NodeProps<Node<FlowNodeData>>) {
   )
   const exposedSet = useMemo(() => new Set(data.exposedPorts ?? []), [data.exposedPorts])
 
-  const accent = CATEGORY_COLORS[data.category] ?? 'border-border'
+  const accent = CATEGORY_COLORS[data.category] ?? 'border-l-[3.5px] border-l-zinc-400'
   const inputs = data.inputPorts?.length ? data.inputPorts : FALLBACK_IN
   const outputs = data.outputPorts?.length ? data.outputPorts : FALLBACK_OUT
   const visibleInputs = inputs.filter(
@@ -251,12 +262,55 @@ function OperatorNode({ id, data, selected }: NodeProps<Node<FlowNodeData>>) {
     return pills
   }, [inputs, nodeInputs])
 
+  const debugPct =
+    data.debugUs !== undefined && debugCtx.totalDebugUs > 0
+      ? Math.max(2, Math.min(100, Math.round((data.debugUs / debugCtx.totalDebugUs) * 100)))
+      : 0
+  const debugBarColor = data.debugError
+    ? 'bg-red'
+    : debugPct >= 55
+      ? 'bg-red'
+      : debugPct >= 30
+        ? 'bg-orange'
+        : 'bg-brand'
+
   return (
     <div
-      className={`min-w-[215px] max-w-[265px] rounded-control border bg-card pb-1.5 shadow-card transition-shadow ${accent} ${
+      className={`relative min-w-[215px] max-w-[265px] rounded-control border border-line-strong bg-card pb-1.5 shadow-card transition-shadow ${accent} ${
         selected ? 'ring-2 ring-brand/50 ring-offset-2 ring-offset-canvas' : ''
       }`}
     >
+      {selected && (debugCtx.onDuplicateNode || debugCtx.onDeleteNode) && (
+        <div className="nodrag nopan absolute -top-8 right-0 z-10 flex items-center gap-0.5 rounded-chip border border-line bg-surface p-0.5 shadow-raised">
+          {debugCtx.onDuplicateNode && (
+            <button
+              type="button"
+              title={t('Duplicate node') + ' (⌘D)'}
+              onClick={(e) => {
+                e.stopPropagation()
+                debugCtx.onDuplicateNode?.(id)
+              }}
+              className="flex size-6 items-center justify-center rounded-sm text-ink-2 hover:bg-hover hover:text-ink"
+            >
+              <Copy className="size-3" />
+            </button>
+          )}
+          {debugCtx.onDeleteNode && (
+            <button
+              type="button"
+              title={t('Delete node')}
+              onClick={(e) => {
+                e.stopPropagation()
+                debugCtx.onDeleteNode?.(id)
+              }}
+              className="flex size-6 items-center justify-center rounded-sm text-red hover:bg-red-tint"
+            >
+              <Trash2 className="size-3" />
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="flex items-center justify-between gap-2 border-b border-line px-2.5 py-1.5">
         <span className="truncate text-[11.5px] font-semibold text-ink" title={t(data.description ?? data.label)}>
           {t(data.label)}
@@ -328,10 +382,20 @@ function OperatorNode({ id, data, selected }: NodeProps<Node<FlowNodeData>>) {
       </div>
       <div className="px-2.5 pt-1 font-mono text-[9px] text-ink-3">{data.typeId}</div>
       {data.debugUs !== undefined && (
-        <div className="mt-0.5 flex items-center justify-between px-2.5 text-[10px] tabular-nums">
-          <span className={data.debugError ? 'font-medium text-red' : 'font-medium text-green'}>
-            {data.debugError ? 'ERROR' : `${(data.debugUs / 1000).toFixed(2)} ms`}
-          </span>
+        <div className="mt-1 space-y-1 px-2.5 text-[10px] tabular-nums">
+          <div className="flex items-center justify-between gap-2">
+            <span className={data.debugError ? 'font-medium text-red' : debugPct >= 55 ? 'font-medium text-red' : debugPct >= 30 ? 'font-medium text-orange' : 'font-medium text-brand-ink'}>
+              {data.debugError ? 'ERROR' : `${(data.debugUs / 1000).toFixed(2)} ms`}
+            </span>
+            {!data.debugError && debugPct > 0 && (
+              <span className="font-mono text-[9px] text-ink-3">{debugPct}%</span>
+            )}
+          </div>
+          {debugPct > 0 && (
+            <div className="h-1 w-full overflow-hidden rounded-full bg-field">
+              <div className={`h-full rounded-full ${debugBarColor}`} style={{ width: `${debugPct}%` }} />
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -353,6 +417,7 @@ function DeletableEdge({
 }: EdgeProps) {
   const { t } = useI18n()
   const rf = useReactFlow()
+  const [hovered, setHovered] = useState(false)
   const [edgePath, labelX, labelY] = getBezierPath({
     sourceX,
     sourceY,
@@ -361,16 +426,23 @@ function DeletableEdge({
     targetY,
     targetPosition,
   })
+  const showControl = hovered || Boolean(selected)
+
   return (
-    <>
-      <BaseEdge id={id} path={edgePath} style={style} interactionWidth={24} />
+    <g
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
+      <BaseEdge id={id} path={edgePath} style={style} interactionWidth={28} />
       <EdgeLabelRenderer>
         <div
           className="nodrag nopan"
           style={{
             position: 'absolute',
             transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
-            pointerEvents: 'all',
+            pointerEvents: showControl ? 'all' : 'none',
+            opacity: showControl ? 1 : 0,
+            transition: 'opacity 150ms ease',
           }}
         >
           <button
@@ -378,21 +450,23 @@ function DeletableEdge({
             aria-label={t('Delete Connection')}
             title={t('Delete Connection')}
             data-testid="edge-delete"
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
             onClick={(event) => {
               event.stopPropagation()
               event.preventDefault()
               rf.setEdges((current) => current.filter((edge) => edge.id !== id))
               toast.success(t('Connection deleted'))
             }}
-            className={`flex size-4 items-center justify-center rounded-full bg-surface text-ink-3 opacity-80 shadow-btn ring-1 ring-line transition-[opacity,color,background-color] duration-150 hover:bg-red-tint hover:text-red hover:opacity-100 ${
-              selected ? 'text-ink opacity-100 ring-brand/50' : ''
+            className={`flex size-4.5 items-center justify-center rounded-full bg-surface text-ink-3 shadow-btn ring-1 ring-line transition-[color,background-color] duration-150 hover:bg-red-tint hover:text-red ${
+              selected ? 'text-ink ring-brand/50' : ''
             }`}
           >
             <X className="size-2.5" />
           </button>
         </div>
       </EdgeLabelRenderer>
-    </>
+    </g>
   )
 }
 

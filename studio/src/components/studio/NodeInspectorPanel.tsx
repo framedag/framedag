@@ -37,6 +37,7 @@ interface NodeInspectorPanelProps {
   onUngroupSelected: () => void
   onUpdateInput: (key: string, val: unknown) => void
   onToggleExposedPort: (portName: string) => void
+  className?: string
 }
 
 export function NodeInspectorPanel({
@@ -57,6 +58,7 @@ export function NodeInspectorPanel({
   onUngroupSelected,
   onUpdateInput,
   onToggleExposedPort,
+  className,
 }: NodeInspectorPanelProps) {
   const { t } = useI18n()
   const ungroupSelected = onUngroupSelected
@@ -69,8 +71,8 @@ export function NodeInspectorPanel({
   const setJsonDraft = onJsonDraftChange
 
   return (
-        <Card className="min-h-0 lg:col-span-3">
-          <CardHeader className="shrink-0 flex flex-row items-center justify-between space-y-0 px-4 pt-1 pb-0">
+        <Card className={`min-h-0 flex flex-col ${className ?? 'w-72 shrink-0'}`}>
+          <CardHeader className="shrink-0 flex flex-row items-center justify-between space-y-0 px-4 pt-2 pb-0">
             <CardTitle className="text-sm">
               {selectedNode ? t('Node Properties') : selectedEdge ? t('Connection') : t('Node Properties')}
             </CardTitle>

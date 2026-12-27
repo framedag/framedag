@@ -154,6 +154,8 @@ export function EventsAndDataPage({ onOpen3D, onOpenMedia }: EventsAndDataPagePr
   const [importVersions, setImportVersions] = useState<DatasetVersionInfo[]>([])
   const [importVersionId, setImportVersionId] = useState('')
   const [importBusy, setImportBusy] = useState(false)
+  const [activeTab, setActiveTab] = useState('events')
+  const [focusedEventIndex, setFocusedEventIndex] = useState(0)
 
   const load = useCallback(async () => {
     try {
@@ -179,18 +181,51 @@ export function EventsAndDataPage({ onOpen3D, onOpenMedia }: EventsAndDataPagePr
     void load()
   }, [load])
 
-  const handleFeedback = async (
-    eventId: string,
-    fb: 'confirm' | 'false_positive' | 'add_hard_example',
-  ) => {
-    try {
-      await submitEventFeedback(eventId, fb)
-      toast.success(fb === 'add_hard_example' ? t('Added to hard-example dataset') : t('Feedback recorded'))
-      await load()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t('Failed to submit feedback'))
+  const handleFeedback = useCallback(
+    async (
+      eventId: string,
+      fb: 'confirm' | 'false_positive' | 'add_hard_example',
+    ) => {
+      try {
+        await submitEventFeedback(eventId, fb)
+        toast.success(fb === 'add_hard_example' ? t('Added to hard-example dataset') : t('Feedback recorded'))
+        await load()
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : t('Failed to submit feedback'))
+      }
+    },
+    [load, t],
+  )
+
+  useEffect(() => {
+    if (activeTab !== 'events' || events.length === 0) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) {
+        return
+      }
+      const key = event.key.toLowerCase()
+      if (key === 'j' || event.key === 'ArrowDown') {
+        event.preventDefault()
+        setFocusedEventIndex((i) => Math.min(events.length - 1, i + 1))
+      } else if (key === 'k' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        setFocusedEventIndex((i) => Math.max(0, i - 1))
+      } else if (key === 'a' && events[focusedEventIndex]) {
+        event.preventDefault()
+        void handleFeedback(events[focusedEventIndex].id, 'confirm')
+      } else if (key === 'r' && events[focusedEventIndex]) {
+        event.preventDefault()
+        void handleFeedback(events[focusedEventIndex].id, 'false_positive')
+      } else if (key === 'h' && events[focusedEventIndex]) {
+        event.preventDefault()
+        void handleFeedback(events[focusedEventIndex].id, 'add_hard_example')
+      }
     }
-  }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [activeTab, events, focusedEventIndex, handleFeedback])
 
   const handleExport = async (fmt: 'yolo' | 'coco') => {
     setExporting(true)
@@ -376,7 +411,7 @@ export function EventsAndDataPage({ onOpen3D, onOpenMedia }: EventsAndDataPagePr
         }
       />
 
-      <Tabs defaultValue="events">
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
           <TabsTrigger value="events">{t('Event Stream')} ({totalEvents})</TabsTrigger>
           <TabsTrigger value="analytics">{t('Analytics')}</TabsTrigger>
@@ -431,6 +466,11 @@ export function EventsAndDataPage({ onOpen3D, onOpenMedia }: EventsAndDataPagePr
               <option value="system.hard_example">{t('system.hard_example')}</option>
             </select>
             <span className="text-xs text-ink-3">{t('{count} events', { count: totalEvents })}</span>
+            {events.length > 0 && (
+              <span className="ml-auto hidden rounded-full border border-line bg-surface px-2.5 py-0.5 font-mono text-[10.5px] text-ink-3 xl:inline">
+                {t('J/K Navigate · A Confirm · R False Positive · H Hard Example')}
+              </span>
+            )}
           </div>
 
           {events.length === 0 ? (
@@ -440,8 +480,14 @@ export function EventsAndDataPage({ onOpen3D, onOpenMedia }: EventsAndDataPagePr
             />
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {events.map((ev) => (
-                <Card key={ev.id} className="gap-3 overflow-hidden transition-shadow duration-200 hover:shadow-raised">
+              {events.map((ev, idx) => (
+                <Card
+                  key={ev.id}
+                  onClick={() => setFocusedEventIndex(idx)}
+                  className={`gap-3 overflow-hidden transition-[box-shadow,border-color] duration-200 hover:shadow-raised ${
+                    idx === focusedEventIndex ? 'ring-2 ring-brand/50' : ''
+                  }`}
+                >
                   {ev.hasSnapshot && (
                     <AuthedImage
                       path={`/v1/events/${encodeURIComponent(ev.id)}/snapshot`}

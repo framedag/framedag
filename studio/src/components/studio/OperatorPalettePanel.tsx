@@ -26,6 +26,7 @@ interface OperatorPalettePanelProps {
   showLowLevelPalette: boolean
   onToggleLowLevelPalette: () => void
   onAddOperator: (op: OperatorDescriptor) => void
+  className?: string
 }
 
 export function OperatorPalettePanel({
@@ -38,15 +39,21 @@ export function OperatorPalettePanel({
   showLowLevelPalette,
   onToggleLowLevelPalette,
   onAddOperator,
+  className,
 }: OperatorPalettePanelProps) {
   const { t } = useI18n()
   const allOperators = { length: allOperatorsCount }
   const setPaletteSearch = onPaletteSearchChange
   const setShowLowLevelPalette = (_updater?: (v: boolean) => boolean) => onToggleLowLevelPalette()
 
+  const handleDragStart = (event: React.DragEvent<HTMLButtonElement>, op: OperatorDescriptor) => {
+    event.dataTransfer.setData('application/framedag-operator', op.typeId)
+    event.dataTransfer.effectAllowed = 'move'
+  }
+
   return (
-        <Card className="min-h-0 lg:col-span-3">
-          <CardHeader className="shrink-0 gap-0 px-4 pt-1 pb-0">
+        <Card className={`min-h-0 flex flex-col ${className ?? 'w-64 shrink-0'}`}>
+          <CardHeader className="shrink-0 gap-0 px-3.5 pt-2 pb-0">
             <CardTitle className="flex items-center justify-between text-sm">
               {t('Node Library')}
               <span className="font-mono text-[10.5px] font-normal text-ink-3">{allOperators.length}</span>
@@ -57,6 +64,9 @@ export function OperatorPalettePanel({
               placeholder={t('Search nodes...')}
               className="mt-2 h-8 text-xs"
             />
+            <div className="mt-1.5 text-[10px] text-ink-3">
+              {t('Drag onto canvas or click to add')}
+            </div>
           </CardHeader>
           <CardContent className="min-h-0 flex-1 p-0">
             <ScrollArea className="h-full px-3 pb-3 pt-2">
@@ -81,8 +91,10 @@ export function OperatorPalettePanel({
                           <button
                             key={op.typeId}
                             type="button"
+                            draggable
+                            onDragStart={(e) => handleDragStart(e, op)}
                             onClick={() => onAddOperator(op)}
-                            className="group w-full overflow-hidden rounded-control border border-line/80 bg-surface p-2 text-left shadow-hairline transition-[background-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-hover hover:shadow-btn active:scale-[0.99]"
+                            className="group w-full cursor-grab overflow-hidden rounded-control border border-line/80 bg-surface p-2 text-left shadow-hairline transition-[background-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-hover hover:shadow-btn active:scale-[0.99] active:cursor-grabbing"
                           >
                             <div className="flex min-w-0 items-center justify-between gap-1">
                               <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink" title={t(op.displayName)}>
@@ -147,8 +159,10 @@ export function OperatorPalettePanel({
                         <button
                           key={op.typeId}
                           type="button"
+                          draggable
+                          onDragStart={(e) => handleDragStart(e, op)}
                           onClick={() => onAddOperator(op)}
-                          className="group w-full overflow-hidden rounded-control border border-line/80 bg-surface p-2 text-left shadow-hairline transition-[background-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-hover hover:shadow-btn active:scale-[0.99]"
+                          className="group w-full cursor-grab overflow-hidden rounded-control border border-line/80 bg-surface p-2 text-left shadow-hairline transition-[background-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-hover hover:shadow-btn active:scale-[0.99] active:cursor-grabbing"
                         >
                           <div className="flex min-w-0 items-center justify-between gap-1">
                             <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink" title={t(op.displayName)}>
@@ -196,8 +210,10 @@ export function OperatorPalettePanel({
                                 <button
                                   key={op.typeId}
                                   type="button"
+                                  draggable
+                                  onDragStart={(e) => handleDragStart(e, op)}
                                   onClick={() => onAddOperator(op)}
-                                  className="group w-full overflow-hidden rounded-control border border-line/80 bg-surface p-2 text-left shadow-hairline transition-[background-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-hover hover:shadow-btn active:scale-[0.99]"
+                                  className="group w-full cursor-grab overflow-hidden rounded-control border border-line/80 bg-surface p-2 text-left shadow-hairline transition-[background-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-hover hover:shadow-btn active:scale-[0.99] active:cursor-grabbing"
                                 >
                                   <div className="flex min-w-0 items-center justify-between gap-1">
                                     <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink" title={t(op.displayName)}>

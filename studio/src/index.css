@@ -57,7 +57,7 @@
   --color-line-strong: var(--line-strong);
   --color-line-soft: var(--line-soft);
 
-  /* Brand blue (Beautiful UI `accent`, renamed to avoid clashing with shadcn hover accent) */
+  /* Brand emerald (Frame Signal #10B981, renamed to avoid clashing with shadcn hover accent) */
   --color-brand: var(--brand);
   --color-brand-ink: var(--brand-ink);
   --color-brand-tint: var(--brand-tint);
@@ -94,9 +94,9 @@
   --line-soft: oklch(96.6% 0.002 264.542);
   --grid-line: color-mix(in srgb, var(--line) 78%, transparent);
 
-  --brand: oklch(62.6% 0.205 254.947);
-  --brand-ink: oklch(55.6% 0.187 255.617);
-  --brand-tint: oklch(96% 0.019 252.878);
+  --brand: oklch(69.6% 0.17 162.48);
+  --brand-ink: oklch(54.5% 0.145 163.225);
+  --brand-tint: oklch(96.5% 0.028 162);
   --green: oklch(60.3% 0.155 150.883);
   --green-tint: oklch(95.8% 0.017 159.118);
   --orange: oklch(68.9% 0.179 49.902);
@@ -175,9 +175,9 @@
   --line-soft: oklch(27.8% 0.006 258.354);
   --grid-line: color-mix(in srgb, var(--line) 78%, transparent);
 
-  --brand: oklch(68% 0.173 253.301);
-  --brand-ink: oklch(78.8% 0.113 248.33);
-  --brand-tint: oklch(68% 0.173 253.301 / 0.16);
+  --brand: oklch(76.5% 0.177 163.223);
+  --brand-ink: oklch(84.5% 0.143 164.978);
+  --brand-tint: oklch(76.5% 0.177 163.223 / 0.16);
   --green: oklch(70.5% 0.154 153.814);
   --green-tint: oklch(70.5% 0.154 153.814 / 0.14);
   --orange: oklch(74.6% 0.156 55.642);

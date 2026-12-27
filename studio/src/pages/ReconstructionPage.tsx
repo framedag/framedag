@@ -357,6 +357,64 @@ export function ReconstructionPage({ initialEventId }: Props) {
     [replaceOwnedUrl],
   )
 
+  const handleLoadSampleScene = useCallback(() => {
+    const pts: string[] = []
+    // Workshop floor plane (subtle emerald-tinted grid)
+    for (let ix = -14; ix <= 14; ix += 1) {
+      for (let iz = -14; iz <= 14; iz += 1) {
+        const x = (ix * 0.2).toFixed(3)
+        const z = (iz * 0.2).toFixed(3)
+        const major = ix % 4 === 0 || iz % 4 === 0
+        const r = major ? 52 : 70
+        const g = major ? 211 : 90
+        const b = major ? 153 : 105
+        pts.push(`${x} -0.500 ${z} ${r} ${g} ${b}`)
+      }
+    }
+    // 3D double helix / scan column in FrameDAG emerald → sky → amber
+    for (let i = 0; i < 360; i += 1) {
+      const a = i * 0.14
+      const h = -0.45 + (i / 360) * 1.9
+      const rad = 0.75 + 0.18 * Math.sin(i * 0.08)
+      const x1 = (Math.cos(a) * rad).toFixed(3)
+      const z1 = (Math.sin(a) * rad).toFixed(3)
+      const x2 = (Math.cos(a + Math.PI) * rad * 0.82).toFixed(3)
+      const z2 = (Math.sin(a + Math.PI) * rad * 0.82).toFixed(3)
+      pts.push(`${x1} ${h.toFixed(3)} ${z1} 16 185 129`)
+      pts.push(`${x2} ${h.toFixed(3)} ${z2} 56 189 248`)
+    }
+    const header = [
+      'ply',
+      'format ascii 1.0',
+      `element vertex ${pts.length}`,
+      'property float x',
+      'property float y',
+      'property float z',
+      'property uchar red',
+      'property uchar green',
+      'property uchar blue',
+      'end_header',
+    ].join('\n')
+    const blob = new Blob([`${header}\n${pts.join('\n')}\n`], { type: 'text/plain' })
+    setLocalMode(true)
+    setSelectedId('')
+    setSourceFormat('ply')
+    setSourceName('sample_workshop.ply')
+    setViewerError('')
+    replaceOwnedUrl(URL.createObjectURL(blob))
+    setCameras({
+      extrinsics: [
+        [[1, 0, 0, 0], [0, 1, 0, -0.4], [0, 0, 1, 3.2]],
+        [[0.707, 0, -0.707, 0], [0, 1, 0, -0.4], [0.707, 0, 0.707, 3.2]],
+        [[-0.707, 0, -0.707, 0], [0, 1, 0, -0.4], [0.707, 0, -0.707, 3.2]],
+        [[0, 0, 1, 0], [0, 1, 0, -0.4], [-1, 0, 0, 3.2]],
+      ],
+      frame_ids: [0, 1, 2, 3],
+    })
+    setCameraSource('sample_poses.json')
+    toast.success(t('Loaded sample 3D point cloud ({count} points)', { count: pts.length }))
+  }, [replaceOwnedUrl, t])
+
   const handleDownload = async (artifact: EventArtifactInfo) => {
     if (!selectedEvent) return
     try {
@@ -629,11 +687,34 @@ export function ReconstructionPage({ initialEventId }: Props) {
               </div>
             )}
             {emptyScene && (
-              <div className="pointer-events-none absolute inset-0 z-[5] flex flex-col items-center justify-center gap-2 text-sm text-zinc-400">
-                <Box className="h-10 w-10 opacity-60" />
-                <div>{t('No 3D reconstruction results')}</div>
-                <div className="text-xs text-zinc-500">
-                  {t('Run a reconstruction pipeline, or drop in a local .ply / .glb / .json file')}
+              <div className="pointer-events-none absolute inset-0 z-[5] flex flex-col items-center justify-center gap-3 px-6 text-center text-sm text-zinc-300">
+                <span className="flex size-12 items-center justify-center rounded-card bg-white/5 text-emerald-400 ring-1 ring-white/10">
+                  <Box className="h-6 w-6" />
+                </span>
+                <div className="space-y-1">
+                  <div className="font-medium text-zinc-100">{t('No 3D reconstruction results')}</div>
+                  <div className="text-xs text-zinc-400">
+                    {t('Run a reconstruction pipeline, load a built-in sample scene, or drop a local .ply / .glb file')}
+                  </div>
+                </div>
+                <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <Button
+                    size="sm"
+                    className="bg-brand text-white hover:bg-brand-ink dark:text-zinc-950"
+                    onClick={handleLoadSampleScene}
+                  >
+                    <Box className="size-3.5" />
+                    {t('Load Sample 3D Scene')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="border-white/20 bg-zinc-900/80 text-zinc-100 hover:bg-zinc-800 hover:text-white"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload className="size-3.5" />
+                    {t('Open Local .ply / .glb')}
+                  </Button>
                 </div>
               </div>
             )}

@@ -44,6 +44,7 @@ import {
 } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { useI18n } from '@/i18n/I18nContext'
+import { PoliciesPage } from '@/pages/PoliciesPage'
 import type { ApiKeyInfo, AuditLogEntry, FramedagSettings, WorkerInfo } from '@/lib/types'
 
 const ALL_SCOPES = [
@@ -62,9 +63,18 @@ const ALL_SCOPES = [
   'settings:manage',
 ]
 
-export function SettingsPage() {
+interface SettingsPageProps {
+  initialTab?: string
+  onTabChange?: (tab: string) => void
+}
+
+export function SettingsPage({ initialTab = 'workers', onTabChange }: SettingsPageProps) {
   const { t, formatDateTime } = useI18n()
   const { hasScope } = useAuth()
+  const [activeTab, setActiveTab] = useState(initialTab)
+  useEffect(() => {
+    setActiveTab(initialTab)
+  }, [initialTab])
   const [workers, setWorkers] = useState<WorkerInfo[]>([])
   const [keys, setKeys] = useState<ApiKeyInfo[]>([])
   const [logs, setLogs] = useState<AuditLogEntry[]>([])
@@ -199,14 +209,25 @@ export function SettingsPage() {
         description={t('Worker cluster status, prefixed API Keys (framedag_sk_...), audit logs and Prometheus metrics')}
       />
 
-      <Tabs defaultValue="workers">
+      <Tabs
+        value={activeTab}
+        onValueChange={(next) => {
+          setActiveTab(next)
+          onTabChange?.(next)
+        }}
+      >
         <TabsList>
           <TabsTrigger value="workers">{t('Workers')} ({workers.length})</TabsTrigger>
+          <TabsTrigger value="policies">{t('Activation Policies')}</TabsTrigger>
           <TabsTrigger value="keys">{t('API Keys')} ({keys.length})</TabsTrigger>
           <TabsTrigger value="audit">{t('Audit Logs')} ({logs.length})</TabsTrigger>
           <TabsTrigger value="metrics">{t('Prometheus Metrics')}</TabsTrigger>
           <TabsTrigger value="framedag">{t('FrameDAG')}</TabsTrigger>
         </TabsList>
+
+        <TabsContent value="policies" className="pt-2">
+          <PoliciesPage />
+        </TabsContent>
 
         <TabsContent value="workers">
           <Card>
