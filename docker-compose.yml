@@ -1,0 +1,40 @@
+# Copyright (C) 2026 FrameDAG Platform
+# SPDX-License-Identifier: Apache-2.0
+
+services:
+  platform:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: framedag-platform:local
+    restart: unless-stopped
+    shm_size: "512m"
+    environment:
+      FRAMEDAG_ADMIN_USER: ${FRAMEDAG_ADMIN_USER:-admin}
+      FRAMEDAG_ADMIN_PASSWORD: ${FRAMEDAG_ADMIN_PASSWORD:-framedag-demo-admin}
+      FRAMEDAG_DATA_DIR: /data
+    volumes:
+      - framedag_data:/data
+    ports:
+      - "${FRAMEDAG_API_PORT:-4000}:4000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:4000/health >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  studio:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.studio
+    image: framedag-studio:local
+    restart: unless-stopped
+    depends_on:
+      platform:
+        condition: service_healthy
+    ports:
+      - "${FRAMEDAG_STUDIO_PORT:-3000}:80"
+
+volumes:
+  framedag_data:

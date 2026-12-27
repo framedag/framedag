@@ -52,9 +52,23 @@ find_package(Boost REQUIRED COMPONENTS system)
 pkg_check_modules(GRPC REQUIRED IMPORTED_TARGET grpc++ protobuf)
 pkg_check_modules(SPDLOG REQUIRED IMPORTED_TARGET spdlog)
 
+option(FRAMEDAG_FETCH_CONTRACTS "Auto-fetch framedag-contracts via FetchContent when not found locally" ON)
+set(FRAMEDAG_CONTRACTS_GIT_REPOSITORY "https://github.com/framedag/framedag-contracts.git" CACHE STRING "Git repository for framedag-contracts fallback")
+set(FRAMEDAG_CONTRACTS_GIT_TAG "main" CACHE STRING "Git ref for framedag-contracts fallback")
 set(FRAMEDAG_CONTRACTS_ROOT "${CMAKE_SOURCE_DIR}/../framedag-contracts" CACHE PATH "Path to framedag-contracts repository")
+if(NOT EXISTS "${FRAMEDAG_CONTRACTS_ROOT}/proto/framedag_common.proto" AND FRAMEDAG_FETCH_CONTRACTS)
+  include(FetchContent)
+  FetchContent_Declare(
+    framedag_contracts
+    GIT_REPOSITORY "${FRAMEDAG_CONTRACTS_GIT_REPOSITORY}"
+    GIT_TAG "${FRAMEDAG_CONTRACTS_GIT_TAG}"
+    GIT_SHALLOW TRUE
+  )
+  FetchContent_MakeAvailable(framedag_contracts)
+  set(FRAMEDAG_CONTRACTS_ROOT "${framedag_contracts_SOURCE_DIR}")
+endif()
 if(NOT EXISTS "${FRAMEDAG_CONTRACTS_ROOT}/proto/framedag_common.proto")
-  message(FATAL_ERROR "framedag-contracts not found at ${FRAMEDAG_CONTRACTS_ROOT}; set -DFRAMEDAG_CONTRACTS_ROOT=...")
+  message(FATAL_ERROR "framedag-contracts not found at ${FRAMEDAG_CONTRACTS_ROOT}; set -DFRAMEDAG_CONTRACTS_ROOT=... or enable -DFRAMEDAG_FETCH_CONTRACTS=ON")
 endif()
 add_subdirectory(proto)
 add_subdirectory(sdk/cpp)
